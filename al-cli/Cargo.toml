@@ -13,3 +13,6 @@ clap = { version = "*", features = ["derive"] }
 color-eyre = "*"
 tokio.workspace = true
 tracing-subscriber = "*"
+
+[dev-dependencies]
+tempfile = "*"

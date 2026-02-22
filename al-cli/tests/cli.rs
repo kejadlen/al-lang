@@ -1,0 +1,109 @@
+use std::process::Command;
+
+fn al() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_al"))
+}
+
+fn al_with_db(db_path: &str) -> Command {
+    let mut cmd = al();
+    cmd.args(["--db", db_path]);
+    cmd
+}
+
+#[test]
+fn insert_literal_and_eval() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("test.db");
+    let db_path = db.to_str().unwrap();
+
+    let output = al_with_db(db_path)
+        .args(["insert-literal", "42"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let id = String::from_utf8(output.stdout).unwrap().trim().to_string();
+    assert_eq!(id, "1");
+
+    let output = al_with_db(db_path).args(["eval", &id]).output().unwrap();
+    assert!(output.status.success());
+    assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), "42");
+}
+
+#[test]
+fn insert_operation_and_eval() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("test.db");
+    let db_path = db.to_str().unwrap();
+
+    al_with_db(db_path)
+        .args(["insert-literal", "3"])
+        .output()
+        .unwrap();
+    al_with_db(db_path)
+        .args(["insert-literal", "4"])
+        .output()
+        .unwrap();
+
+    let output = al_with_db(db_path)
+        .args(["insert-operation", "+", "1", "2"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+
+    let output = al_with_db(db_path).args(["eval", "3"]).output().unwrap();
+    assert!(output.status.success());
+    assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), "7");
+}
+
+#[test]
+fn show_nested_expression() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("test.db");
+    let db_path = db.to_str().unwrap();
+
+    al_with_db(db_path)
+        .args(["insert-literal", "2"])
+        .output()
+        .unwrap();
+    al_with_db(db_path)
+        .args(["insert-literal", "3"])
+        .output()
+        .unwrap();
+    al_with_db(db_path)
+        .args(["insert-operation", "*", "1", "2"])
+        .output()
+        .unwrap();
+    al_with_db(db_path)
+        .args(["insert-literal", "1"])
+        .output()
+        .unwrap();
+    al_with_db(db_path)
+        .args(["insert-operation", "+", "3", "4"])
+        .output()
+        .unwrap();
+
+    let output = al_with_db(db_path).args(["show", "5"]).output().unwrap();
+    assert!(output.status.success());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap().trim(),
+        "(+ (* 2 3) 1)"
+    );
+}
+
+#[test]
+fn insert_operation_wrong_arity_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("test.db");
+    let db_path = db.to_str().unwrap();
+
+    al_with_db(db_path)
+        .args(["insert-literal", "1"])
+        .output()
+        .unwrap();
+
+    let output = al_with_db(db_path)
+        .args(["insert-operation", "+", "1"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+}
