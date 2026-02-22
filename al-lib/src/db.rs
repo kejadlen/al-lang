@@ -220,6 +220,60 @@ impl Database {
             Err(Error::NoComponent(entity_id))
         }
     }
+
+    pub async fn show(&self, entity_id: i64) -> Result<String> {
+        // Try to fetch literal value
+        let literal_value: Option<i64> =
+            sqlx::query_scalar("SELECT value FROM literals WHERE entity_id = ?")
+                .bind(entity_id)
+                .fetch_optional(&self.pool)
+                .await?;
+
+        if let Some(value) = literal_value {
+            return Ok(value.to_string());
+        }
+
+        // Try to fetch operation
+        let operator: Option<String> =
+            sqlx::query_scalar("SELECT operator FROM operations WHERE entity_id = ?")
+                .bind(entity_id)
+                .fetch_optional(&self.pool)
+                .await?;
+
+        if let Some(op) = operator {
+            // Get children ordered by position
+            let children: Vec<i64> = sqlx::query_scalar(
+                "SELECT child_id FROM children WHERE parent_id = ? ORDER BY position",
+            )
+            .bind(entity_id)
+            .fetch_all(&self.pool)
+            .await?;
+
+            // Recursively show each child
+            let mut child_strs = Vec::new();
+            for child_id in children {
+                let child_str = Box::pin(self.show(child_id)).await?;
+                child_strs.push(child_str);
+            }
+
+            // Build the operation string
+            Ok(format!("({} {})", op, child_strs.join(" ")))
+        } else {
+            // Check if entity exists
+            let entity_exists: Option<i64> =
+                sqlx::query_scalar("SELECT id FROM entities WHERE id = ?")
+                    .bind(entity_id)
+                    .fetch_optional(&self.pool)
+                    .await?;
+
+            if entity_exists.is_none() {
+                return Err(Error::EntityNotFound(entity_id));
+            }
+
+            // Entity exists but has no literal or operation component
+            Err(Error::NoComponent(entity_id))
+        }
+    }
 }
 
 #[cfg(test)]
@@ -394,6 +448,45 @@ mod tests {
         let one = db.insert_literal(1).await?;
         let add = db.insert_operation("+", &[mul, one]).await?;
         assert_eq!(db.eval(add).await?, 7);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn show_literal() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let id = db.insert_literal(42).await?;
+        assert_eq!(db.show(id).await?, "42");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn show_operation() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let a = db.insert_literal(1).await?;
+        let b = db.insert_literal(2).await?;
+        let op = db.insert_operation("+", &[a, b]).await?;
+        assert_eq!(db.show(op).await?, "(+ 1 2)");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn show_nested() -> Result<()> {
+        // (+ (* 2 3) 1)
+        let db = Database::open_in_memory().await?;
+        let two = db.insert_literal(2).await?;
+        let three = db.insert_literal(3).await?;
+        let mul = db.insert_operation("*", &[two, three]).await?;
+        let one = db.insert_literal(1).await?;
+        let add = db.insert_operation("+", &[mul, one]).await?;
+        assert_eq!(db.show(add).await?, "(+ (* 2 3) 1)");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn show_nonexistent_entity() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let result = db.show(999).await;
+        assert!(result.is_err());
         Ok(())
     }
 }
