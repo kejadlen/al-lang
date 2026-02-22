@@ -4,6 +4,16 @@ use sqlx::SqlitePool;
 pub enum Error {
     #[error(transparent)]
     Sqlx(#[from] sqlx::Error),
+    #[error("invalid operator: {0}")]
+    InvalidOperator(String),
+    #[error("wrong arity: operator {operator} requires {expected} operands, got {actual}")]
+    WrongArity {
+        operator: String,
+        expected: usize,
+        actual: usize,
+    },
+    #[error("nonexistent child entity: {0}")]
+    NonexistentChild(i64),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -78,6 +88,66 @@ impl Database {
 
         Ok(entity_id)
     }
+
+    pub async fn insert_operation(&self, operator: &str, children: &[i64]) -> Result<i64> {
+        // Validate operator
+        if !matches!(operator, "+" | "-" | "*" | "/") {
+            return Err(Error::InvalidOperator(operator.to_string()));
+        }
+
+        // Validate arity: all four operators require exactly 2 operands
+        if children.len() != 2 {
+            return Err(Error::WrongArity {
+                operator: operator.to_string(),
+                expected: 2,
+                actual: children.len(),
+            });
+        }
+
+        let mut tx = self.pool.begin().await?;
+
+        // Validate all child IDs exist
+        for &child_id in children {
+            let exists: Option<i64> = sqlx::query_scalar("SELECT id FROM entities WHERE id = ?")
+                .bind(child_id)
+                .fetch_optional(&mut *tx)
+                .await?;
+
+            if exists.is_none() {
+                return Err(Error::NonexistentChild(child_id));
+            }
+        }
+
+        // Create entity
+        sqlx::query("INSERT INTO entities DEFAULT VALUES")
+            .execute(&mut *tx)
+            .await?;
+
+        let entity_id: i64 = sqlx::query_scalar("SELECT last_insert_rowid()")
+            .fetch_one(&mut *tx)
+            .await?;
+
+        // Create operation component
+        sqlx::query("INSERT INTO operations (entity_id, operator) VALUES (?, ?)")
+            .bind(entity_id)
+            .bind(operator)
+            .execute(&mut *tx)
+            .await?;
+
+        // Create child relationships
+        for (position, &child_id) in children.iter().enumerate() {
+            sqlx::query("INSERT INTO children (parent_id, child_id, position) VALUES (?, ?, ?)")
+                .bind(entity_id)
+                .bind(child_id)
+                .bind(position as i64)
+                .execute(&mut *tx)
+                .await?;
+        }
+
+        tx.commit().await?;
+
+        Ok(entity_id)
+    }
 }
 
 #[cfg(test)]
@@ -123,6 +193,55 @@ mod tests {
             .await?;
 
         assert_eq!(value, 42);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn insert_operation_with_two_literals() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let a = db.insert_literal(1).await?;
+        let b = db.insert_literal(2).await?;
+        let op = db.insert_operation("+", &[a, b]).await?;
+        assert_eq!(op, 3);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn insert_operation_rejects_wrong_arity() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let a = db.insert_literal(1).await?;
+        let result = db.insert_operation("+", &[a]).await;
+        assert!(result.is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn insert_operation_rejects_three_operands() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let a = db.insert_literal(1).await?;
+        let b = db.insert_literal(2).await?;
+        let c = db.insert_literal(3).await?;
+        let result = db.insert_operation("+", &[a, b, c]).await;
+        assert!(result.is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn insert_operation_rejects_nonexistent_child() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let a = db.insert_literal(1).await?;
+        let result = db.insert_operation("+", &[a, 999]).await;
+        assert!(result.is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn insert_operation_rejects_invalid_operator() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let a = db.insert_literal(1).await?;
+        let b = db.insert_literal(2).await?;
+        let result = db.insert_operation("%", &[a, b]).await;
+        assert!(result.is_err());
         Ok(())
     }
 }
