@@ -14,6 +14,10 @@ pub enum Error {
     },
     #[error("nonexistent child entity: {0}")]
     NonexistentChild(i64),
+    #[error("entity not found: {0}")]
+    EntityNotFound(i64),
+    #[error("no component: entity {0} has no literal or operation component")]
+    NoComponent(i64),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -148,6 +152,33 @@ impl Database {
 
         Ok(entity_id)
     }
+
+    pub async fn eval(&self, entity_id: i64) -> Result<i64> {
+        // Try to fetch literal value
+        let literal_value: Option<i64> =
+            sqlx::query_scalar("SELECT value FROM literals WHERE entity_id = ?")
+                .bind(entity_id)
+                .fetch_optional(&self.pool)
+                .await?;
+
+        if let Some(value) = literal_value {
+            return Ok(value);
+        }
+
+        // Check if entity exists
+        let entity_exists: Option<i64> = sqlx::query_scalar("SELECT id FROM entities WHERE id = ?")
+            .bind(entity_id)
+            .fetch_optional(&self.pool)
+            .await?;
+
+        if entity_exists.is_none() {
+            return Err(Error::EntityNotFound(entity_id));
+        }
+
+        // Entity exists but has no literal component
+        // For now, return NoComponent error (operations will be handled in next task)
+        Err(Error::NoComponent(entity_id))
+    }
 }
 
 #[cfg(test)]
@@ -241,6 +272,22 @@ mod tests {
         let a = db.insert_literal(1).await?;
         let b = db.insert_literal(2).await?;
         let result = db.insert_operation("%", &[a, b]).await;
+        assert!(result.is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn eval_literal() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let id = db.insert_literal(42).await?;
+        assert_eq!(db.eval(id).await?, 42);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn eval_nonexistent_entity() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let result = db.eval(999).await;
         assert!(result.is_err());
         Ok(())
     }
