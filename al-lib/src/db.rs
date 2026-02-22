@@ -1,27 +1,34 @@
-use color_eyre::Result;
-use rusqlite::Connection;
+use sqlx::SqlitePool;
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error(transparent)]
+    Sqlx(#[from] sqlx::Error),
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
 
 pub struct Database {
-    pub(crate) conn: Connection,
+    pub(crate) pool: SqlitePool,
 }
 
 impl Database {
-    pub fn open(path: &str) -> Result<Self> {
-        let conn = Connection::open(path)?;
-        let db = Self { conn };
-        db.create_schema()?;
+    pub async fn open(url: &str) -> Result<Self> {
+        let pool = SqlitePool::connect(url).await?;
+        let db = Self { pool };
+        db.create_schema().await?;
         Ok(db)
     }
 
-    pub fn open_in_memory() -> Result<Self> {
-        let conn = Connection::open_in_memory()?;
-        let db = Self { conn };
-        db.create_schema()?;
+    pub async fn open_in_memory() -> Result<Self> {
+        let pool = SqlitePool::connect("sqlite::memory:").await?;
+        let db = Self { pool };
+        db.create_schema().await?;
         Ok(db)
     }
 
-    fn create_schema(&self) -> Result<()> {
-        self.conn.execute_batch(
+    async fn create_schema(&self) -> Result<()> {
+        sqlx::raw_sql(
             "PRAGMA foreign_keys = ON;
 
             CREATE TABLE IF NOT EXISTS entities (
@@ -44,7 +51,9 @@ impl Database {
                 position INTEGER NOT NULL,
                 UNIQUE(parent_id, position)
             );",
-        )?;
+        )
+        .execute(&self.pool)
+        .await?;
         Ok(())
     }
 }
@@ -53,16 +62,15 @@ impl Database {
 mod tests {
     use super::*;
 
-    #[test]
-    fn creates_schema() -> color_eyre::Result<()> {
-        let db = Database::open_in_memory()?;
+    #[tokio::test]
+    async fn creates_schema() -> Result<()> {
+        let db = Database::open_in_memory().await?;
 
-        // Verify all four tables exist by querying sqlite_master
-        let tables: Vec<String> = db
-            .conn
-            .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name != 'sqlite_sequence' ORDER BY name")?
-            .query_map([], |row| row.get(0))?
-            .collect::<Result<_, _>>()?;
+        let tables: Vec<String> = sqlx::query_scalar(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name != 'sqlite_sequence' ORDER BY name",
+        )
+        .fetch_all(&db.pool)
+        .await?;
 
         assert_eq!(
             tables,

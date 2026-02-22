@@ -1,9 +1,12 @@
 [package]
 name = "al-lib"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 
 [dependencies]
-color-eyre = "0.6"
-rusqlite = { version = "0.33", features = ["bundled"] }
-tracing = "0.1"
+sqlx.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
