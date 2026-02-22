@@ -1,0 +1,3 @@
+[workspace]
+members = ["al-lib", "al-cli"]
+resolver = "2"

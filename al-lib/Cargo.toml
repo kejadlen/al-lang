@@ -1,0 +1,9 @@
+[package]
+name = "al-lib"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+color-eyre = "0.6"
+rusqlite = { version = "0.33", features = ["bundled"] }
+tracing = "0.1"
