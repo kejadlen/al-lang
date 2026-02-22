@@ -1,4 +1,45 @@
+use std::fmt;
+
 use sqlx::SqlitePool;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Operator {
+    Add,
+    Sub,
+    Mul,
+    Div,
+}
+
+impl std::str::FromStr for Operator {
+    type Err = ();
+
+    fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
+        match s {
+            "+" => Ok(Self::Add),
+            "-" => Ok(Self::Sub),
+            "*" => Ok(Self::Mul),
+            "/" => Ok(Self::Div),
+            _ => Err(()),
+        }
+    }
+}
+
+impl Operator {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Add => "+",
+            Self::Sub => "-",
+            Self::Mul => "*",
+            Self::Div => "/",
+        }
+    }
+}
+
+impl fmt::Display for Operator {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -8,7 +49,7 @@ pub enum Error {
     InvalidOperator(String),
     #[error("wrong arity: operator {operator} requires {expected} operands, got {actual}")]
     WrongArity {
-        operator: String,
+        operator: Operator,
         expected: usize,
         actual: usize,
     },
@@ -96,15 +137,14 @@ impl Database {
     }
 
     pub async fn insert_operation(&self, operator: &str, children: &[i64]) -> Result<i64> {
-        // Validate operator
-        if !matches!(operator, "+" | "-" | "*" | "/") {
-            return Err(Error::InvalidOperator(operator.to_string()));
-        }
+        let op: Operator = operator
+            .parse()
+            .map_err(|_| Error::InvalidOperator(operator.to_string()))?;
 
-        // Validate arity: all four operators require exactly 2 operands
+        // All four operators require exactly 2 operands
         if children.len() != 2 {
             return Err(Error::WrongArity {
-                operator: operator.to_string(),
+                operator: op,
                 expected: 2,
                 actual: children.len(),
             });
@@ -174,7 +214,9 @@ impl Database {
                 .fetch_optional(&self.pool)
                 .await?;
 
-        if let Some(op) = operator {
+        if let Some(op_str) = operator {
+            let op: Operator = op_str.parse().map_err(|_| Error::InvalidOperator(op_str))?;
+
             // Get children ordered by position
             let children: Vec<i64> = sqlx::query_scalar(
                 "SELECT child_id FROM children WHERE parent_id = ? ORDER BY position",
@@ -191,18 +233,17 @@ impl Database {
             }
 
             // Apply the operator
-            match op.as_str() {
-                "+" => Ok(values[0] + values[1]),
-                "-" => Ok(values[0] - values[1]),
-                "*" => Ok(values[0] * values[1]),
-                "/" => {
+            match op {
+                Operator::Add => Ok(values[0] + values[1]),
+                Operator::Sub => Ok(values[0] - values[1]),
+                Operator::Mul => Ok(values[0] * values[1]),
+                Operator::Div => {
                     if values[1] == 0 {
                         Err(Error::DivisionByZero)
                     } else {
                         Ok(values[0] / values[1])
                     }
                 }
-                _ => Err(Error::InvalidOperator(op)),
             }
         } else {
             // Check if entity exists
@@ -487,6 +528,36 @@ mod tests {
         let db = Database::open_in_memory().await?;
         let result = db.show(999).await;
         assert!(result.is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn eval_entity_with_no_component() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        sqlx::query("INSERT INTO entities DEFAULT VALUES")
+            .execute(&db.pool)
+            .await?;
+        let result = db.eval(1).await;
+        assert!(matches!(result, Err(Error::NoComponent(1))));
+        Ok(())
+    }
+
+    #[test]
+    fn operator_display() {
+        assert_eq!(Operator::Add.to_string(), "+");
+        assert_eq!(Operator::Sub.to_string(), "-");
+        assert_eq!(Operator::Mul.to_string(), "*");
+        assert_eq!(Operator::Div.to_string(), "/");
+    }
+
+    #[tokio::test]
+    async fn show_entity_with_no_component() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        sqlx::query("INSERT INTO entities DEFAULT VALUES")
+            .execute(&db.pool)
+            .await?;
+        let result = db.show(1).await;
+        assert!(matches!(result, Err(Error::NoComponent(1))));
         Ok(())
     }
 }
