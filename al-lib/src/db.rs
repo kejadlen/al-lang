@@ -18,6 +18,8 @@ pub enum Error {
     EntityNotFound(i64),
     #[error("no component: entity {0} has no literal or operation component")]
     NoComponent(i64),
+    #[error("division by zero")]
+    DivisionByZero,
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -165,19 +167,58 @@ impl Database {
             return Ok(value);
         }
 
-        // Check if entity exists
-        let entity_exists: Option<i64> = sqlx::query_scalar("SELECT id FROM entities WHERE id = ?")
+        // Try to fetch operation
+        let operator: Option<String> =
+            sqlx::query_scalar("SELECT operator FROM operations WHERE entity_id = ?")
+                .bind(entity_id)
+                .fetch_optional(&self.pool)
+                .await?;
+
+        if let Some(op) = operator {
+            // Get children ordered by position
+            let children: Vec<i64> = sqlx::query_scalar(
+                "SELECT child_id FROM children WHERE parent_id = ? ORDER BY position",
+            )
             .bind(entity_id)
-            .fetch_optional(&self.pool)
+            .fetch_all(&self.pool)
             .await?;
 
-        if entity_exists.is_none() {
-            return Err(Error::EntityNotFound(entity_id));
-        }
+            // Recursively eval each child
+            let mut values = Vec::new();
+            for child_id in children {
+                let value = Box::pin(self.eval(child_id)).await?;
+                values.push(value);
+            }
 
-        // Entity exists but has no literal component
-        // For now, return NoComponent error (operations will be handled in next task)
-        Err(Error::NoComponent(entity_id))
+            // Apply the operator
+            match op.as_str() {
+                "+" => Ok(values[0] + values[1]),
+                "-" => Ok(values[0] - values[1]),
+                "*" => Ok(values[0] * values[1]),
+                "/" => {
+                    if values[1] == 0 {
+                        Err(Error::DivisionByZero)
+                    } else {
+                        Ok(values[0] / values[1])
+                    }
+                }
+                _ => Err(Error::InvalidOperator(op)),
+            }
+        } else {
+            // Check if entity exists
+            let entity_exists: Option<i64> =
+                sqlx::query_scalar("SELECT id FROM entities WHERE id = ?")
+                    .bind(entity_id)
+                    .fetch_optional(&self.pool)
+                    .await?;
+
+            if entity_exists.is_none() {
+                return Err(Error::EntityNotFound(entity_id));
+            }
+
+            // Entity exists but has no literal or operation component
+            Err(Error::NoComponent(entity_id))
+        }
     }
 }
 
@@ -289,6 +330,70 @@ mod tests {
         let db = Database::open_in_memory().await?;
         let result = db.eval(999).await;
         assert!(result.is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn eval_addition() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let a = db.insert_literal(3).await?;
+        let b = db.insert_literal(4).await?;
+        let op = db.insert_operation("+", &[a, b]).await?;
+        assert_eq!(db.eval(op).await?, 7);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn eval_subtraction() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let a = db.insert_literal(10).await?;
+        let b = db.insert_literal(3).await?;
+        let op = db.insert_operation("-", &[a, b]).await?;
+        assert_eq!(db.eval(op).await?, 7);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn eval_multiplication() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let a = db.insert_literal(6).await?;
+        let b = db.insert_literal(7).await?;
+        let op = db.insert_operation("*", &[a, b]).await?;
+        assert_eq!(db.eval(op).await?, 42);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn eval_division() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let a = db.insert_literal(10).await?;
+        let b = db.insert_literal(3).await?;
+        let op = db.insert_operation("/", &[a, b]).await?;
+        assert_eq!(db.eval(op).await?, 3);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn eval_division_by_zero() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let a = db.insert_literal(10).await?;
+        let b = db.insert_literal(0).await?;
+        let op = db.insert_operation("/", &[a, b]).await?;
+        let result = db.eval(op).await;
+        assert!(result.is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn eval_nested_expression() -> Result<()> {
+        // (+ (* 2 3) 1) = 7
+        let db = Database::open_in_memory().await?;
+        let two = db.insert_literal(2).await?;
+        let three = db.insert_literal(3).await?;
+        let mul = db.insert_operation("*", &[two, three]).await?;
+        let one = db.insert_literal(1).await?;
+        let add = db.insert_operation("+", &[mul, one]).await?;
+        assert_eq!(db.eval(add).await?, 7);
         Ok(())
     }
 }
