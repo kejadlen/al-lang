@@ -56,6 +56,28 @@ impl Database {
         .await?;
         Ok(())
     }
+
+    pub async fn insert_literal(&self, value: i64) -> Result<i64> {
+        let mut tx = self.pool.begin().await?;
+
+        sqlx::query("INSERT INTO entities DEFAULT VALUES")
+            .execute(&mut *tx)
+            .await?;
+
+        let entity_id: i64 = sqlx::query_scalar("SELECT last_insert_rowid()")
+            .fetch_one(&mut *tx)
+            .await?;
+
+        sqlx::query("INSERT INTO literals (entity_id, value) VALUES (?, ?)")
+            .bind(entity_id)
+            .bind(value)
+            .execute(&mut *tx)
+            .await?;
+
+        tx.commit().await?;
+
+        Ok(entity_id)
+    }
 }
 
 #[cfg(test)]
@@ -76,6 +98,31 @@ mod tests {
             tables,
             vec!["children", "entities", "literals", "operations"]
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn insert_literal_returns_entity_id() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let id = db.insert_literal(42).await?;
+        assert_eq!(id, 1);
+
+        let id2 = db.insert_literal(99).await?;
+        assert_eq!(id2, 2);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn insert_literal_stores_value() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let id = db.insert_literal(42).await?;
+
+        let value: i64 = sqlx::query_scalar("SELECT value FROM literals WHERE entity_id = ?")
+            .bind(id)
+            .fetch_one(&db.pool)
+            .await?;
+
+        assert_eq!(value, 42);
         Ok(())
     }
 }
