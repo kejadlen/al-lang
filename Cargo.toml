@@ -7,9 +7,4 @@ version = "0.1.0"
 edition = "2024"
 
 [workspace.dependencies]
-color-eyre = "*"
-sqlx = { version = "*", features = ["runtime-tokio", "sqlite"] }
-thiserror = "*"
 tokio = { version = "*", features = ["full"] }
-tracing = "*"
-tracing-subscriber = "*"
