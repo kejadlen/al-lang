@@ -129,6 +129,11 @@ impl Database {
                 value INTEGER NOT NULL
             );
 
+            CREATE TABLE IF NOT EXISTS booleans (
+                entity_id INTEGER PRIMARY KEY REFERENCES entities(id),
+                value INTEGER NOT NULL CHECK(value IN (0, 1))
+            );
+
             CREATE TABLE IF NOT EXISTS operations (
                 entity_id INTEGER PRIMARY KEY REFERENCES entities(id),
                 operator TEXT NOT NULL CHECK(operator IN ('+', '-', '*', '/'))
@@ -160,6 +165,28 @@ impl Database {
         sqlx::query("INSERT INTO literals (entity_id, value) VALUES (?, ?)")
             .bind(entity_id)
             .bind(value)
+            .execute(&mut *tx)
+            .await?;
+
+        tx.commit().await?;
+
+        Ok(entity_id)
+    }
+
+    pub async fn insert_bool(&self, value: bool) -> Result<i64> {
+        let mut tx = self.pool.begin().await?;
+
+        sqlx::query("INSERT INTO entities DEFAULT VALUES")
+            .execute(&mut *tx)
+            .await?;
+
+        let entity_id: i64 = sqlx::query_scalar("SELECT last_insert_rowid()")
+            .fetch_one(&mut *tx)
+            .await?;
+
+        sqlx::query("INSERT INTO booleans (entity_id, value) VALUES (?, ?)")
+            .bind(entity_id)
+            .bind(value as i64)
             .execute(&mut *tx)
             .await?;
 
@@ -365,7 +392,7 @@ mod tests {
 
         assert_eq!(
             tables,
-            vec!["children", "entities", "literals", "operations"]
+            vec!["booleans", "children", "entities", "literals", "operations"]
         );
         Ok(())
     }
@@ -609,6 +636,28 @@ mod tests {
             .await?;
         let result = db.show(1).await;
         assert!(matches!(result, Err(Error::NoComponent(1))));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn insert_bool_returns_entity_id() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let id = db.insert_bool(true).await?;
+        assert_eq!(id, 1);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn insert_bool_stores_value() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let id = db.insert_bool(false).await?;
+
+        let value: i64 = sqlx::query_scalar("SELECT value FROM booleans WHERE entity_id = ?")
+            .bind(id)
+            .fetch_one(&db.pool)
+            .await?;
+
+        assert_eq!(value, 0);
         Ok(())
     }
 }
