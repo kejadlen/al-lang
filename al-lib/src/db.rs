@@ -266,6 +266,17 @@ impl Database {
             return Ok(Value::Integer(value));
         }
 
+        // Try to fetch boolean value
+        let boolean_value: Option<i64> =
+            sqlx::query_scalar("SELECT value FROM booleans WHERE entity_id = ?")
+                .bind(entity_id)
+                .fetch_optional(&self.pool)
+                .await?;
+
+        if let Some(value) = boolean_value {
+            return Ok(Value::Boolean(value != 0));
+        }
+
         // Try to fetch operation
         let operator: Option<String> =
             sqlx::query_scalar("SELECT operator FROM operations WHERE entity_id = ?")
@@ -331,6 +342,17 @@ impl Database {
 
         if let Some(value) = literal_value {
             return Ok(value.to_string());
+        }
+
+        // Try to fetch boolean value
+        let boolean_value: Option<i64> =
+            sqlx::query_scalar("SELECT value FROM booleans WHERE entity_id = ?")
+                .bind(entity_id)
+                .fetch_optional(&self.pool)
+                .await?;
+
+        if let Some(value) = boolean_value {
+            return Ok(if value != 0 { "true" } else { "false" }.to_string());
         }
 
         // Try to fetch operation
@@ -658,6 +680,55 @@ mod tests {
             .await?;
 
         assert_eq!(value, 0);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn eval_bool_true() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let id = db.insert_bool(true).await?;
+        assert_eq!(db.eval(id).await?, Value::Boolean(true));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn eval_bool_false() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let id = db.insert_bool(false).await?;
+        assert_eq!(db.eval(id).await?, Value::Boolean(false));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn show_bool_true() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let id = db.insert_bool(true).await?;
+        assert_eq!(db.show(id).await?, "true");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn show_bool_false() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let id = db.insert_bool(false).await?;
+        assert_eq!(db.show(id).await?, "false");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn eval_arithmetic_rejects_boolean_operand() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let a = db.insert_literal(1).await?;
+        let b = db.insert_bool(true).await?;
+        let op = db.insert_operation("+", &[a, b]).await?;
+        let result = db.eval(op).await;
+        assert!(matches!(
+            result,
+            Err(Error::TypeError {
+                expected: "integer",
+                got: "boolean"
+            })
+        ));
         Ok(())
     }
 }
