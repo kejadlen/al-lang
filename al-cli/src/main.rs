@@ -5,7 +5,7 @@ use clap::{Parser, Subcommand};
 #[command(about = "AL language CLI", long_about = None)]
 struct Cli {
     /// Database file path
-    #[arg(long, default_value = "al.db")]
+    #[arg(long)]
     db: String,
 
     #[command(subcommand)]
