@@ -41,6 +41,33 @@ impl fmt::Display for Operator {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Value {
+    Integer(i64),
+    Boolean(bool),
+}
+
+impl fmt::Display for Value {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Value::Integer(n) => write!(f, "{}", n),
+            Value::Boolean(b) => write!(f, "{}", b),
+        }
+    }
+}
+
+impl Value {
+    fn as_integer(&self) -> Result<i64> {
+        match self {
+            Value::Integer(n) => Ok(*n),
+            Value::Boolean(_) => Err(Error::TypeError {
+                expected: "integer",
+                got: "boolean",
+            }),
+        }
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(transparent)]
@@ -61,6 +88,11 @@ pub enum Error {
     NoComponent(i64),
     #[error("division by zero")]
     DivisionByZero,
+    #[error("type error: expected {expected}, got {got}")]
+    TypeError {
+        expected: &'static str,
+        got: &'static str,
+    },
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -195,7 +227,7 @@ impl Database {
         Ok(entity_id)
     }
 
-    pub async fn eval(&self, entity_id: i64) -> Result<i64> {
+    pub async fn eval(&self, entity_id: i64) -> Result<Value> {
         // Try to fetch literal value
         let literal_value: Option<i64> =
             sqlx::query_scalar("SELECT value FROM literals WHERE entity_id = ?")
@@ -204,7 +236,7 @@ impl Database {
                 .await?;
 
         if let Some(value) = literal_value {
-            return Ok(value);
+            return Ok(Value::Integer(value));
         }
 
         // Try to fetch operation
@@ -228,20 +260,20 @@ impl Database {
             // Recursively eval each child
             let mut values = Vec::new();
             for child_id in children {
-                let value = Box::pin(self.eval(child_id)).await?;
+                let value = Box::pin(self.eval(child_id)).await?.as_integer()?;
                 values.push(value);
             }
 
             // Apply the operator
             match op {
-                Operator::Add => Ok(values[0] + values[1]),
-                Operator::Sub => Ok(values[0] - values[1]),
-                Operator::Mul => Ok(values[0] * values[1]),
+                Operator::Add => Ok(Value::Integer(values[0] + values[1])),
+                Operator::Sub => Ok(Value::Integer(values[0] - values[1])),
+                Operator::Mul => Ok(Value::Integer(values[0] * values[1])),
                 Operator::Div => {
                     if values[1] == 0 {
                         Err(Error::DivisionByZero)
                     } else {
-                        Ok(values[0] / values[1])
+                        Ok(Value::Integer(values[0] / values[1]))
                     }
                 }
             }
@@ -416,7 +448,7 @@ mod tests {
     async fn eval_literal() -> Result<()> {
         let db = Database::open_in_memory().await?;
         let id = db.insert_literal(42).await?;
-        assert_eq!(db.eval(id).await?, 42);
+        assert_eq!(db.eval(id).await?, Value::Integer(42));
         Ok(())
     }
 
@@ -434,7 +466,7 @@ mod tests {
         let a = db.insert_literal(3).await?;
         let b = db.insert_literal(4).await?;
         let op = db.insert_operation("+", &[a, b]).await?;
-        assert_eq!(db.eval(op).await?, 7);
+        assert_eq!(db.eval(op).await?, Value::Integer(7));
         Ok(())
     }
 
@@ -444,7 +476,7 @@ mod tests {
         let a = db.insert_literal(10).await?;
         let b = db.insert_literal(3).await?;
         let op = db.insert_operation("-", &[a, b]).await?;
-        assert_eq!(db.eval(op).await?, 7);
+        assert_eq!(db.eval(op).await?, Value::Integer(7));
         Ok(())
     }
 
@@ -454,7 +486,7 @@ mod tests {
         let a = db.insert_literal(6).await?;
         let b = db.insert_literal(7).await?;
         let op = db.insert_operation("*", &[a, b]).await?;
-        assert_eq!(db.eval(op).await?, 42);
+        assert_eq!(db.eval(op).await?, Value::Integer(42));
         Ok(())
     }
 
@@ -464,7 +496,7 @@ mod tests {
         let a = db.insert_literal(10).await?;
         let b = db.insert_literal(3).await?;
         let op = db.insert_operation("/", &[a, b]).await?;
-        assert_eq!(db.eval(op).await?, 3);
+        assert_eq!(db.eval(op).await?, Value::Integer(3));
         Ok(())
     }
 
@@ -488,7 +520,7 @@ mod tests {
         let mul = db.insert_operation("*", &[two, three]).await?;
         let one = db.insert_literal(1).await?;
         let add = db.insert_operation("+", &[mul, one]).await?;
-        assert_eq!(db.eval(add).await?, 7);
+        assert_eq!(db.eval(add).await?, Value::Integer(7));
         Ok(())
     }
 
@@ -548,6 +580,25 @@ mod tests {
         assert_eq!(Operator::Sub.to_string(), "-");
         assert_eq!(Operator::Mul.to_string(), "*");
         assert_eq!(Operator::Div.to_string(), "/");
+    }
+
+    #[test]
+    fn value_display() {
+        assert_eq!(Value::Integer(42).to_string(), "42");
+        assert_eq!(Value::Boolean(true).to_string(), "true");
+        assert_eq!(Value::Boolean(false).to_string(), "false");
+    }
+
+    #[test]
+    fn value_as_integer_rejects_boolean() {
+        let result = Value::Boolean(true).as_integer();
+        assert!(matches!(
+            result,
+            Err(Error::TypeError {
+                expected: "integer",
+                got: "boolean"
+            })
+        ));
     }
 
     #[tokio::test]
