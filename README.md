@@ -29,6 +29,11 @@ Inspired by Unison's content-addressed code storage.
 - The web-based visualizer lets a human search the codebase, select nodes, and
   build a subgraph view on the fly — a custom code map, not a file browser
 
+## Getting started
+
+See [docs/tutorial.md](docs/tutorial.md) to build the CLI and run your first
+program.
+
 ## First milestone
 
 - SQLite schema for the ECS-style AST store
