@@ -8,6 +8,12 @@ pub enum Operator {
     Sub,
     Mul,
     Div,
+    Eq,
+    Ne,
+    Lt,
+    Gt,
+    Le,
+    Ge,
 }
 
 impl std::str::FromStr for Operator {
@@ -19,6 +25,12 @@ impl std::str::FromStr for Operator {
             "-" => Ok(Self::Sub),
             "*" => Ok(Self::Mul),
             "/" => Ok(Self::Div),
+            "==" => Ok(Self::Eq),
+            "!=" => Ok(Self::Ne),
+            "<" => Ok(Self::Lt),
+            ">" => Ok(Self::Gt),
+            "<=" => Ok(Self::Le),
+            ">=" => Ok(Self::Ge),
             _ => Err(()),
         }
     }
@@ -31,7 +43,20 @@ impl Operator {
             Self::Sub => "-",
             Self::Mul => "*",
             Self::Div => "/",
+            Self::Eq => "==",
+            Self::Ne => "!=",
+            Self::Lt => "<",
+            Self::Gt => ">",
+            Self::Le => "<=",
+            Self::Ge => ">=",
         }
+    }
+
+    fn is_comparison(self) -> bool {
+        matches!(
+            self,
+            Self::Eq | Self::Ne | Self::Lt | Self::Gt | Self::Le | Self::Ge
+        )
     }
 }
 
@@ -136,7 +161,7 @@ impl Database {
 
             CREATE TABLE IF NOT EXISTS operations (
                 entity_id INTEGER PRIMARY KEY REFERENCES entities(id),
-                operator TEXT NOT NULL CHECK(operator IN ('+', '-', '*', '/'))
+                operator TEXT NOT NULL CHECK(operator IN ('+', '-', '*', '/', '==', '!=', '<', '>', '<=', '>='))
             );
 
             CREATE TABLE IF NOT EXISTS children (
@@ -200,7 +225,7 @@ impl Database {
             .parse()
             .map_err(|_| Error::InvalidOperator(operator.to_string()))?;
 
-        // All four operators require exactly 2 operands
+        // All operators require exactly 2 operands
         if children.len() != 2 {
             return Err(Error::WrongArity {
                 operator: op,
@@ -303,16 +328,30 @@ impl Database {
             }
 
             // Apply the operator
-            match op {
-                Operator::Add => Ok(Value::Integer(values[0] + values[1])),
-                Operator::Sub => Ok(Value::Integer(values[0] - values[1])),
-                Operator::Mul => Ok(Value::Integer(values[0] * values[1])),
-                Operator::Div => {
-                    if values[1] == 0 {
-                        Err(Error::DivisionByZero)
-                    } else {
-                        Ok(Value::Integer(values[0] / values[1]))
+            if op.is_comparison() {
+                let result = match op {
+                    Operator::Eq => values[0] == values[1],
+                    Operator::Ne => values[0] != values[1],
+                    Operator::Lt => values[0] < values[1],
+                    Operator::Gt => values[0] > values[1],
+                    Operator::Le => values[0] <= values[1],
+                    Operator::Ge => values[0] >= values[1],
+                    _ => unreachable!(),
+                };
+                Ok(Value::Boolean(result))
+            } else {
+                match op {
+                    Operator::Add => Ok(Value::Integer(values[0] + values[1])),
+                    Operator::Sub => Ok(Value::Integer(values[0] - values[1])),
+                    Operator::Mul => Ok(Value::Integer(values[0] * values[1])),
+                    Operator::Div => {
+                        if values[1] == 0 {
+                            Err(Error::DivisionByZero)
+                        } else {
+                            Ok(Value::Integer(values[0] / values[1]))
+                        }
                     }
+                    _ => unreachable!(),
                 }
             }
         } else {
@@ -629,6 +668,12 @@ mod tests {
         assert_eq!(Operator::Sub.to_string(), "-");
         assert_eq!(Operator::Mul.to_string(), "*");
         assert_eq!(Operator::Div.to_string(), "/");
+        assert_eq!(Operator::Eq.to_string(), "==");
+        assert_eq!(Operator::Ne.to_string(), "!=");
+        assert_eq!(Operator::Lt.to_string(), "<");
+        assert_eq!(Operator::Gt.to_string(), ">");
+        assert_eq!(Operator::Le.to_string(), "<=");
+        assert_eq!(Operator::Ge.to_string(), ">=");
     }
 
     #[test]
@@ -729,6 +774,86 @@ mod tests {
                 got: "boolean"
             })
         ));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn eval_equal_true() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let a = db.insert_literal(5).await?;
+        let b = db.insert_literal(5).await?;
+        let op = db.insert_operation("==", &[a, b]).await?;
+        assert_eq!(db.eval(op).await?, Value::Boolean(true));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn eval_equal_false() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let a = db.insert_literal(5).await?;
+        let b = db.insert_literal(3).await?;
+        let op = db.insert_operation("==", &[a, b]).await?;
+        assert_eq!(db.eval(op).await?, Value::Boolean(false));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn eval_not_equal() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let a = db.insert_literal(5).await?;
+        let b = db.insert_literal(3).await?;
+        let op = db.insert_operation("!=", &[a, b]).await?;
+        assert_eq!(db.eval(op).await?, Value::Boolean(true));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn eval_less_than() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let a = db.insert_literal(3).await?;
+        let b = db.insert_literal(5).await?;
+        let op = db.insert_operation("<", &[a, b]).await?;
+        assert_eq!(db.eval(op).await?, Value::Boolean(true));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn eval_greater_than() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let a = db.insert_literal(5).await?;
+        let b = db.insert_literal(3).await?;
+        let op = db.insert_operation(">", &[a, b]).await?;
+        assert_eq!(db.eval(op).await?, Value::Boolean(true));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn eval_less_than_or_equal() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let a = db.insert_literal(5).await?;
+        let b = db.insert_literal(5).await?;
+        let op = db.insert_operation("<=", &[a, b]).await?;
+        assert_eq!(db.eval(op).await?, Value::Boolean(true));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn eval_greater_than_or_equal() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let a = db.insert_literal(3).await?;
+        let b = db.insert_literal(5).await?;
+        let op = db.insert_operation(">=", &[a, b]).await?;
+        assert_eq!(db.eval(op).await?, Value::Boolean(false));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn show_comparison() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let a = db.insert_literal(1).await?;
+        let b = db.insert_literal(2).await?;
+        let op = db.insert_operation("<", &[a, b]).await?;
+        assert_eq!(db.show(op).await?, "(< 1 2)");
         Ok(())
     }
 }
