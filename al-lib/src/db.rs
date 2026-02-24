@@ -91,6 +91,16 @@ impl Value {
             }),
         }
     }
+
+    fn as_boolean(&self) -> Result<bool> {
+        match self {
+            Value::Boolean(b) => Ok(*b),
+            Value::Integer(_) => Err(Error::TypeError {
+                expected: "boolean",
+                got: "integer",
+            }),
+        }
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -411,6 +421,33 @@ impl Database {
                 }
             }
         } else {
+            // Try to fetch conditional
+            let is_conditional: Option<i64> =
+                sqlx::query_scalar("SELECT entity_id FROM conditionals WHERE entity_id = ?")
+                    .bind(entity_id)
+                    .fetch_optional(&self.pool)
+                    .await?;
+
+            if is_conditional.is_some() {
+                // Get children ordered by position
+                let children: Vec<i64> = sqlx::query_scalar(
+                    "SELECT child_id FROM children WHERE parent_id = ? ORDER BY position",
+                )
+                .bind(entity_id)
+                .fetch_all(&self.pool)
+                .await?;
+
+                // Evaluate condition (position 0)
+                let condition = Box::pin(self.eval(children[0])).await?.as_boolean()?;
+
+                // Evaluate only the chosen branch
+                if condition {
+                    return Box::pin(self.eval(children[1])).await;
+                } else {
+                    return Box::pin(self.eval(children[2])).await;
+                }
+            }
+
             // Check if entity exists
             let entity_exists: Option<i64> =
                 sqlx::query_scalar("SELECT id FROM entities WHERE id = ?")
@@ -476,6 +513,28 @@ impl Database {
             // Build the operation string
             Ok(format!("({} {})", op, child_strs.join(" ")))
         } else {
+            // Try to fetch conditional
+            let is_conditional: Option<i64> =
+                sqlx::query_scalar("SELECT entity_id FROM conditionals WHERE entity_id = ?")
+                    .bind(entity_id)
+                    .fetch_optional(&self.pool)
+                    .await?;
+
+            if is_conditional.is_some() {
+                let children: Vec<i64> = sqlx::query_scalar(
+                    "SELECT child_id FROM children WHERE parent_id = ? ORDER BY position",
+                )
+                .bind(entity_id)
+                .fetch_all(&self.pool)
+                .await?;
+
+                let cond_str = Box::pin(self.show(children[0])).await?;
+                let then_str = Box::pin(self.show(children[1])).await?;
+                let else_str = Box::pin(self.show(children[2])).await?;
+
+                return Ok(format!("(if {} {} {})", cond_str, then_str, else_str));
+            }
+
             // Check if entity exists
             let entity_exists: Option<i64> =
                 sqlx::query_scalar("SELECT id FROM entities WHERE id = ?")
@@ -938,6 +997,75 @@ mod tests {
         let then_branch = db.insert_literal(1).await?;
         let result = db.insert_if(cond, then_branch, 999).await;
         assert!(matches!(result, Err(Error::NonexistentChild(999))));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn eval_if_true_branch() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let cond = db.insert_bool(true).await?;
+        let then_val = db.insert_literal(42).await?;
+        let else_val = db.insert_literal(0).await?;
+        let if_node = db.insert_if(cond, then_val, else_val).await?;
+        assert_eq!(db.eval(if_node).await?, Value::Integer(42));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn eval_if_false_branch() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let cond = db.insert_bool(false).await?;
+        let then_val = db.insert_literal(42).await?;
+        let else_val = db.insert_literal(0).await?;
+        let if_node = db.insert_if(cond, then_val, else_val).await?;
+        assert_eq!(db.eval(if_node).await?, Value::Integer(0));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn eval_if_with_comparison_condition() -> Result<()> {
+        // (if (< 3 5) (+ 10 20) 0) => 30
+        let db = Database::open_in_memory().await?;
+        let three = db.insert_literal(3).await?;
+        let five = db.insert_literal(5).await?;
+        let cond = db.insert_operation("<", &[three, five]).await?;
+        let ten = db.insert_literal(10).await?;
+        let twenty = db.insert_literal(20).await?;
+        let then_val = db.insert_operation("+", &[ten, twenty]).await?;
+        let else_val = db.insert_literal(0).await?;
+        let if_node = db.insert_if(cond, then_val, else_val).await?;
+        assert_eq!(db.eval(if_node).await?, Value::Integer(30));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn eval_if_rejects_integer_condition() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let cond = db.insert_literal(1).await?;
+        let then_val = db.insert_literal(42).await?;
+        let else_val = db.insert_literal(0).await?;
+        let if_node = db.insert_if(cond, then_val, else_val).await?;
+        let result = db.eval(if_node).await;
+        assert!(matches!(
+            result,
+            Err(Error::TypeError {
+                expected: "boolean",
+                got: "integer"
+            })
+        ));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn show_if() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let a = db.insert_literal(1).await?;
+        let b = db.insert_literal(2).await?;
+        let cond = db.insert_operation("==", &[a, b]).await?;
+        let then_val = db.insert_literal(42).await?;
+        let else_val = db.insert_literal(0).await?;
+        let if_node = db.insert_if(cond, then_val, else_val).await?;
+        assert_eq!(db.show(if_node).await?, "(if (== 1 2) 42 0)");
         Ok(())
     }
 }
