@@ -159,6 +159,10 @@ impl Database {
                 value INTEGER NOT NULL CHECK(value IN (0, 1))
             );
 
+            CREATE TABLE IF NOT EXISTS conditionals (
+                entity_id INTEGER PRIMARY KEY REFERENCES entities(id)
+            );
+
             CREATE TABLE IF NOT EXISTS operations (
                 entity_id INTEGER PRIMARY KEY REFERENCES entities(id),
                 operator TEXT NOT NULL CHECK(operator IN ('+', '-', '*', '/', '==', '!=', '<', '>', '<=', '>='))
@@ -214,6 +218,58 @@ impl Database {
             .bind(value as i64)
             .execute(&mut *tx)
             .await?;
+
+        tx.commit().await?;
+
+        Ok(entity_id)
+    }
+
+    pub async fn insert_if(
+        &self,
+        condition: i64,
+        then_branch: i64,
+        else_branch: i64,
+    ) -> Result<i64> {
+        let child_ids = [condition, then_branch, else_branch];
+
+        let mut tx = self.pool.begin().await?;
+
+        // Validate all child IDs exist
+        for &child_id in &child_ids {
+            let exists: Option<i64> = sqlx::query_scalar("SELECT id FROM entities WHERE id = ?")
+                .bind(child_id)
+                .fetch_optional(&mut *tx)
+                .await?;
+
+            if exists.is_none() {
+                return Err(Error::NonexistentChild(child_id));
+            }
+        }
+
+        // Create entity
+        sqlx::query("INSERT INTO entities DEFAULT VALUES")
+            .execute(&mut *tx)
+            .await?;
+
+        let entity_id: i64 = sqlx::query_scalar("SELECT last_insert_rowid()")
+            .fetch_one(&mut *tx)
+            .await?;
+
+        // Create conditional component
+        sqlx::query("INSERT INTO conditionals (entity_id) VALUES (?)")
+            .bind(entity_id)
+            .execute(&mut *tx)
+            .await?;
+
+        // Create child relationships
+        for (position, &child_id) in child_ids.iter().enumerate() {
+            sqlx::query("INSERT INTO children (parent_id, child_id, position) VALUES (?, ?, ?)")
+                .bind(entity_id)
+                .bind(child_id)
+                .bind(position as i64)
+                .execute(&mut *tx)
+                .await?;
+        }
 
         tx.commit().await?;
 
@@ -453,7 +509,14 @@ mod tests {
 
         assert_eq!(
             tables,
-            vec!["booleans", "children", "entities", "literals", "operations"]
+            vec![
+                "booleans",
+                "children",
+                "conditionals",
+                "entities",
+                "literals",
+                "operations"
+            ]
         );
         Ok(())
     }
@@ -854,6 +917,27 @@ mod tests {
         let b = db.insert_literal(2).await?;
         let op = db.insert_operation("<", &[a, b]).await?;
         assert_eq!(db.show(op).await?, "(< 1 2)");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn insert_if_returns_entity_id() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let cond = db.insert_bool(true).await?;
+        let then_branch = db.insert_literal(1).await?;
+        let else_branch = db.insert_literal(0).await?;
+        let id = db.insert_if(cond, then_branch, else_branch).await?;
+        assert_eq!(id, 4);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn insert_if_rejects_nonexistent_child() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let cond = db.insert_bool(true).await?;
+        let then_branch = db.insert_literal(1).await?;
+        let result = db.insert_if(cond, then_branch, 999).await;
+        assert!(matches!(result, Err(Error::NonexistentChild(999))));
         Ok(())
     }
 }
