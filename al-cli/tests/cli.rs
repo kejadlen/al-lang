@@ -107,3 +107,66 @@ fn insert_operation_wrong_arity_fails() {
         .unwrap();
     assert!(!output.status.success());
 }
+
+#[test]
+fn insert_bool_and_eval() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("test.db");
+    let db_path = db.to_str().unwrap();
+
+    let output = al_with_db(db_path)
+        .args(["insert-bool", "true"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let id = String::from_utf8(output.stdout).unwrap().trim().to_string();
+    assert_eq!(id, "1");
+
+    let output = al_with_db(db_path).args(["eval", &id]).output().unwrap();
+    assert!(output.status.success());
+    assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), "true");
+}
+
+#[test]
+fn insert_if_and_eval() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("test.db");
+    let db_path = db.to_str().unwrap();
+
+    // Build: (if (< 3 5) 42 0) => 42
+    al_with_db(db_path)
+        .args(["insert-literal", "3"])
+        .output()
+        .unwrap();
+    al_with_db(db_path)
+        .args(["insert-literal", "5"])
+        .output()
+        .unwrap();
+    al_with_db(db_path)
+        .args(["insert-operation", "<", "1", "2"])
+        .output()
+        .unwrap();
+    al_with_db(db_path)
+        .args(["insert-literal", "42"])
+        .output()
+        .unwrap();
+    al_with_db(db_path)
+        .args(["insert-literal", "0"])
+        .output()
+        .unwrap();
+    al_with_db(db_path)
+        .args(["insert-if", "3", "4", "5"])
+        .output()
+        .unwrap();
+
+    let output = al_with_db(db_path).args(["eval", "6"]).output().unwrap();
+    assert!(output.status.success());
+    assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), "42");
+
+    let output = al_with_db(db_path).args(["show", "6"]).output().unwrap();
+    assert!(output.status.success());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap().trim(),
+        "(if (< 3 5) 42 0)"
+    );
+}

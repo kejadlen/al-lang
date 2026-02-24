@@ -21,7 +21,7 @@ enum Commands {
     },
     /// Insert an operation and return the entity ID
     InsertOperation {
-        /// The operator (+, -, *, /)
+        /// The operator (+, -, *, /, ==, !=, <, >, <=, >=)
         operator: String,
         /// Child entity IDs
         child_ids: Vec<i64>,
@@ -35,6 +35,20 @@ enum Commands {
     Show {
         /// The entity ID to show
         entity_id: i64,
+    },
+    /// Insert a boolean value and return the entity ID
+    InsertBool {
+        /// The boolean value (true or false)
+        value: String,
+    },
+    /// Insert an if-else conditional and return the entity ID
+    InsertIf {
+        /// The condition entity ID
+        condition: i64,
+        /// The then-branch entity ID
+        then_branch: i64,
+        /// The else-branch entity ID
+        else_branch: i64,
     },
 }
 
@@ -67,6 +81,19 @@ async fn main() -> color_eyre::Result<()> {
         Commands::Show { entity_id } => {
             let result = db.show(entity_id).await?;
             println!("{}", result);
+        }
+        Commands::InsertBool { value } => {
+            let bool_value = value.parse::<bool>()?;
+            let id = db.insert_bool(bool_value).await?;
+            println!("{}", id);
+        }
+        Commands::InsertIf {
+            condition,
+            then_branch,
+            else_branch,
+        } => {
+            let id = db.insert_if(condition, then_branch, else_branch).await?;
+            println!("{}", id);
         }
     }
 
