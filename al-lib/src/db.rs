@@ -51,13 +51,6 @@ impl Operator {
             Self::Ge => ">=",
         }
     }
-
-    fn is_comparison(self) -> bool {
-        matches!(
-            self,
-            Self::Eq | Self::Ne | Self::Lt | Self::Gt | Self::Le | Self::Ge
-        )
-    }
 }
 
 impl fmt::Display for Operator {
@@ -394,30 +387,22 @@ impl Database {
             }
 
             // Apply the operator
-            if op.is_comparison() {
-                let result = match op {
-                    Operator::Eq => values[0] == values[1],
-                    Operator::Ne => values[0] != values[1],
-                    Operator::Lt => values[0] < values[1],
-                    Operator::Gt => values[0] > values[1],
-                    Operator::Le => values[0] <= values[1],
-                    Operator::Ge => values[0] >= values[1],
-                    _ => unreachable!(),
-                };
-                Ok(Value::Boolean(result))
-            } else {
-                match op {
-                    Operator::Add => Ok(Value::Integer(values[0] + values[1])),
-                    Operator::Sub => Ok(Value::Integer(values[0] - values[1])),
-                    Operator::Mul => Ok(Value::Integer(values[0] * values[1])),
-                    Operator::Div => {
-                        if values[1] == 0 {
-                            Err(Error::DivisionByZero)
-                        } else {
-                            Ok(Value::Integer(values[0] / values[1]))
-                        }
+            match op {
+                Operator::Eq => Ok(Value::Boolean(values[0] == values[1])),
+                Operator::Ne => Ok(Value::Boolean(values[0] != values[1])),
+                Operator::Lt => Ok(Value::Boolean(values[0] < values[1])),
+                Operator::Gt => Ok(Value::Boolean(values[0] > values[1])),
+                Operator::Le => Ok(Value::Boolean(values[0] <= values[1])),
+                Operator::Ge => Ok(Value::Boolean(values[0] >= values[1])),
+                Operator::Add => Ok(Value::Integer(values[0] + values[1])),
+                Operator::Sub => Ok(Value::Integer(values[0] - values[1])),
+                Operator::Mul => Ok(Value::Integer(values[0] * values[1])),
+                Operator::Div => {
+                    if values[1] == 0 {
+                        Err(Error::DivisionByZero)
+                    } else {
+                        Ok(Value::Integer(values[0] / values[1]))
                     }
-                    _ => unreachable!(),
                 }
             }
         } else {
