@@ -21,10 +21,10 @@ Inspired by Unison's content-addressed code storage.
 - AST stored in SQLite with an ECS-style schema: entities are AST nodes,
   components (name, children, literal value, hash) live in separate tables
 - Content-addressed — nodes identified by hash, history intrinsic to storage
-- Tree-walking interpreter in Rust (compilation target can come later)
+- Compiles to Fennel, which runs on Lua 5.4; there is no interpreter in Rust
 - Toolchain written in Rust
 - A Rust library owns the SQLite schema and exposes the API for AST
-  manipulation, querying, and evaluation; tools depend on the library, not the
+  manipulation, querying, and compilation; tools depend on the library, not the
   database directly
 - The web-based visualizer lets a human search the codebase, select nodes, and
   build a subgraph view on the fly — a custom code map, not a file browser
@@ -38,7 +38,7 @@ program.
 
 - SQLite schema for the ECS-style AST store
 - CLI to create, modify, and query AST nodes
-- Tree-walking interpreter that evaluates directly from the AST
+- Compiler from the AST to Fennel source, run with `fennel` on Lua 5.4
 
 ## Open questions
 

@@ -26,11 +26,6 @@ enum Commands {
         /// Child entity IDs
         child_ids: Vec<i64>,
     },
-    /// Evaluate an entity and return the integer result
-    Eval {
-        /// The entity ID to evaluate
-        entity_id: i64,
-    },
     /// Print an entity's subtree as a Fennel table literal
     Export {
         /// The entity ID to export
@@ -83,10 +78,6 @@ async fn main() -> color_eyre::Result<()> {
         } => {
             let id = db.insert_operation(&operator, &child_ids).await?;
             println!("{}", id);
-        }
-        Commands::Eval { entity_id } => {
-            let result = db.eval(entity_id).await?;
-            println!("{}", result);
         }
         Commands::Export { entity_id } => {
             let result = db.export(entity_id).await?;

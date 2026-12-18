@@ -2,7 +2,7 @@
 
 This tutorial walks you through building and running a small arithmetic
 program in Al Lang. By the end you will have computed `(+ (* 2 3) 1)` and
-seen the result `7`.
+seen the result `7`, by compiling it to Fennel and running it.
 
 ## Build the CLI
 
@@ -74,10 +74,17 @@ $ al --db hello.db show 3
 
 ## Run the program
 
-The `eval` command evaluates a subtree and prints the result:
+The `compile` command turns a subtree into a Fennel expression and prints it:
 
 ```
-$ al --db hello.db eval 5
+$ al --db hello.db compile 5
+(+ (* 2 3) 1)
+```
+
+Fennel runs on Lua 5.4. Pass the compiled expression to `fennel` to run it:
+
+```
+$ fennel --eval "$(al --db hello.db compile 5)"
 7
 ```
 

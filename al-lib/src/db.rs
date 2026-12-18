@@ -59,43 +59,6 @@ impl fmt::Display for Operator {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Value {
-    Integer(i64),
-    Boolean(bool),
-}
-
-impl fmt::Display for Value {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Value::Integer(n) => write!(f, "{}", n),
-            Value::Boolean(b) => write!(f, "{}", b),
-        }
-    }
-}
-
-impl Value {
-    fn as_integer(&self) -> Result<i64> {
-        match self {
-            Value::Integer(n) => Ok(*n),
-            Value::Boolean(_) => Err(Error::TypeError {
-                expected: "integer",
-                got: "boolean",
-            }),
-        }
-    }
-
-    fn as_boolean(&self) -> Result<bool> {
-        match self {
-            Value::Boolean(b) => Ok(*b),
-            Value::Integer(_) => Err(Error::TypeError {
-                expected: "boolean",
-                got: "integer",
-            }),
-        }
-    }
-}
-
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(transparent)]
@@ -114,13 +77,6 @@ pub enum Error {
     EntityNotFound(i64),
     #[error("no component: entity {0} has no literal or operation component")]
     NoComponent(i64),
-    #[error("division by zero")]
-    DivisionByZero,
-    #[error("type error: expected {expected}, got {got}")]
-    TypeError {
-        expected: &'static str,
-        got: &'static str,
-    },
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -338,117 +294,6 @@ impl Database {
         Ok(entity_id)
     }
 
-    pub async fn eval(&self, entity_id: i64) -> Result<Value> {
-        // Try to fetch literal value
-        let literal_value: Option<i64> =
-            sqlx::query_scalar("SELECT value FROM literals WHERE entity_id = ?")
-                .bind(entity_id)
-                .fetch_optional(&self.pool)
-                .await?;
-
-        if let Some(value) = literal_value {
-            return Ok(Value::Integer(value));
-        }
-
-        // Try to fetch boolean value
-        let boolean_value: Option<i64> =
-            sqlx::query_scalar("SELECT value FROM booleans WHERE entity_id = ?")
-                .bind(entity_id)
-                .fetch_optional(&self.pool)
-                .await?;
-
-        if let Some(value) = boolean_value {
-            return Ok(Value::Boolean(value != 0));
-        }
-
-        // Try to fetch operation
-        let operator: Option<String> =
-            sqlx::query_scalar("SELECT operator FROM operations WHERE entity_id = ?")
-                .bind(entity_id)
-                .fetch_optional(&self.pool)
-                .await?;
-
-        if let Some(op_str) = operator {
-            let op: Operator = op_str.parse().map_err(|_| Error::InvalidOperator(op_str))?;
-
-            // Get children ordered by position
-            let children: Vec<i64> = sqlx::query_scalar(
-                "SELECT child_id FROM children WHERE parent_id = ? ORDER BY position",
-            )
-            .bind(entity_id)
-            .fetch_all(&self.pool)
-            .await?;
-
-            // Recursively eval each child
-            let mut values = Vec::new();
-            for child_id in children {
-                let value = Box::pin(self.eval(child_id)).await?.as_integer()?;
-                values.push(value);
-            }
-
-            // Apply the operator
-            match op {
-                Operator::Eq => Ok(Value::Boolean(values[0] == values[1])),
-                Operator::Ne => Ok(Value::Boolean(values[0] != values[1])),
-                Operator::Lt => Ok(Value::Boolean(values[0] < values[1])),
-                Operator::Gt => Ok(Value::Boolean(values[0] > values[1])),
-                Operator::Le => Ok(Value::Boolean(values[0] <= values[1])),
-                Operator::Ge => Ok(Value::Boolean(values[0] >= values[1])),
-                Operator::Add => Ok(Value::Integer(values[0] + values[1])),
-                Operator::Sub => Ok(Value::Integer(values[0] - values[1])),
-                Operator::Mul => Ok(Value::Integer(values[0] * values[1])),
-                Operator::Div => {
-                    if values[1] == 0 {
-                        Err(Error::DivisionByZero)
-                    } else {
-                        Ok(Value::Integer(values[0] / values[1]))
-                    }
-                }
-            }
-        } else {
-            // Try to fetch conditional
-            let is_conditional: Option<i64> =
-                sqlx::query_scalar("SELECT entity_id FROM conditionals WHERE entity_id = ?")
-                    .bind(entity_id)
-                    .fetch_optional(&self.pool)
-                    .await?;
-
-            if is_conditional.is_some() {
-                // Get children ordered by position
-                let children: Vec<i64> = sqlx::query_scalar(
-                    "SELECT child_id FROM children WHERE parent_id = ? ORDER BY position",
-                )
-                .bind(entity_id)
-                .fetch_all(&self.pool)
-                .await?;
-
-                // Evaluate condition (position 0)
-                let condition = Box::pin(self.eval(children[0])).await?.as_boolean()?;
-
-                // Evaluate only the chosen branch
-                if condition {
-                    return Box::pin(self.eval(children[1])).await;
-                } else {
-                    return Box::pin(self.eval(children[2])).await;
-                }
-            }
-
-            // Check if entity exists
-            let entity_exists: Option<i64> =
-                sqlx::query_scalar("SELECT id FROM entities WHERE id = ?")
-                    .bind(entity_id)
-                    .fetch_optional(&self.pool)
-                    .await?;
-
-            if entity_exists.is_none() {
-                return Err(Error::EntityNotFound(entity_id));
-            }
-
-            // Entity exists but has no literal or operation component
-            Err(Error::NoComponent(entity_id))
-        }
-    }
-
     pub async fn show(&self, entity_id: i64) -> Result<String> {
         // Try to fetch literal value
         let literal_value: Option<i64> =
@@ -640,86 +485,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn eval_literal() -> Result<()> {
-        let db = Database::open_in_memory().await?;
-        let id = db.insert_literal(42).await?;
-        assert_eq!(db.eval(id).await?, Value::Integer(42));
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn eval_nonexistent_entity() -> Result<()> {
-        let db = Database::open_in_memory().await?;
-        let result = db.eval(999).await;
-        assert!(result.is_err());
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn eval_addition() -> Result<()> {
-        let db = Database::open_in_memory().await?;
-        let a = db.insert_literal(3).await?;
-        let b = db.insert_literal(4).await?;
-        let op = db.insert_operation("+", &[a, b]).await?;
-        assert_eq!(db.eval(op).await?, Value::Integer(7));
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn eval_subtraction() -> Result<()> {
-        let db = Database::open_in_memory().await?;
-        let a = db.insert_literal(10).await?;
-        let b = db.insert_literal(3).await?;
-        let op = db.insert_operation("-", &[a, b]).await?;
-        assert_eq!(db.eval(op).await?, Value::Integer(7));
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn eval_multiplication() -> Result<()> {
-        let db = Database::open_in_memory().await?;
-        let a = db.insert_literal(6).await?;
-        let b = db.insert_literal(7).await?;
-        let op = db.insert_operation("*", &[a, b]).await?;
-        assert_eq!(db.eval(op).await?, Value::Integer(42));
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn eval_division() -> Result<()> {
-        let db = Database::open_in_memory().await?;
-        let a = db.insert_literal(10).await?;
-        let b = db.insert_literal(3).await?;
-        let op = db.insert_operation("/", &[a, b]).await?;
-        assert_eq!(db.eval(op).await?, Value::Integer(3));
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn eval_division_by_zero() -> Result<()> {
-        let db = Database::open_in_memory().await?;
-        let a = db.insert_literal(10).await?;
-        let b = db.insert_literal(0).await?;
-        let op = db.insert_operation("/", &[a, b]).await?;
-        let result = db.eval(op).await;
-        assert!(result.is_err());
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn eval_nested_expression() -> Result<()> {
-        // (+ (* 2 3) 1) = 7
-        let db = Database::open_in_memory().await?;
-        let two = db.insert_literal(2).await?;
-        let three = db.insert_literal(3).await?;
-        let mul = db.insert_operation("*", &[two, three]).await?;
-        let one = db.insert_literal(1).await?;
-        let add = db.insert_operation("+", &[mul, one]).await?;
-        assert_eq!(db.eval(add).await?, Value::Integer(7));
-        Ok(())
-    }
-
-    #[tokio::test]
     async fn show_literal() -> Result<()> {
         let db = Database::open_in_memory().await?;
         let id = db.insert_literal(42).await?;
@@ -758,17 +523,6 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
-    async fn eval_entity_with_no_component() -> Result<()> {
-        let db = Database::open_in_memory().await?;
-        sqlx::query("INSERT INTO entities DEFAULT VALUES")
-            .execute(&db.pool)
-            .await?;
-        let result = db.eval(1).await;
-        assert!(matches!(result, Err(Error::NoComponent(1))));
-        Ok(())
-    }
-
     #[test]
     fn operator_display() {
         assert_eq!(Operator::Add.to_string(), "+");
@@ -781,25 +535,6 @@ mod tests {
         assert_eq!(Operator::Gt.to_string(), ">");
         assert_eq!(Operator::Le.to_string(), "<=");
         assert_eq!(Operator::Ge.to_string(), ">=");
-    }
-
-    #[test]
-    fn value_display() {
-        assert_eq!(Value::Integer(42).to_string(), "42");
-        assert_eq!(Value::Boolean(true).to_string(), "true");
-        assert_eq!(Value::Boolean(false).to_string(), "false");
-    }
-
-    #[test]
-    fn value_as_integer_rejects_boolean() {
-        let result = Value::Boolean(true).as_integer();
-        assert!(matches!(
-            result,
-            Err(Error::TypeError {
-                expected: "integer",
-                got: "boolean"
-            })
-        ));
     }
 
     #[tokio::test]
@@ -836,22 +571,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn eval_bool_true() -> Result<()> {
-        let db = Database::open_in_memory().await?;
-        let id = db.insert_bool(true).await?;
-        assert_eq!(db.eval(id).await?, Value::Boolean(true));
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn eval_bool_false() -> Result<()> {
-        let db = Database::open_in_memory().await?;
-        let id = db.insert_bool(false).await?;
-        assert_eq!(db.eval(id).await?, Value::Boolean(false));
-        Ok(())
-    }
-
-    #[tokio::test]
     async fn show_bool_true() -> Result<()> {
         let db = Database::open_in_memory().await?;
         let id = db.insert_bool(true).await?;
@@ -864,93 +583,6 @@ mod tests {
         let db = Database::open_in_memory().await?;
         let id = db.insert_bool(false).await?;
         assert_eq!(db.show(id).await?, "false");
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn eval_arithmetic_rejects_boolean_operand() -> Result<()> {
-        let db = Database::open_in_memory().await?;
-        let a = db.insert_literal(1).await?;
-        let b = db.insert_bool(true).await?;
-        let op = db.insert_operation("+", &[a, b]).await?;
-        let result = db.eval(op).await;
-        assert!(matches!(
-            result,
-            Err(Error::TypeError {
-                expected: "integer",
-                got: "boolean"
-            })
-        ));
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn eval_equal_true() -> Result<()> {
-        let db = Database::open_in_memory().await?;
-        let a = db.insert_literal(5).await?;
-        let b = db.insert_literal(5).await?;
-        let op = db.insert_operation("==", &[a, b]).await?;
-        assert_eq!(db.eval(op).await?, Value::Boolean(true));
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn eval_equal_false() -> Result<()> {
-        let db = Database::open_in_memory().await?;
-        let a = db.insert_literal(5).await?;
-        let b = db.insert_literal(3).await?;
-        let op = db.insert_operation("==", &[a, b]).await?;
-        assert_eq!(db.eval(op).await?, Value::Boolean(false));
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn eval_not_equal() -> Result<()> {
-        let db = Database::open_in_memory().await?;
-        let a = db.insert_literal(5).await?;
-        let b = db.insert_literal(3).await?;
-        let op = db.insert_operation("!=", &[a, b]).await?;
-        assert_eq!(db.eval(op).await?, Value::Boolean(true));
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn eval_less_than() -> Result<()> {
-        let db = Database::open_in_memory().await?;
-        let a = db.insert_literal(3).await?;
-        let b = db.insert_literal(5).await?;
-        let op = db.insert_operation("<", &[a, b]).await?;
-        assert_eq!(db.eval(op).await?, Value::Boolean(true));
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn eval_greater_than() -> Result<()> {
-        let db = Database::open_in_memory().await?;
-        let a = db.insert_literal(5).await?;
-        let b = db.insert_literal(3).await?;
-        let op = db.insert_operation(">", &[a, b]).await?;
-        assert_eq!(db.eval(op).await?, Value::Boolean(true));
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn eval_less_than_or_equal() -> Result<()> {
-        let db = Database::open_in_memory().await?;
-        let a = db.insert_literal(5).await?;
-        let b = db.insert_literal(5).await?;
-        let op = db.insert_operation("<=", &[a, b]).await?;
-        assert_eq!(db.eval(op).await?, Value::Boolean(true));
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn eval_greater_than_or_equal() -> Result<()> {
-        let db = Database::open_in_memory().await?;
-        let a = db.insert_literal(3).await?;
-        let b = db.insert_literal(5).await?;
-        let op = db.insert_operation(">=", &[a, b]).await?;
-        assert_eq!(db.eval(op).await?, Value::Boolean(false));
         Ok(())
     }
 
@@ -982,62 +614,6 @@ mod tests {
         let then_branch = db.insert_literal(1).await?;
         let result = db.insert_if(cond, then_branch, 999).await;
         assert!(matches!(result, Err(Error::NonexistentChild(999))));
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn eval_if_true_branch() -> Result<()> {
-        let db = Database::open_in_memory().await?;
-        let cond = db.insert_bool(true).await?;
-        let then_val = db.insert_literal(42).await?;
-        let else_val = db.insert_literal(0).await?;
-        let if_node = db.insert_if(cond, then_val, else_val).await?;
-        assert_eq!(db.eval(if_node).await?, Value::Integer(42));
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn eval_if_false_branch() -> Result<()> {
-        let db = Database::open_in_memory().await?;
-        let cond = db.insert_bool(false).await?;
-        let then_val = db.insert_literal(42).await?;
-        let else_val = db.insert_literal(0).await?;
-        let if_node = db.insert_if(cond, then_val, else_val).await?;
-        assert_eq!(db.eval(if_node).await?, Value::Integer(0));
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn eval_if_with_comparison_condition() -> Result<()> {
-        // (if (< 3 5) (+ 10 20) 0) => 30
-        let db = Database::open_in_memory().await?;
-        let three = db.insert_literal(3).await?;
-        let five = db.insert_literal(5).await?;
-        let cond = db.insert_operation("<", &[three, five]).await?;
-        let ten = db.insert_literal(10).await?;
-        let twenty = db.insert_literal(20).await?;
-        let then_val = db.insert_operation("+", &[ten, twenty]).await?;
-        let else_val = db.insert_literal(0).await?;
-        let if_node = db.insert_if(cond, then_val, else_val).await?;
-        assert_eq!(db.eval(if_node).await?, Value::Integer(30));
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn eval_if_rejects_integer_condition() -> Result<()> {
-        let db = Database::open_in_memory().await?;
-        let cond = db.insert_literal(1).await?;
-        let then_val = db.insert_literal(42).await?;
-        let else_val = db.insert_literal(0).await?;
-        let if_node = db.insert_if(cond, then_val, else_val).await?;
-        let result = db.eval(if_node).await;
-        assert!(matches!(
-            result,
-            Err(Error::TypeError {
-                expected: "boolean",
-                got: "integer"
-            })
-        ));
         Ok(())
     }
 
