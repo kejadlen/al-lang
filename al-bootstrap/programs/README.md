@@ -1,8 +1,8 @@
 # Al programs
 
 The Al programs that Al's tools run. Each file is the program's source, in
-the form `al export` prints: one Fennel table literal per node, which
-`al import` loads into a database.
+the form `al export` prints: one Fennel table literal per node, one node
+per line and no indentation, which `al import` loads into a database.
 
 - `compiler.al.fnl` is the compiler. `../seed.fnl` is this program compiled
   by itself, and `al compile` runs it.
@@ -14,8 +14,10 @@ checks that the seed and `show.fnl` are what they compile to. Both generated
 files are checked in, so edit a program, then regenerate them with
 `just reseed`.
 
-The files hold no comments, because `al export` writes none and an edit
-ends by exporting over the file. What would be comments is here instead.
+The only comments in the files are the ones `al export` generates: `; NAME`
+before each value of a let, and `; in` before its body. Hand-written
+comments aren't kept, because an edit ends by exporting over the file, which
+replaces them. What would be comments is here instead.
 Keep each file exactly as `al export` prints it: a test imports and exports
 each one and fails if the text changes, so that an edit's diff shows only
 the edit.
@@ -24,27 +26,63 @@ the edit.
 
 Edit a program in the store with the `al` editing commands, not by hand,
 then export it back over its file. Each command changes nodes in place, so
-the program's root ID stays the same through any number of edits. To
-change the compiler's name prefix from `al-` to `al_`:
+the program's root ID stays the same through any number of edits.
+
+Every block below is a whole command: paste it into any shell, started from
+any directory. Each block's first line finds the repository, so nothing
+carries over from one block to the next, and there is no shell function or
+`cd` to redo. From inside the repository it asks git. From anywhere else,
+set `AL_REPO` to the repository's absolute path first. The blocks use the
+default `target` directory, so leave `CARGO_TARGET_DIR` unset.
+
+To change the compiler's name prefix from `al-` to `al_`:
 
 ```sh
-cargo build
-al() { target/debug/al --db target/edit.db "$@"; }
-rm -f target/edit.db
-root=$(al import al-bootstrap/programs/compiler.al.fnl)
-al tree "$root" | grep -F '"al-"'     #  70       1: str "al-"
-al set-value 70 al_
-al export "$root" > al-bootstrap/programs/compiler.al.fnl
-just reseed
-just bootstrap
+R=${AL_REPO:-$(git rev-parse --show-toplevel)}
+cargo build --manifest-path "$R/Cargo.toml"
+
+R=${AL_REPO:-$(git rev-parse --show-toplevel)}
+rm -f "$R/target/edit.db"
+"$R/target/debug/al" --db "$R/target/edit.db" import "$R/al-bootstrap/programs/compiler.al.fnl" | tee "$R/target/edit.root"
+#  prints the root ID, and keeps it in target/edit.root
+
+R=${AL_REPO:-$(git rev-parse --show-toplevel)}
+"$R/target/debug/al" --db "$R/target/edit.db" tree "$(cat "$R/target/edit.root")" | grep -F '"al-"'
+#  prints the node's line, which starts with its ID
+
+R=${AL_REPO:-$(git rev-parse --show-toplevel)}
+ID=$("$R/target/debug/al" --db "$R/target/edit.db" tree "$(cat "$R/target/edit.root")" | grep -F '"al-"' | awk '{print $1}')
+"$R/target/debug/al" --db "$R/target/edit.db" set-value "$ID" al_
+
+R=${AL_REPO:-$(git rev-parse --show-toplevel)}
+"$R/target/debug/al" --db "$R/target/edit.db" export "$(cat "$R/target/edit.root")" > "$R/al-bootstrap/programs/compiler.al.fnl"
+
+R=${AL_REPO:-$(git rev-parse --show-toplevel)}
+just --justfile "$R/justfile" --working-directory "$R" reseed
+
+R=${AL_REPO:-$(git rev-parse --show-toplevel)}
+just --justfile "$R/justfile" --working-directory "$R" bootstrap
 ```
 
-The IDs come from `al tree`, which prints one node per line: its ID, its
+Keep `target/edit.db` and `target/edit.root` from the `import` until the
+`export`. The blocks hard-code no IDs, because any change that adds or
+removes a node shifts them: the root ID comes from the import, and the node's
+ID from `tree | grep` on its text. The `grep` must match one line, so make
+its pattern specific; if it matches several, pick the right line by hand and
+use its ID.
+
+IDs come from `al tree`, which prints one node per line: its ID, its
 1-based position in its parent, the name a let binds to it, and its kind and
-fields. They are only valid in the database you imported into, so keep that
-database for the whole edit, and look IDs up again after a fresh import.
+fields. They are only valid in the database you imported into, so look them
+up again after a fresh import.
 `al tree ID --depth N` prints the top of a large subtree, and `al parents
 ID` shows where a node is used.
+
+To replace a node with `set-child` you also need its parent and position.
+Find the node's ID with `tree | grep`, then run `al path ID`: it prints the
+chain of ancestors from the root down to the node, in `al tree` format. The
+node's line gives the POSITION, and the ID on the line above it is the
+PARENT, so `set-child PARENT POSITION CHILD` needs no other lookup.
 
 Pick the command by what the change is:
 
@@ -61,14 +99,36 @@ Pick the command by what the change is:
 
 `al help <command>` describes each one.
 
-Then regenerate and check:
+The last two blocks regenerate and check:
 
 1. `just reseed` compiles the changed compiler until it reaches a fixed
-   point and writes `../seed.fnl`, then compiles the show program with the
-   new seed into `../show.fnl`. If the seed can't compile the change, see
+   point, then runs the examples in `../examples.fnl` with it, and only then
+   writes `../seed.fnl`. It then compiles the show program with the new seed
+   into `../show.fnl`. If the seed can't compile the change, see "When the
+   seed can't compile the compiler" in `../bootstrap.sh`.
+2. `just bootstrap` checks the result from a fresh database, and runs the
+   examples again.
+
+   The examples are programs with values worked out by hand. A fixed point
+   only shows that the compiler compiles itself to itself, so the examples
+   are the outside check that it compiles programs right. When one gives the
+   wrong value, reseed writes nothing, and the failure names each wrong
+   example with its expected value, its actual value, and the Fennel it
+   compiled to:
+
+   ```text
+   examples: reseed2.fnl compiles 1 of the 19 examples wrong:
+     smallest integer: expected "-9223372036854775808", got "-9.2233720368548e+18"
+       compiled to: ...
+   ```
+
+   Then either the change is wrong, or the old seed compiled it wrong and
+   the mistake carried over to the fixed point. For the second case, see
    "When the seed can't compile the compiler" in `../bootstrap.sh`.
-2. `just bootstrap` checks the result from a fresh database.
-3. `just test`. A change to what the compiler or the show program prints
+
+   A change that adds a compiler feature needs a new example in
+   `../examples.fnl`, because the examples catch only what they exercise.
+3. `just test`, from the repository root. A change to what the compiler or the show program prints
    also changes the exact text that `../tests/compile.rs` and
    `../tests/show.rs` expect.
 

@@ -2,8 +2,10 @@
 # Runs the bootstrap stages from a seed: a compiled Al compiler checked in as
 # al-bootstrap/seed.fnl. It also compiles the other Al programs, such as the
 # show program (al-bootstrap/show.fnl), with the seed and checks that their
-# checked-in Fennel is current. The programs' source is the `al export`
-# files in al-bootstrap/programs; the README there says how to edit them.
+# checked-in Fennel is current, and runs the example programs in
+# al-bootstrap/examples.fnl with the compiler it ends with. The programs'
+# source is the `al export` files in al-bootstrap/programs; the README there
+# says how to edit them.
 # The justfile's bootstrap and reseed recipes run the bootstrap and
 # regenerate commands, and the tests in al-bootstrap/tests/bootstrap.rs and
 # al-cli/tests/edit_programs.rs run the commands on modified copies.
@@ -27,13 +29,19 @@
 #   bootstrap.sh check SEED TREE OUT
 #       Compiles TREE (the compiler, as `al export` prints it) with SEED to
 #       get OUT/stage1.fnl, then stage1 -> stage2.fnl and stage2 ->
-#       stage3.fnl. Fails unless stage2 equals stage3 (the fixed point) and
-#       stage2 equals SEED (the seed is current).
+#       stage3.fnl. Fails unless stage2 equals stage3 (the fixed point),
+#       stage2 equals SEED (the seed is current), and examples passes on
+#       stage2.
 #
 #   bootstrap.sh reseed FROM TREE OUT DEST
 #       Compiles TREE with FROM, then with each result in turn, until a
-#       compiler compiles TREE to itself. Writes that compiler to DEST with
-#       a generated-file header.
+#       compiler compiles TREE to itself. Unless examples fails on that
+#       compiler, writes it to DEST with a generated-file header.
+#
+#   bootstrap.sh examples COMPILER
+#       Compiles each program in al-bootstrap/examples.fnl with COMPILER
+#       and runs it (run-examples.fnl does both). Fails unless each gives
+#       the value or the error that the file expects.
 #
 #   bootstrap.sh check-program COMPILER TREE OUT GENERATED
 #       Compiles TREE, another Al program such as the show program, with
@@ -58,13 +66,40 @@
 # `just reseed`, so the seed learns the feature. Then use it and reseed
 # again. To start from a compiler other than the seed, pass it to reseed:
 # `just reseed path/to/compiler.fnl`.
+#
+# The old seed can also compile a change wrong without failing. Then reseed
+# takes an extra round, or settles on a wrong compiler. When the compiler
+# learned to compile i64::MIN as (- -9223372036854775807 1), its own source
+# used that literal, which the old seed compiled to -9223372036854775808, a
+# float. The reseed took three rounds instead of two, because only the
+# second compiler emitted the new spelling, and it came out right only
+# because Lua compares an integer and a float exactly, so the first still
+# recognized i64::MIN. Had the change compared the literal's int->string
+# instead, stage1 would never recognize it, would compile the compiler
+# exactly as the old seed did, and that would be a fixed point that
+# compiles i64::MIN to a float. The fixed-point check compares the compiler
+# only with itself, so it can't see a mistake that the compiler keeps when
+# it compiles itself. So reseed and bootstrap also run the examples in
+# al-bootstrap/examples.fnl with the compiler they end with, and fail
+# naming each example whose value is wrong. The examples catch only what
+# they exercise, so add one for each new compiler feature or edge case.
+#
+# When the examples fail, either the change is wrong or the old seed
+# compiled it wrong. A tests/bootstrap.rs test makes the second case, and
+# the same change reseeded from a correct seed passes. If the change is
+# right, land it in two steps as above: first write it without the
+# construct that the old seed gets wrong (for i64::MIN, compare with
+# (< value -9223372036854775807)), reseed, then use the construct and
+# reseed again.
 set -euo pipefail
 
-driver=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/driver.fnl
-# A seed one compiler change behind needs three rounds: the old seed
-# compiles the new compiler, the result compiles it again, and that result
-# compiles it to itself. Needing more than a few means the output never
-# settles.
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+driver=$here/driver.fnl
+# A seed one compiler change behind needs at most three rounds: the old
+# seed compiles the new compiler, the result compiles it again, and that
+# result compiles it to itself. The second round already gives the fixed
+# point unless the change alters what the compiler emits for its own
+# source. Needing more than a few means the output never settles.
 max_rounds=5
 
 usage() {
@@ -74,6 +109,7 @@ usage() {
     echo "       bootstrap.sh reseed FROM TREE OUT DEST" >&2
     echo "       bootstrap.sh check-program COMPILER TREE OUT GENERATED" >&2
     echo "       bootstrap.sh program COMPILER TREE OUT DEST SOURCE" >&2
+    echo "       bootstrap.sh examples COMPILER" >&2
     exit 2
 }
 
@@ -116,6 +152,19 @@ check() {
         return 1
     fi
     echo "bootstrap: the seed, stage2.fnl, and stage3.fnl are identical ($out)"
+    examples "$out/stage2.fnl"
+}
+
+# examples COMPILER: runs the examples with COMPILER.
+examples() {
+    if ! fennel "$here/run-examples.fnl" "$1" "$here/examples.fnl"; then
+        echo "bootstrap: $1 compiles the compiler to itself, but it compiles" >&2
+        echo "the examples above (al-bootstrap/examples.fnl) wrong. Either the compiler change" >&2
+        echo "is wrong, or the compiler it started from compiled the change wrong and the" >&2
+        echo "mistake carried over to the fixed point. See \"When the seed can't compile the" >&2
+        echo "compiler\" in al-bootstrap/bootstrap.sh." >&2
+        return 1
+    fi
 }
 
 reseed() {
@@ -125,6 +174,10 @@ reseed() {
         next=$out/reseed$round.fnl
         stage "$current" "$tree" "$next" || return 1
         if same "$current" "$next"; then
+            if ! examples "$next"; then
+                echo "reseed: not writing $dest" >&2
+                return 1
+            fi
             {
                 echo ";; Generated by \`just reseed\`. Do not edit."
                 echo ";;"
@@ -227,6 +280,10 @@ check-program)
 program)
     [[ $# -eq 6 ]] || usage
     program "$2" "$3" "$4" "$5" "$6"
+    ;;
+examples)
+    [[ $# -eq 2 ]] || usage
+    examples "$2"
     ;;
 *) usage ;;
 esac

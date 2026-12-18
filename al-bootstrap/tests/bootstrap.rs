@@ -1,6 +1,7 @@
 //! The bootstrap end to end: import the checked-in programs, run
 //! bootstrap.sh from the checked-in seed, check what stage 2 produces, and
-//! check that a stale seed or show program fails until regenerated.
+//! check that a stale seed or show program fails until regenerated, and
+//! that a seed that miscompiles a change fails the examples.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -159,6 +160,129 @@ async fn a_stale_seed_fails_until_reseeded() {
     assert!(fresh.status.success(), "{}", stderr(&fresh));
 }
 
+/// The smallest integer as a literal node in `al export` form.
+const MIN_LITERAL: &str = "{:kind :int :value (- -9223372036854775807 1)}";
+
+/// The old seed miscompiles a compiler change, and the mistake carries over
+/// to a fixed point. The fixed-point and staleness checks pass on it, so
+/// only the examples catch it.
+#[tokio::test]
+async fn a_seed_that_miscompiles_a_change_fails_the_examples() {
+    let b = Bootstrap::run().await;
+
+    // The old seed: the seed from before the compiler compiled i64::MIN
+    // specially, whose int arm is (tostring value). It compiles i64::MIN to
+    // -9223372036854775808, which Lua reads as a float.
+    let seed = std::fs::read_to_string(SEED).unwrap();
+    let int_arm = r#"(if (= (. al-node "value") (- -9223372036854775807 1)) "(- -9223372036854775807 1)" (tostring (. al-node "value")))"#;
+    assert_eq!(seed.matches(int_arm).count(), 1);
+    let old_seed = b.path("old-seed.fnl");
+    std::fs::write(
+        &old_seed,
+        seed.replace(int_arm, r#"(tostring (. al-node "value"))"#),
+    )
+    .unwrap();
+
+    // The change: the compiler recognizes i64::MIN with
+    // (== (int->string value) (int->string MIN)) instead of (== value MIN).
+    // Compiled by the old seed, the right side is the string of a float, so
+    // stage 1 never recognizes i64::MIN, compiles the compiler as the old
+    // seed does, and is a fixed point. (== value MIN) escaped this only
+    // because Lua compares an integer and a float exactly.
+    let tree = b.read("compiler.fnl");
+    assert_eq!(tree.matches(MIN_LITERAL).count(), 1);
+    let min = tree.find(MIN_LITERAL).unwrap();
+    let start = tree[..min].rfind(r#"{:kind :op :op "==""#).unwrap();
+    let end = min + MIN_LITERAL.len() + "]}".len();
+    let comparison: String = tree[start..end].split_whitespace().collect();
+    assert_eq!(
+        comparison,
+        format!(
+            r#"{{:kind:op:op"==":children[{{:kind:field:name"value":children[{{:kind:var:name"node"}}]}}{}]}}"#,
+            MIN_LITERAL.replace(' ', "")
+        )
+    );
+    let changed_tree = format!(
+        r#"{}{{:kind :op :op "==" :children [{{:kind :strop :op "int->string" :children [{{:kind :field :name "value" :children [{{:kind :var :name "node"}}]}}]}} {{:kind :strop :op "int->string" :children [{MIN_LITERAL}]}}]}}{}"#,
+        &tree[..start],
+        &tree[end..]
+    );
+    let id = b.db.import(&changed_tree).await.unwrap();
+    let changed = b.path("changed.fnl");
+    std::fs::write(&changed, b.db.export(id).await.unwrap()).unwrap();
+
+    // Reseeding from the old seed reaches a fixed point in two rounds, but
+    // the examples fail on it, so the seed isn't written.
+    let out = b.path("from-old");
+    std::fs::create_dir(&out).unwrap();
+    let new_seed = b.path("new-seed.fnl");
+    let reseed = script(&["reseed".as_ref(), &old_seed, &changed, &out, &new_seed]);
+    assert!(!reseed.status.success());
+    let err = stderr(&reseed);
+    let fixed_point = std::fs::read_to_string(out.join("reseed1.fnl")).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(out.join("reseed2.fnl")).unwrap(),
+        fixed_point
+    );
+    assert!(
+        fixed_point.contains("(tostring -9223372036854775808)"),
+        "{fixed_point}"
+    );
+    assert!(
+        err.contains(
+            "smallest integer: expected \"-9223372036854775808\", got \"-9.2233720368548e+18\""
+        ),
+        "{err}"
+    );
+    assert!(
+        err.contains("the examples above (al-bootstrap/examples.fnl) wrong"),
+        "{err}"
+    );
+    assert!(
+        err.contains("When the seed can't compile the\ncompiler"),
+        "{err}"
+    );
+    assert!(err.contains("reseed: not writing"), "{err}");
+    assert!(!new_seed.exists());
+
+    // Checked in as the seed, that fixed point passes the fixed-point and
+    // staleness checks, which were all bootstrap had, and fails the examples.
+    let wrong_seed = b.path("wrong-seed.fnl");
+    std::fs::write(&wrong_seed, &fixed_point).unwrap();
+    let out = b.path("check-wrong");
+    std::fs::create_dir(&out).unwrap();
+    let check = script(&["check".as_ref(), &wrong_seed, &changed, &out]);
+    assert!(!check.status.success());
+    assert!(
+        String::from_utf8_lossy(&check.stdout).contains("are identical"),
+        "{}",
+        stderr(&check)
+    );
+    let err = stderr(&check);
+    assert!(err.contains("smallest integer: expected"), "{err}");
+    assert!(
+        err.contains("the examples above (al-bootstrap/examples.fnl) wrong"),
+        "{err}"
+    );
+
+    // The same change reseeded from the current seed, which compiles
+    // i64::MIN right, gives a compiler that passes.
+    let out = b.path("from-current");
+    std::fs::create_dir(&out).unwrap();
+    let reseed = script(&["reseed".as_ref(), SEED.as_ref(), &changed, &out, &new_seed]);
+    assert!(reseed.status.success(), "{}", stderr(&reseed));
+    let check = script(&["check".as_ref(), &new_seed, &changed, &out]);
+    assert!(check.status.success(), "{}", stderr(&check));
+}
+
+#[test]
+fn the_seed_passes_the_examples() {
+    let output = script(&["examples".as_ref(), SEED.as_ref()]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("to the right values"), "{stdout}");
+}
+
 #[tokio::test]
 async fn a_seed_that_cannot_compile_the_compiler_fails() {
     let b = Bootstrap::run().await;
@@ -279,202 +403,6 @@ async fn a_stale_show_program_fails_until_regenerated() {
     )
     .unwrap();
     assert_eq!(drive(&generated, &sum), "(+ 1 2)\n");
-}
-
-struct Example {
-    name: &'static str,
-    /// The program in `al export` form.
-    program: &'static str,
-    /// Fennel source for the argument the program is applied to, for a
-    /// program whose value is a function.
-    apply_to: Option<&'static str>,
-    expected: &'static str,
-}
-
-const EXAMPLES: &[Example] = &[
-    Example {
-        // (- (* (+ 1 2) 4) (/ -7 2)) is 12 - -4.
-        name: "arithmetic",
-        program: r#"
-{:kind :op :op "-"
- :children [{:kind :op :op "*"
-             :children [{:kind :op :op "+"
-                         :children [{:kind :int :value 1}
-                                    {:kind :int :value 2}]}
-                        {:kind :int :value 4}]}
-            {:kind :op :op "/"
-             :children [{:kind :int :value -7}
-                        {:kind :int :value 2}]}]}"#,
-        apply_to: None,
-        expected: "16",
-    },
-    Example {
-        // (if (<= 3 4) (if (!= 1 2) (>= 2 2) false) true)
-        name: "comparisons and if",
-        program: r#"
-{:kind :if
- :children [{:kind :op :op "<="
-             :children [{:kind :int :value 3}
-                        {:kind :int :value 4}]}
-            {:kind :if
-             :children [{:kind :op :op "!="
-                         :children [{:kind :int :value 1}
-                                    {:kind :int :value 2}]}
-                        {:kind :op :op ">="
-                         :children [{:kind :int :value 2}
-                                    {:kind :int :value 2}]}
-                        {:kind :bool :value false}]}
-            {:kind :bool :value true}]}"#,
-        apply_to: None,
-        expected: "true",
-    },
-    Example {
-        // (let [fact (fn [n] (if (== n 0) 1 (* n (fact (- n 1)))))] (fact 10))
-        name: "factorial",
-        program: r#"
-{:kind :let :names ["fact"]
- :children [{:kind :fn :params ["n"]
-             :children [{:kind :if
-                         :children [{:kind :op :op "=="
-                                     :children [{:kind :var :name "n"}
-                                                {:kind :int :value 0}]}
-                                    {:kind :int :value 1}
-                                    {:kind :op :op "*"
-                                     :children [{:kind :var :name "n"}
-                                                {:kind :call
-                                                 :children [{:kind :var :name "fact"}
-                                                            {:kind :op :op "-"
-                                                             :children [{:kind :var :name "n"}
-                                                                        {:kind :int :value 1}]}]}]}]}]}
-            {:kind :call
-             :children [{:kind :var :name "fact"}
-                        {:kind :int :value 10}]}]}"#,
-        apply_to: None,
-        expected: "3628800",
-    },
-    Example {
-        // A function argument, a call on a non-variable callee, a
-        // zero-parameter function, and two names in one let:
-        // (let [twice (fn [f x] (f (f x))) seven (fn [] 7)]
-        //   (twice (fn [y] (* y (seven))) 2))
-        name: "functions as values",
-        program: r#"
-{:kind :let :names ["twice" "seven"]
- :children [{:kind :fn :params ["f" "x"]
-             :children [{:kind :call
-                         :children [{:kind :var :name "f"}
-                                    {:kind :call
-                                     :children [{:kind :var :name "f"}
-                                                {:kind :var :name "x"}]}]}]}
-            {:kind :fn :params []
-             :children [{:kind :int :value 7}]}
-            {:kind :call
-             :children [{:kind :var :name "twice"}
-                        {:kind :fn :params ["y"]
-                         :children [{:kind :op :op "*"
-                                     :children [{:kind :var :name "y"}
-                                                {:kind :call
-                                                 :children [{:kind :var :name "seven"}]}]}]}
-                        {:kind :int :value 2}]}]}"#,
-        apply_to: None,
-        expected: "98",
-    },
-    Example {
-        // (.. "say \"hi\"\\\n\009" (.. (int->string -42)
-        //   (string->fennel "a\"b\\c\nd")))
-        name: "strings",
-        program: r#"
-{:kind :strop :op ".."
- :children [{:kind :str :value "say \"hi\"\\\n\009"}
-            {:kind :strop :op ".."
-             :children [{:kind :strop :op "int->string"
-                         :children [{:kind :int :value -42}]}
-                        {:kind :strop :op "string->fennel"
-                         :children [{:kind :str :value "a\"b\\c\nd"}]}]}]}"#,
-        apply_to: None,
-        expected: "say \"hi\"\\\n\t-42\"a\\\"b\\\\c\\nd\"",
-    },
-    Example {
-        // Sums (++ [1 2] [3]) and adds the length of an empty list:
-        // (let [xs (++ [1 2] [3])
-        //       sum (fn [i] (if (> i (# xs)) 0 (+ (. xs i) (sum (+ i 1)))))]
-        //   (+ (sum 1) (# [])))
-        name: "lists",
-        program: r#"
-{:kind :let :names ["xs" "sum"]
- :children [{:kind :concat
-             :children [{:kind :list
-                         :children [{:kind :int :value 1}
-                                    {:kind :int :value 2}]}
-                        {:kind :list
-                         :children [{:kind :int :value 3}]}]}
-            {:kind :fn :params ["i"]
-             :children [{:kind :if
-                         :children [{:kind :op :op ">"
-                                     :children [{:kind :var :name "i"}
-                                                {:kind :length
-                                                 :children [{:kind :var :name "xs"}]}]}
-                                    {:kind :int :value 0}
-                                    {:kind :op :op "+"
-                                     :children [{:kind :index
-                                                 :children [{:kind :var :name "xs"}
-                                                            {:kind :var :name "i"}]}
-                                                {:kind :call
-                                                 :children [{:kind :var :name "sum"}
-                                                            {:kind :op :op "+"
-                                                             :children [{:kind :var :name "i"}
-                                                                        {:kind :int :value 1}]}]}]}]}]}
-            {:kind :op :op "+"
-             :children [{:kind :call
-                         :children [{:kind :var :name "sum"}
-                                    {:kind :int :value 1}]}
-                        {:kind :length
-                         :children [{:kind :list
-                                     :children []}]}]}]}"#,
-        apply_to: None,
-        expected: "6",
-    },
-    Example {
-        // (fn [t] (.. (. t :kind) (int->string (# (. t :children)))))
-        name: "fields",
-        program: r#"
-{:kind :fn :params ["t"]
- :children [{:kind :strop :op ".."
-             :children [{:kind :field :name "kind"
-                         :children [{:kind :var :name "t"}]}
-                        {:kind :strop :op "int->string"
-                         :children [{:kind :length
-                                     :children [{:kind :field :name "children"
-                                                 :children [{:kind :var :name "t"}]}]}]}]}]}"#,
-        apply_to: Some("{:kind \"op\" :children [1 2]}"),
-        expected: "op2",
-    },
-];
-
-/// Each example compiles to its expected value, and stage 2 run by the
-/// driver emits the same text as `al compile`. The exact text for each node
-/// kind is pinned in tests/compile.rs.
-#[tokio::test]
-async fn the_examples_compile_and_run() {
-    let b = Bootstrap::run().await;
-    for example in EXAMPLES {
-        let id = b.db.import(example.program).await.unwrap();
-        let compiled = compile(&b.db, id).await.unwrap();
-        let stage2 = b.stage2(&b.db.export(id).await.unwrap());
-        assert_eq!(stage2, format!("{compiled}\n"), "{}", example.name);
-
-        let source = match example.apply_to {
-            Some(arg) => format!("({compiled} {arg})"),
-            None => compiled,
-        };
-        let value = eval(&source).unwrap_or_else(|err| panic!("{}: {err}", example.name));
-        assert_eq!(
-            value.strip_suffix('\n'),
-            Some(example.expected),
-            "{}",
-            example.name
-        );
-    }
 }
 
 #[tokio::test]
