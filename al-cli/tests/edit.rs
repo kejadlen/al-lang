@@ -305,6 +305,7 @@ fn help_lists_the_new_commands() {
     for command in [
         "import",
         "tree",
+        "path",
         "parents",
         "set-child",
         "replace",
@@ -322,4 +323,78 @@ fn help_lists_the_new_commands() {
             "{command}:\n{help}"
         );
     }
+}
+
+#[test]
+fn path_of_a_nested_node_feeds_set_child() {
+    let (_dir, db) = temp_db();
+    let root = insert_factorial_program(&db);
+    let tree = al_ok(&db, &["tree", &root]);
+    let ten = find(&tree, "2: int 10");
+    let path = al_ok(&db, &["path", &ten]);
+    // Each line's position, with the ID of the line above, is set-child's
+    // PARENT and POSITION.
+    let ids: Vec<&str> = path
+        .lines()
+        .map(|l| l.split_whitespace().next().unwrap())
+        .collect();
+    assert_eq!(ids.len(), 3, "{path}");
+    assert_eq!(ids[0], root);
+    assert_eq!(ids[2], ten);
+    let lines: Vec<&str> = path.lines().collect();
+    assert!(lines[0].ends_with("let [fact]"), "{path}");
+    assert!(lines[1].ends_with("2 body: call"), "{path}");
+    assert!(lines[2].ends_with("2: int 10"), "{path}");
+    let five = al_ok(&db, &["insert-literal", "5"]);
+    let position = lines[2]
+        .split_whitespace()
+        .nth(1)
+        .unwrap()
+        .trim_end_matches(':');
+    al_ok(&db, &["set-child", ids[1], position, &five]);
+    assert_eq!(run(&db, &root), "120");
+}
+
+#[test]
+fn path_of_a_root_is_its_own_line() {
+    let (_dir, db) = temp_db();
+    let root = insert_factorial_program(&db);
+    assert_eq!(al_ok(&db, &["path", &root]), format!("{root} let [fact]"));
+}
+
+#[test]
+fn path_of_a_shared_node_shows_every_path() {
+    let (_dir, db) = temp_db();
+    let root = insert_factorial_program(&db);
+    let tree = al_ok(&db, &["tree", &root]);
+    // `fact` the call's callee is the same entity inside the function.
+    let fact = tree
+        .lines()
+        .find(|l| l.ends_with("1: var fact"))
+        .and_then(|l| l.split_whitespace().next())
+        .unwrap()
+        .to_string();
+    let parents = al_ok(&db, &["parents", &fact]);
+    assert_eq!(parents.lines().count(), 2, "{parents}");
+    let path = al_ok(&db, &["path", &fact]);
+    assert!(path.starts_with("path 1 of 2\n"), "{path}");
+    assert!(path.contains("\n\npath 2 of 2\n"), "{path}");
+    // Both chains start at the root and end at the shared node.
+    for block in path.split("\n\n") {
+        let lines: Vec<&str> = block.lines().skip(1).collect();
+        assert!(lines[0].trim().starts_with(&root), "{block}");
+        assert!(
+            lines.last().unwrap().contains(&format!("{fact} ")),
+            "{block}"
+        );
+    }
+    assert!(path.contains("1 fact: fn [n]"), "{path}");
+    assert!(path.contains("2 body: call"), "{path}");
+}
+
+#[test]
+fn path_of_a_missing_entity_fails() {
+    let (_dir, db) = temp_db();
+    let err = al_err(&db, &["path", "99"]);
+    assert!(err.contains("99"), "{err}");
 }

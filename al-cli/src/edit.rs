@@ -37,6 +37,17 @@ pub enum Command {
         #[arg(long)]
         depth: Option<usize>,
     },
+    /// Print the chain of ancestors from the root down to an entity
+    ///
+    /// Lines are like `tree`'s, one level deeper each: the ID, then the
+    /// position in the line above, then the node. So a line's position and
+    /// the ID above it are the PARENT and POSITION that `set-child` takes.
+    /// A node with several parents prints one chain for each, headed
+    /// `path N of M`.
+    Path {
+        #[arg(allow_negative_numbers = true)]
+        entity_id: i64,
+    },
     /// Print each place an entity is a child, as PARENT-ID POSITION
     Parents {
         #[arg(allow_negative_numbers = true)]
@@ -141,6 +152,7 @@ pub async fn run(db: &Database, command: Command) -> color_eyre::Result<()> {
             println!("{id}");
         }
         Command::Tree { entity_id, depth } => println!("{}", db.outline(entity_id, depth).await?),
+        Command::Path { entity_id } => println!("{}", db.path(entity_id).await?),
         Command::Parents { entity_id } => {
             for (parent, position) in db.parents(entity_id).await? {
                 println!("{parent} {position}");
