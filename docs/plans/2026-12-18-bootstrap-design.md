@@ -221,15 +221,40 @@ excludes characters that need it. String values use the escaping above.
 For example, `(let [double (fn [n] (* n 2))] (double 21))` exports as:
 
 ```fennel
-{:kind :let :names ["double"]
- :children [{:kind :fn :params ["n"]
-             :children [{:kind :op :op "*"
-                         :children [{:kind :var :name "n"}
-                                    {:kind :int :value 2}]}]}
-            {:kind :call
-             :children [{:kind :var :name "double"}
-                        {:kind :int :value 21}]}]}
+{:kind :let :names ["double"] :children [
+; double
+{:kind :fn :params ["n"] :children [
+{:kind :op :op "*" :children [
+{:kind :var :name "n"}
+{:kind :int :value 2}
+]}
+]}
+; in
+{:kind :call :children [
+{:kind :var :name "double"}
+{:kind :int :value 21}
+]}
+]}
 ```
+
+The layout keeps the diff of an edit to the nodes the edit touched. No
+line's text depends on where its node sits in the tree, so nothing is
+indented. Each line is one of:
+
+- A leaf, such as `{:kind :int :value 2}`.
+- A node's head, ending in `:children [`, or the whole node when it has no
+  children, ending in `:children []}`.
+- `]}`, which closes one node.
+- A comment before each child of a `:let`: `; NAME` before each value and
+  `; in` before the body. Without indentation, these show where each binding
+  starts. `import` ignores comments.
+
+So wrapping a node in a new one only adds the new node's lines, removing a
+wrapper only removes its lines, and changing a field changes only its node's
+head line or leaf line. The price is that nesting is visible only through
+brackets. `al tree` and `al show` print the indented views. A line diff can
+still slide an added line past an identical neighbor, such as another `]}`,
+but every hunk of a wrap adds lines and removes none.
 
 ### `import`
 

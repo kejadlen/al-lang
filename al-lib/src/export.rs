@@ -45,13 +45,25 @@ impl Database {
     /// - `:length` has the list as its one child.
     /// - `:concat` has children left, right.
     /// - `:field` carries `:name`, the key; its child is the table.
+    ///
+    /// The layout keeps an edit's diff to the nodes it touched. Each line
+    /// is a leaf, a node's head ending in `:children [`, the `]}` that
+    /// closes one node, or a comment naming a `:let` child (`; NAME` before
+    /// each value, `; in` before the body). A node with no children is one
+    /// line, ending `:children []}`. Nothing is indented, so no line's text
+    /// depends on where its node sits: wrapping a node in a new one only
+    /// adds the new node's lines, and changing a field changes only that
+    /// node's own lines.
     pub async fn export(&self, entity_id: i64) -> Result<String> {
         let mut out = String::new();
-        self.export_node(entity_id, 0, &mut out).await?;
+        self.export_node(entity_id, &mut out).await?;
         Ok(out)
     }
 
-    async fn export_node(&self, entity_id: i64, indent: usize, out: &mut String) -> Result<()> {
+    async fn export_node(&self, entity_id: i64, out: &mut String) -> Result<()> {
+        // A comment line before each child, for kinds whose children are
+        // hard to tell apart without indentation.
+        let mut labels: Vec<String> = Vec::new();
         let (head, children) = match self.node(entity_id).await? {
             Node::Int(v) => {
                 out.push_str(&format!("{{:kind :int :value {}}}", int_literal(v)));
@@ -93,6 +105,11 @@ impl Database {
             ),
             Node::Let { bindings, body } => {
                 let names: Vec<&Name> = bindings.iter().map(|(name, _)| name).collect();
+                labels = names
+                    .iter()
+                    .map(|name| format!("; {name}"))
+                    .chain(std::iter::once("; in".to_string()))
+                    .collect();
                 (
                     format!("{{:kind :let :names {}", name_list(&names)),
                     bindings
@@ -112,17 +129,20 @@ impl Database {
         };
 
         out.push_str(&head);
-        out.push('\n');
-        out.push_str(&" ".repeat(indent + 1));
-        out.push_str(":children [");
-        for (i, child) in children.iter().enumerate() {
-            if i > 0 {
-                out.push('\n');
-                out.push_str(&" ".repeat(indent + 12));
-            }
-            Box::pin(self.export_node(*child, indent + 12, out)).await?;
+        if children.is_empty() {
+            out.push_str(" :children []}");
+            return Ok(());
         }
-        out.push_str("]}");
+        out.push_str(" :children [");
+        for (i, child) in children.into_iter().enumerate() {
+            out.push('\n');
+            if let Some(label) = labels.get(i) {
+                out.push_str(label);
+                out.push('\n');
+            }
+            Box::pin(self.export_node(child, out)).await?;
+        }
+        out.push_str("\n]}");
         Ok(())
     }
 }
@@ -211,12 +231,14 @@ mod tests {
         let els = db.insert_literal(0).await?;
         let root = db.insert_if(eq, then, els).await?;
         let s = db.export(root).await?;
-        let expected = r#"{:kind :if
- :children [{:kind :op :op "=="
-             :children [{:kind :int :value 1}
-                        {:kind :int :value 1}]}
-            {:kind :int :value 42}
-            {:kind :int :value 0}]}"#;
+        let expected = r#"{:kind :if :children [
+{:kind :op :op "==" :children [
+{:kind :int :value 1}
+{:kind :int :value 1}
+]}
+{:kind :int :value 42}
+{:kind :int :value 0}
+]}"#;
         assert_eq!(s, expected);
         assert_eq!(
             fennel_eval(
@@ -288,8 +310,9 @@ mod tests {
         let s = db.export(f).await?;
         assert_eq!(
             s,
-            r#"{:kind :fn :params ["x" "y"]
- :children [{:kind :var :name "y"}]}"#
+            r#"{:kind :fn :params ["x" "y"] :children [
+{:kind :var :name "y"}
+]}"#
         );
         assert_eq!(
             fennel_eval(
@@ -302,7 +325,7 @@ mod tests {
         let one = db.insert_literal(1).await?;
         let thunk = db.insert_function(&[], one).await?;
         let s = db.export(thunk).await?;
-        assert!(s.starts_with("{:kind :fn :params []\n"), "{s}");
+        assert!(s.starts_with("{:kind :fn :params [] :children [\n"), "{s}");
         assert_eq!(fennel_eval(&s, "(length t.params)"), "0");
         Ok(())
     }
@@ -317,10 +340,11 @@ mod tests {
         let s = db.export(call).await?;
         assert_eq!(
             s,
-            r#"{:kind :call
- :children [{:kind :var :name "f"}
-            {:kind :int :value 1}
-            {:kind :int :value 2}]}"#
+            r#"{:kind :call :children [
+{:kind :var :name "f"}
+{:kind :int :value 1}
+{:kind :int :value 2}
+]}"#
         );
         assert_eq!(
             fennel_eval(
@@ -342,10 +366,14 @@ mod tests {
         let s = db.export(id).await?;
         assert_eq!(
             s,
-            r#"{:kind :let :names ["a" "b"]
- :children [{:kind :int :value 1}
-            {:kind :int :value 2}
-            {:kind :var :name "a"}]}"#
+            r#"{:kind :let :names ["a" "b"] :children [
+; a
+{:kind :int :value 1}
+; b
+{:kind :int :value 2}
+; in
+{:kind :var :name "a"}
+]}"#
         );
         // Value i pairs with name i; the body follows the last value.
         assert_eq!(
@@ -412,10 +440,12 @@ mod tests {
         let out = db.export(cat).await?;
         assert_eq!(
             out,
-            r#"{:kind :strop :op ".."
- :children [{:kind :str :value "a"}
-            {:kind :strop :op "int->string"
-             :children [{:kind :int :value 1}]}]}"#
+            r#"{:kind :strop :op ".." :children [
+{:kind :str :value "a"}
+{:kind :strop :op "int->string" :children [
+{:kind :int :value 1}
+]}
+]}"#
         );
         assert_eq!(
             fennel_eval(
@@ -436,11 +466,12 @@ mod tests {
         let s = db.export(list).await?;
         assert_eq!(
             s,
-            "{:kind :list\n :children [{:kind :int :value 1}\n            {:kind :int :value 2}]}"
+            "{:kind :list :children [\n{:kind :int :value 1}\n{:kind :int :value 2}\n]}"
         );
         assert_eq!(fennel_eval(&s, "(length t.children)"), "2");
         let empty = db.insert_list(&[]).await?;
         let s = db.export(empty).await?;
+        assert_eq!(s, "{:kind :list :children []}");
         assert_eq!(fennel_eval(&s, "(.. t.kind (length t.children))"), "list0");
 
         let index = db.insert_index(list, one).await?;
@@ -471,6 +502,78 @@ mod tests {
             fennel_eval(&s, "(.. t.kind t.name (. t.children 1 :name))"),
             "fieldchildrent"
         );
+        Ok(())
+    }
+
+    /// The lines `new` adds to `old`, sorted, or `None` when `new` drops or
+    /// changes a line of `old`, which is when `old` isn't a subsequence of
+    /// `new`.
+    fn added_lines<'a>(old: &str, new: &'a str) -> Option<Vec<&'a str>> {
+        let mut old = old.lines().peekable();
+        let mut added = Vec::new();
+        for line in new.lines() {
+            if old.peek() == Some(&line) {
+                old.next();
+            } else {
+                added.push(line);
+            }
+        }
+        added.sort_unstable();
+        old.peek().is_none().then_some(added)
+    }
+
+    #[tokio::test]
+    async fn wrapping_a_node_only_adds_the_new_nodes_lines() -> Result<()> {
+        // (let [x (+ 1 2)] (f x (- 3 4))), wrapping (+ 1 2), (- 3 4), and
+        // the call, in each of an if's three positions.
+        let tree = r#"{:kind :let :names ["x"] :children [
+; x
+{:kind :op :op "+" :children [
+{:kind :int :value 1}
+{:kind :int :value 2}
+]}
+; in
+{:kind :call :children [
+{:kind :var :name "f"}
+{:kind :var :name "x"}
+{:kind :op :op "-" :children [
+{:kind :int :value 3}
+{:kind :int :value 4}
+]}
+]}
+]}"#;
+        let new_lines = [
+            "{:kind :if :children [",
+            "{:kind :bool :value true}",
+            "{:kind :int :value 0}",
+            "]}",
+        ];
+        for target in ["op +", "op -", "call"] {
+            for position in 0..3 {
+                let db = Database::open_in_memory().await?;
+                let root = db.import(tree).await.unwrap();
+                assert_eq!(db.export(root).await?, tree);
+                let outline = db.outline(root, None).await?;
+                let line = outline.lines().find(|l| l.ends_with(target)).unwrap();
+                let x: i64 = line.split_whitespace().next().unwrap().parse().unwrap();
+                let [(parent, at)] = db.parents(x).await.unwrap()[..] else {
+                    panic!("{target} has one parent");
+                };
+                let mut children = vec![db.insert_bool(true).await?, db.insert_literal(0).await?];
+                children.insert(position, x);
+                let wrapper = db.insert_if(children[0], children[1], children[2]).await?;
+                db.set_child(parent, at, wrapper).await.unwrap();
+
+                let wrapped = db.export(root).await?;
+                let mut expected = new_lines.to_vec();
+                expected.sort_unstable();
+                assert_eq!(
+                    added_lines(tree, &wrapped),
+                    Some(expected),
+                    "{target} at {position}:\n{wrapped}"
+                );
+            }
+        }
         Ok(())
     }
 }

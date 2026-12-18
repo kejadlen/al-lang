@@ -172,7 +172,7 @@ fn edit_programs_through_the_store_then_reseed() {
     let (old, new) = changed_region(&show_before, &show_after);
     assert_eq!(old.len(), 1, "{old:?}");
     assert!(old[0].contains(r#"{:kind :str :value "(++ "}"#), "{old:?}");
-    assert_eq!(new.len(), 3, "{new:?}");
+    assert_eq!(new.len(), 4, "{new:?}");
     assert!(new[0].contains(r#"{:kind :strop :op "..""#), "{new:?}");
 
     // The generated files are now stale.

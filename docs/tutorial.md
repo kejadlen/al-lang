@@ -276,16 +276,22 @@ Export the list to see how the tree looks as data:
 
 ```
 $ al --db lists.db export 10
-{:kind :concat
- :children [{:kind :list
-             :children [{:kind :int :value 10}
-                        {:kind :int :value 20}
-                        {:kind :int :value 30}]}
-            {:kind :list
-             :children [{:kind :int :value 40}]}]}
+{:kind :concat :children [
+{:kind :list :children [
+{:kind :int :value 10}
+{:kind :int :value 20}
+{:kind :int :value 30}
+]}
+{:kind :list :children [
+{:kind :int :value 40}
+]}
+]}
 ```
 
-This table is what Al's own compiler reads, as a later section shows.
+This table is what Al's own compiler reads, as a later section shows. Each
+node starts a line and each `]}` closes one node. Nothing is indented, so
+when an edit wraps a node in a new one, the wrapped node's lines don't
+change.
 
 ## Edit a program
 

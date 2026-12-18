@@ -1074,11 +1074,10 @@ mod tests {
     async fn imports_and_exports_trees_at_the_depth_limit() -> Result<()> {
         let db = Database::open_in_memory().await?;
         let root = db.import(&nested_lists(MAX_DEPTH / 2)).await?;
-        assert!(
-            db.export(root)
-                .await?
-                .ends_with(&"]}".repeat(MAX_DEPTH / 2))
-        );
+        assert!(db.export(root).await?.ends_with(&format!(
+            "{{:kind :int :value 1}}{}",
+            "\n]}".repeat(MAX_DEPTH / 2)
+        )));
         Ok(())
     }
 

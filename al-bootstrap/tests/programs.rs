@@ -82,3 +82,67 @@ fn both_programs_bind_the_same_helpers() {
     );
     assert_eq!(helpers, "range-map map join-from join cat");
 }
+
+/// Adding a node kind to the compiler wraps compile-node's dispatch, a
+/// chain of ifs most of the file long, in a new if as its else branch.
+/// Exported over the source, that adds only the new if's lines: the
+/// dispatch's own lines, including the `]}` that close it, are unchanged.
+#[tokio::test]
+async fn wrapping_the_compilers_dispatch_only_adds_the_new_nodes_lines() {
+    let before = std::fs::read_to_string(SOURCES[0]).unwrap();
+    let db = Database::open_in_memory().await.unwrap();
+    let root = db.import(&before).await.unwrap();
+
+    // The body of compile-node's `let [kind]`.
+    let outline = db.outline(root, None).await.unwrap();
+    let mut lines = outline.lines();
+    lines.find(|l| l.contains("compile-node: fn")).unwrap();
+    let dispatch = lines.find(|l| l.ends_with("body: if")).unwrap();
+    let dispatch: i64 = dispatch.split_whitespace().next().unwrap().parse().unwrap();
+    let [(parent, position)] = db.parents(dispatch).await.unwrap()[..] else {
+        panic!("the dispatch has one parent");
+    };
+
+    // (if (== kind "frob") (unknown kind) <dispatch>)
+    let kind = db.insert_variable("kind").await.unwrap();
+    let frob = db.insert_string("frob").await.unwrap();
+    let is_frob = db.insert_operation("==", &[kind, frob]).await.unwrap();
+    let unknown = db.insert_variable("unknown").await.unwrap();
+    let compiled = db.insert_call(unknown, &[kind]).await.unwrap();
+    let wrapper = db.insert_if(is_frob, compiled, dispatch).await.unwrap();
+    db.set_child(parent, position, wrapper).await.unwrap();
+    let after = db.export(root).await.unwrap() + "\n";
+
+    let mut expected = vec![
+        "{:kind :if :children [",
+        r#"{:kind :op :op "==" :children ["#,
+        r#"{:kind :var :name "kind"}"#,
+        r#"{:kind :str :value "frob"}"#,
+        "]}",
+        "{:kind :call :children [",
+        r#"{:kind :var :name "unknown"}"#,
+        r#"{:kind :var :name "kind"}"#,
+        "]}",
+        "]}",
+    ];
+    expected.sort_unstable();
+    assert_eq!(added_lines(&before, &after), Some(expected), "{after}");
+}
+
+/// The lines `new` adds to `old`, sorted, or `None` when `new` drops or
+/// changes a line of `old`, which is when `old` isn't a subsequence of
+/// `new`. A line diff of the two shows these lines as added and none as
+/// removed.
+fn added_lines<'a>(old: &str, new: &'a str) -> Option<Vec<&'a str>> {
+    let mut old = old.lines().peekable();
+    let mut added = Vec::new();
+    for line in new.lines() {
+        if old.peek() == Some(&line) {
+            old.next();
+        } else {
+            added.push(line);
+        }
+    }
+    added.sort_unstable();
+    old.peek().is_none().then_some(added)
+}
