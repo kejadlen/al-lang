@@ -95,6 +95,21 @@ impl Copy {
     fn bootstrap(&self) -> Output {
         self.script("bootstrap", &[])
     }
+
+    /// Runs the compiled program DIR/`program` on `tree` with driver.fnl and
+    /// returns its output. It must succeed.
+    fn drive(&self, program: &str, tree: &str) -> String {
+        let path = self.path("tree.fnl");
+        std::fs::write(&path, tree).unwrap();
+        let output = Command::new("fennel")
+            .arg(Path::new(AL_BOOTSTRAP).join("driver.fnl"))
+            .arg(self.path(program))
+            .arg(&path)
+            .output()
+            .expect("fennel must be on PATH (provided by the dev shell)");
+        assert!(output.status.success(), "{}", stderr(&output));
+        String::from_utf8(output.stdout).unwrap()
+    }
 }
 
 fn stderr(output: &Output) -> String {
@@ -190,30 +205,24 @@ fn edit_programs_through_the_store_then_reseed() {
     assert!(fresh.status.success(), "{}", stderr(&fresh));
 
     let seed = copy.read("seed.fnl");
-    assert!(seed.contains("(var al_compile-node nil)"), "{seed}");
-    assert!(!seed.contains("al-compile-node"), "{seed}");
+    assert!(seed.contains(r#"(.. "al_" name)"#), "{seed}");
+    assert!(!seed.contains(r#""al-""#), "{seed}");
     assert!(seed.contains("al-bootstrap/programs/compiler.al.fnl"));
     let show_fnl = copy.read("show.fnl");
-    assert!(show_fnl.contains("(var al_show-node nil)"), "{show_fnl}");
     assert!(show_fnl.contains("al-bootstrap/programs/show.al.fnl"));
 
-    // The regenerated show program shows concat the new way.
-    let tree = copy.path("concat.fnl");
-    std::fs::write(
-        &tree,
-        "{:kind :concat :children [{:kind :list :children [{:kind :int :value 1}]} \
-         {:kind :list :children []}]}",
-    )
-    .unwrap();
-    let shown = Command::new("fennel")
-        .arg(Path::new(AL_BOOTSTRAP).join("driver.fnl"))
-        .arg(copy.path("show.fnl"))
-        .arg(&tree)
-        .output()
-        .expect("fennel must be on PATH (provided by the dev shell)");
-    assert!(shown.status.success(), "{}", stderr(&shown));
+    // The regenerated seed prefixes names with al_, and the regenerated
+    // show program shows concat the new way.
     assert_eq!(
-        String::from_utf8(shown.stdout).unwrap(),
+        copy.drive("seed.fnl", r#"{:kind :var :name "x"}"#),
+        "al_x\n"
+    );
+    assert_eq!(
+        copy.drive(
+            "show.fnl",
+            "{:kind :concat :children [{:kind :list :children [{:kind :int :value 1}]} \
+             {:kind :list :children []}]}",
+        ),
         "(concat [1] [])\n"
     );
 }

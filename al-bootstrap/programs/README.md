@@ -88,9 +88,10 @@ Pick the command by what the change is:
 
 - A value, name, operator, or parameter list: `set-value`, `set-name`,
   `set-op`, `set-params`, or `set-names` (a let's names, all at once).
-- A child of a list, a call, or a let's bindings added or removed:
-  `insert-child` and `remove-child`. A new top-level helper is one
-  `insert-child LET POSITION CHILD --name NAME` on the program's root let.
+- A child of a list, a call, a body, an if, or a let's bindings added or
+  removed: `insert-child` and `remove-child`. A new top-level helper is one
+  `insert-child DO POSITION CHILD` on the program's root `do`, with CHILD a
+  named `fennel-fn` or a `local`, placed before the forms that use it.
 - A subtree swapped for another: `set-child PARENT POSITION CHILD` or
   `replace OLD NEW`. Build the new subtree first with the `insert-*`
   commands, or write it in export form and load it with `al import FILE`
@@ -135,19 +136,34 @@ The last two blocks regenerate and check:
 Commit the source with the regenerated `seed.fnl` and `show.fnl`.
 `al-cli/tests/edit_programs.rs` runs this procedure on a copy.
 
+## How the programs are written
+
+Both programs are written in the Fennel-form kinds and the kinds both
+families share, with none of Al's original kinds (a test checks), so
+`al show` prints each as the Fennel it compiles to. Each is one top-level
+`do`: a definition per form, `(fn name [params] ...)` or `(local name
+value)`, and the program's function as the last expression. A named
+`fennel-fn` binds its name for the forms after it, as Fennel's `fn` does.
+The node functions and their helpers call each other, so the node
+function is declared first with `(var compile-node nil)` (or `show-node`)
+and set with `(set compile-node (fn [node] ...))` once the helpers it calls
+are defined. They use Lua's library by name: `table.concat`,
+`table.insert`, `ipairs`, `tostring`, and `string.gsub`.
+
 ## The compiler
 
 The program's value is its `compile-node` function. Given a tree in the
 shape `al export` prints, it returns Fennel source for the tree. Al's
 original kinds put the `al-` prefix on every name, so no Al name can
-capture a local of the Fennel they emit (the `r`, `_`, and `v` of a list concat, or the `s`, `r`, and `c`
-of `string->fennel`). An int compiles to its digits, except the smallest
-integer, which compiles to `(- -9223372036854775807 1)` as export writes
-it, because Lua reads `-9223372036854775808` as a float. `/` compiles to `//`, `==` to `=`, and `!=` to
-`not=`. A let compiles to `(do (var al-a nil) ... (set al-a value) ...
-body)`, so every name is in scope in every value, which makes every let
-recursive. `string->fennel` compiles to an inline function that escapes a
-string as `al_lib::strings::fennel_string` does.
+capture a local of the Fennel they emit (the `r`, `_`, and `v` of a list
+concat, or the `s`, `r`, and `c` of `string->fennel`). An int compiles to
+its digits, except the smallest integer, which compiles to
+`(- -9223372036854775807 1)` as export writes it, because Lua reads
+`-9223372036854775808` as a float. `/` compiles to `//`, `==` to `=`, and
+`!=` to `not=`. A let compiles to `(do (var al-a nil) ... (set al-a value)
+... body)`, so every name is in scope in every value, which makes every let
+recursive. The `string->fennel` string operation compiles to an inline
+function that escapes a string as `al_lib::strings::fennel_string` does.
 
 The Fennel-form kinds compile to the Fennel form each one names, with
 Fennel's semantics, and their symbols and names as written, with no
@@ -159,25 +175,29 @@ always with its step), and a `table` to `{"key" value ...}`, its keys
 quoted as `string->fennel` quotes them. `nil` is `nil`, a `sym` its name,
 and the rest (`do`, `set`, `.`, and the operators) are `(kind
 children...)`. The shared kinds compile as before. Nothing the compiler
-emits for these kinds binds a name, so a user symbol can't be captured. A tree that mixes the two families gets prefixed names
-from the old kinds and bare ones from the new, so names don't cross from
-one family to the other.
+emits for these kinds binds a name, so a user symbol can't be captured. A
+tree that mixes the two families gets prefixed names from the old kinds
+and bare ones from the new, so names don't cross from one family to the
+other.
 
 An unknown `:kind`, or an unknown `:strop` operator, compiles to a call to
 `unknown-node-kind`, a symbol that no Al name compiles to and Fennel doesn't
 define, so loading the output fails with Fennel's "unknown identifier"
 error naming it. Al has no way to raise an error itself.
 
-Its bindings, after the shared helpers: `fennel-name` and `fennel-op` spell
-a name and an operator in Fennel, `unknown` emits the call above,
-`compile-child` compiles a node's ith child, `spaced` compiles every child
-and joins them with spaces, `spaced-from` does the same from the ith child
-on, `compile-let`, `compile-strop`, `compile-fennel-fn`,
-`compile-fennel-let`, and `compile-table` handle those kinds, and
-`compile-node` dispatches on `:kind`, one arm per node kind. The dispatch
-is a multi-branch if over the Fennel-form kinds whose else is the older
-chain of ifs over Al's original kinds; the kinds that compile to `(kind
-children...)` share one arm, which looks the kind up with `member`.
+Its definitions, after the shared helpers: `fennel-name` and `fennel-op`
+spell an old-kind name and operator in Fennel, `unknown` emits the call
+above, `compile-child` compiles a node's ith child, `spaced` compiles every
+child and joins them with spaces, `spaced-from` does the same from the ith
+child on, `bindings` compiles the `name value` pairs of a let or a table,
+`compile-fennel-fn`, `compile-fennel-let`, `compile-table`, `compile-let`,
+and `compile-strop` handle those kinds, and `compile-node` dispatches on
+`:kind`. The dispatch is one multi-branch if, with one condition and
+branch per kind: the shared and Fennel-form kinds first, then Al's
+original kinds, then `unknown` as the else. The kinds that compile to
+`(kind children...)` share one arm, which looks the kind up in
+`plain-forms`. Adding a kind is two `insert-child`s on that if, a condition
+and its branch.
 
 ## The show program
 
@@ -202,24 +222,26 @@ compiler emits for one, in place of that node, and the rest of the tree
 shows as usual. `al show` can't reach this case: it exports from the store,
 and export fails on a node it can't read before the show program runs.
 
-Its bindings, after the shared helpers: `show-child` shows a node's ith
+Its definitions, after the shared helpers: `show-child` shows a node's ith
 child, `spaced` shows every child and joins them with spaces, `spaced-from`
-does the same from the ith child on, `show-let`, `show-fennel-fn`,
-`show-fennel-let`, and `show-table` handle those kinds, and `show-node`
+does the same from the ith child on, `bindings` shows the `name value`
+pairs of a let or a table, `show-fennel-fn`, `show-fennel-let`,
+`show-table`, and `show-let` handle those kinds, and `show-node`
 dispatches on `:kind`, laid out as the compiler's dispatch is.
 
 ## The shared helpers
 
-Al has no library, so each program binds the same six helpers first in its
-top-level let:
+Al has no library, so each program defines the same four things first in
+its top-level `do`:
 
-- `(range-map f i n)` is `[(f i) (f (+ i 1)) ... (f n)]`.
 - `(map f xs)` is `f` applied to each element of `xs`.
-- `(join-from xs sep i)` joins elements `i` through the last with `sep`.
-- `(join xs sep)` joins all of `xs` with `sep`, or is `""` for none.
-- `(cat parts)` is the strings in the list `parts` concatenated.
-- `(member x xs i)` is whether `x` is an element of `xs` at index `i` or
-  later.
+- `(string->fennel s)` is `s` as a Fennel string literal, escaped as
+  `al_lib::strings::fennel_string` does: `\"`, `\\`, and `\n`, and any
+  other control character as a three-digit decimal escape.
+- `plain-forms` is a table whose keys are the kinds that both programs
+  print as `(kind children...)`.
+- `(as-written name)` is `name`, for `bindings` to print a let's names
+  unquoted.
 
-A test checks that the two programs bind them identically, so change both
+A test checks that the two programs define them identically, so change both
 when you change one.

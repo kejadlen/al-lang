@@ -108,7 +108,7 @@ fn assert_edit_took_effect(repo: &Path, outputs: &[String]) {
         std::fs::read_to_string(repo.join("al-bootstrap/programs/compiler.al.fnl")).unwrap();
     assert!(compiler.contains(r#""al_""#));
     let seed = std::fs::read_to_string(repo.join("al-bootstrap/seed.fnl")).unwrap();
-    assert!(seed.contains("(var al_compile-node nil)"), "{seed}");
+    assert!(seed.contains(r#"(.. "al_" name)"#), "{seed}");
     assert!(outputs.last().unwrap().contains("is current"));
 }
 
@@ -168,16 +168,14 @@ fn the_procedure_edits_the_same_node_after_a_node_is_added_to_the_compiler() {
     std::fs::create_dir(&repo).unwrap();
     repo_copy(&repo);
 
-    // Add a binding at the front of the compiler's top-level let, through the
-    // CLI, which shifts every ID the README used to hard-code.
+    // Add (local unused 7) at the front of the compiler's top-level do,
+    // through the CLI, which shifts every ID the README used to hard-code.
     let compiler = repo.join("al-bootstrap/programs/compiler.al.fnl");
     let db = dir.path().join("shift.db");
     let root = al(&db, &["import", compiler.to_str().unwrap()]);
-    let unused = al(&db, &["insert-literal", "7"]);
-    al(
-        &db,
-        &["insert-child", &root, "1", &unused, "--name", "unused"],
-    );
+    let seven = al(&db, &["insert-literal", "7"]);
+    let unused = al(&db, &["insert-local", "unused", &seven]);
+    al(&db, &["insert-child", &root, "1", &unused]);
     std::fs::write(&compiler, al(&db, &["export", &root]) + "\n").unwrap();
 
     let bin = stub_bin(dir.path());

@@ -43,9 +43,9 @@ pub struct Program {
 /// prints, and returns the string it returns, with no trailing newline.
 pub fn apply(program: &Program, tree: &str) -> Result<String> {
     // The program starts with `;;` comment lines, so it goes on lines of
-    // its own. `f` and `tree` can't capture anything: the programs are
-    // written in Al's original kinds, whose names all carry the `al-`
-    // prefix, and the tree is data.
+    // its own. `f` and `tree` can't capture anything: the program is
+    // evaluated before `f` is bound, its own names are local to its
+    // top-level `do`, and the tree is data.
     let source = format!(
         "(let [f\n{}\ntree\n{tree}]\n(io.write (f tree)))\n",
         program.source
