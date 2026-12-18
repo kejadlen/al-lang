@@ -18,23 +18,33 @@ coverage:
     cargo llvm-cov --workspace --html
     @echo "Coverage report: target/llvm-cov/html/index.html"
 
-# Build the self-hosted compiler and check that it reaches a fixed point.
-# Output goes to target/bootstrap.
-bootstrap:
+# Seed -> stage1 -> stage2 -> stage3 on the compiler, which must reach a
+# fixed point equal to the checked-in seed (al-bootstrap/seed.fnl). Output
+# goes to target/bootstrap.
+#
+# Check that the seed compiles the compiler to a fixed point equal to itself
+bootstrap: (export-compiler "target/bootstrap")
+    al-bootstrap/bootstrap.sh check al-bootstrap/seed.fnl target/bootstrap/compiler.fnl target/bootstrap
+
+# Run this after changing the compiler, and commit the seed with the change.
+# It compiles the compiler with FROM (default: the seed), then with each
+# result, until it reaches a fixed point, and writes that to
+# al-bootstrap/seed.fnl. If the seed can't compile the change, see "When
+# the seed can't compile the compiler" in al-bootstrap/bootstrap.sh.
+# Output goes to target/reseed.
+#
+# Regenerate the seed from the compiler source
+reseed from="al-bootstrap/seed.fnl": (export-compiler "target/reseed")
+    al-bootstrap/bootstrap.sh reseed {{ quote(from) }} target/reseed/compiler.fnl target/reseed al-bootstrap/seed.fnl
+
+# Build the compiler into a fresh OUT/al.db and export it to OUT/compiler.fnl
+[private]
+export-compiler out:
     #!/usr/bin/env bash
     set -euo pipefail
-    out=target/bootstrap
+    out={{ quote(out) }}
     rm -rf "$out"
     mkdir -p "$out"
     cargo build -q --workspace
-    al() { cargo run -q --bin al -- --db "$out/al.db" "$@"; }
     id=$(cargo run -q --bin build-compiler -- "$out/al.db")
-    al compile "$id" > "$out/stage1.fnl"
-    al export "$id" > "$out/compiler.fnl"
-    fennel al-bootstrap/driver.fnl "$out/stage1.fnl" "$out/compiler.fnl" > "$out/stage2.fnl"
-    fennel al-bootstrap/driver.fnl "$out/stage2.fnl" "$out/compiler.fnl" > "$out/stage3.fnl"
-    if ! diff -u "$out/stage2.fnl" "$out/stage3.fnl"; then
-        echo "bootstrap: stage2.fnl and stage3.fnl differ, so the compiler has no fixed point" >&2
-        exit 1
-    fi
-    echo "bootstrap: stage2.fnl and stage3.fnl are identical ($out)"
+    cargo run -q --bin al -- --db "$out/al.db" export "$id" > "$out/compiler.fnl"
