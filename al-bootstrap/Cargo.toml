@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [[bin]]
-name = "build-compiler"
+name = "build-program"
 path = "src/main.rs"
 
 [dependencies]

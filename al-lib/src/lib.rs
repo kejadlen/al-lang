@@ -5,5 +5,4 @@ pub mod import;
 pub mod name;
 pub mod node;
 pub mod outline;
-pub mod show;
 pub mod strings;

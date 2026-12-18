@@ -623,7 +623,7 @@ async fn compile_field_reads_a_table_by_name() -> Result<()> {
 fn compile_tree_reports_fennel_errors() {
     // Not a tree: Fennel fails to parse the program, and its message comes
     // back.
-    let Err(Error::Fennel(err)) = compile_tree("{:kind") else {
+    let Err(Error::Fennel(_, err)) = compile_tree("{:kind") else {
         panic!("expected a Fennel error");
     };
     assert!(err.contains("Parse error"), "{err}");
