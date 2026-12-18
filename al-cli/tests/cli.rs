@@ -231,3 +231,38 @@ fn compile_prints_fennel() {
     assert!(output.status.success());
     assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), "(// 7 2)");
 }
+
+#[test]
+fn negative_literals_compile_and_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("test.db");
+    let db_path = db.to_str().unwrap();
+
+    let insert = |args: &[&str]| {
+        let output = al_with_db(db_path).args(args).output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap().trim().to_string()
+    };
+    let a = insert(&["insert-literal", "-7"]);
+    let b = insert(&["insert-literal", "2"]);
+    let op = insert(&["insert-operation", "/", &a, &b]);
+
+    let output = al_with_db(db_path).args(["compile", &op]).output().unwrap();
+    assert!(output.status.success());
+    let src = String::from_utf8(output.stdout).unwrap();
+
+    let fennel = Command::new("fennel")
+        .args(["-e", &format!("(print {})", src.trim())])
+        .output()
+        .unwrap();
+    assert!(
+        fennel.status.success(),
+        "{}",
+        String::from_utf8_lossy(&fennel.stderr)
+    );
+    assert_eq!(String::from_utf8(fennel.stdout).unwrap().trim(), "-4");
+}
