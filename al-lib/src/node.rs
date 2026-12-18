@@ -1,7 +1,8 @@
 //! Load one AST node from the store's component tables.
 //!
-//! `compile`, `show`, and `export` all start here, so each new node kind is
-//! recognized in one place and then handled by a `match` in each consumer.
+//! `show` and `export` both start here (and so does `compile`, which reads
+//! the export), so each new node kind is recognized in one place and then
+//! handled by a `match` in each consumer.
 
 use crate::db::{Database, Error, Operator, Result};
 use crate::name::Name;

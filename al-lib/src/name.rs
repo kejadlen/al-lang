@@ -5,19 +5,17 @@
 //! `step2`). The words `fn`, `let`, `if`, `true`, and `false` are reserved
 //! because `show` uses them as syntax.
 //!
-//! Compiled Fennel prefixes every name with `al-`, so Al bindings can never
-//! shadow, or be shadowed by, Fennel special forms and macros (`length`,
-//! `match`, `fn`), Lua globals (`string`, `table`, `type`), or anything else
-//! the compiler emits. A variable that is not bound by an enclosing `fn` or
-//! `let` compiles to an unknown `al-` identifier, which Fennel rejects.
+//! The compiler (in `al-bootstrap`) prefixes every name with `al-` in the
+//! Fennel it emits, so Al bindings can never shadow, or be shadowed by,
+//! Fennel special forms and macros (`length`, `match`, `fn`), Lua globals
+//! (`string`, `table`, `type`), or anything else the compiler emits. A
+//! variable that is not bound by an enclosing `fn` or `let` compiles to an
+//! unknown `al-` identifier, which Fennel rejects.
 
 use std::fmt;
 use std::str::FromStr;
 
 const RESERVED: [&str; 5] = ["fn", "let", "if", "true", "false"];
-
-/// The prefix compiled Fennel puts on every Al name.
-pub const FENNEL_PREFIX: &str = "al-";
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Name(String);
@@ -35,11 +33,6 @@ pub enum NameError {
 impl Name {
     pub fn as_str(&self) -> &str {
         &self.0
-    }
-
-    /// The Fennel symbol this name compiles to.
-    pub fn fennel(&self) -> String {
-        format!("{FENNEL_PREFIX}{}", self.0)
     }
 }
 
@@ -98,11 +91,5 @@ mod tests {
         for s in RESERVED {
             assert_eq!(s.parse::<Name>(), Err(NameError::Reserved(s.to_string())));
         }
-    }
-
-    #[test]
-    fn fennel_symbol_is_prefixed() {
-        let name: Name = "compile-node".parse().unwrap();
-        assert_eq!(name.fennel(), "al-compile-node");
     }
 }

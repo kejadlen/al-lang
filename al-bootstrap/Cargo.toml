@@ -9,6 +9,7 @@ path = "src/main.rs"
 
 [dependencies]
 al-lib = { path = "../al-lib" }
+thiserror = "*"
 tokio.workspace = true
 
 [dev-dependencies]

@@ -23,6 +23,7 @@ version = "0.1.0"
 dependencies = [
  "al-lib",
  "tempfile",
+ "thiserror",
  "tokio",
 ]
 
@@ -30,6 +31,7 @@ dependencies = [
 name = "al-cli"
 version = "0.1.0"
 dependencies = [
+ "al-bootstrap",
  "al-lib",
  "clap",
  "color-eyre",

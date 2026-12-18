@@ -233,6 +233,51 @@ fn compile_prints_fennel() {
 }
 
 #[test]
+fn compile_works_outside_the_repo() {
+    // The seed is in the binary, so nothing is read relative to the
+    // working directory.
+    let dir = tempfile::tempdir().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_al"))
+        .current_dir(dir.path())
+        .args(["--db", "test.db", "insert-literal", "5"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let id = String::from_utf8(output.stdout).unwrap().trim().to_string();
+    let output = Command::new(env!("CARGO_BIN_EXE_al"))
+        .current_dir(dir.path())
+        .args(["--db", "test.db", "compile", &id])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), "5\n");
+}
+
+#[test]
+fn compile_without_fennel_says_it_is_required() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("test.db");
+    let db_path = db.to_str().unwrap();
+    let id = al_ok(db_path, &["insert-literal", "5"]);
+    // An empty PATH, so `fennel` can't be found.
+    let output = al_with_db(db_path)
+        .args(["compile", &id])
+        .env("PATH", dir.path())
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let err = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        err.contains("`fennel` is required to compile, and it isn't on PATH"),
+        "{err}"
+    );
+}
+
+#[test]
 fn eval_is_not_a_subcommand() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("test.db");

@@ -228,6 +228,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn export_entity_with_no_component() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        sqlx::query("INSERT INTO entities DEFAULT VALUES")
+            .execute(&db.pool)
+            .await?;
+        assert!(matches!(db.export(1).await, Err(Error::NoComponent(1))));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn export_malformed_nodes_error() -> Result<()> {
+        // A call with no callee and a field with no table or name.
+        for table in ["calls", "fields"] {
+            let db = Database::open_in_memory().await?;
+            sqlx::query("INSERT INTO entities DEFAULT VALUES")
+                .execute(&db.pool)
+                .await?;
+            sqlx::query(&format!("INSERT INTO {table} (entity_id) VALUES (1)"))
+                .execute(&db.pool)
+                .await?;
+            assert!(
+                matches!(db.export(1).await, Err(Error::MalformedNode(1))),
+                "{table}"
+            );
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn export_var() -> Result<()> {
         let db = Database::open_in_memory().await?;
         let id = db.insert_variable("compile-node").await?;

@@ -2,17 +2,16 @@
 //!
 //! The program's value is its `compile-node` function. Given a tree in the
 //! shape `al export` emits (see `Database::export` in al-lib), it returns
-//! the same Fennel source that `al compile` prints for that tree, character
-//! for character, including the `al-` prefix on every name. Matching stage 0
-//! exactly is stricter than the fixed point needs, but it gives every node
-//! kind a precise expected output, which the tests check.
+//! Fennel source for the tree, with the `al-` prefix on every name.
+//! `al compile` runs this program, compiled to Fennel as the checked-in seed
+//! (see [`crate::compile`]). Its output is the text the deleted Rust emitter
+//! produced, character for character, and tests/compile.rs pins the exact
+//! text for every node kind.
 //!
 //! An unknown `:kind` (or `:strop` operator) compiles to a call to
 //! `unknown-node-kind`, a symbol no Al name compiles to and Fennel does not
 //! define, so loading the output fails with Fennel's "unknown identifier"
 //! error naming it. Al has no way to raise an error itself.
-
-use al_lib::strings::StringOp;
 
 use crate::expr::*;
 
@@ -237,13 +236,17 @@ fn compile_let() -> Expr {
     )
 }
 
+/// The Fennel that `string->fennel` compiles to, before and after its
+/// argument: an inline function that escapes a string as
+/// `al_lib::strings::fennel_string` does. Its locals (`s`, `r`, `c`) can't
+/// capture anything in the argument, which is outside the function.
+const STRING_TO_FENNEL: (&str, &str) = (
+    r#"((fn [s] (let [r (s:gsub "[%c\"\\]" (fn [c] (case c "\"" "\\\"" "\\" "\\\\" "\n" "\\n" _ (string.format "\\%03d" (c:byte)))))] (.. "\"" r "\""))) "#,
+    ")",
+);
+
 fn compile_strop() -> Expr {
-    // Stage 0's own template, split around its argument, so both stages emit
-    // the same escaping code.
-    let template = StringOp::StringToFennel.fennel(&["\0".to_string()]);
-    let (before, after) = template
-        .split_once('\0')
-        .expect("the template contains its argument");
+    let (before, after) = STRING_TO_FENNEL;
     let is = |name: &str| op("==", var("op"), string(name));
     func(
         &["node"],

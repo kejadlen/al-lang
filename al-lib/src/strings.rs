@@ -43,23 +43,6 @@ impl StringOp {
             Self::StringToFennel => "string->fennel",
         }
     }
-
-    /// The Fennel expression for this operation applied to compiled `args`.
-    pub fn fennel(self, args: &[String]) -> String {
-        match self {
-            Self::Concat => format!("(.. {})", args.join(" ")),
-            Self::IntToString => format!("(tostring {})", args[0]),
-            // The inline function's locals (`s`, `r`, `c`) can't capture
-            // anything in the argument, which is outside the function.
-            Self::StringToFennel => format!(
-                "((fn [s] (let [r (s:gsub \"[%c\\\"\\\\]\" \
-                 (fn [c] (case c \"\\\"\" \"\\\\\\\"\" \"\\\\\" \"\\\\\\\\\" \"\\n\" \"\\\\n\" \
-                 _ (string.format \"\\\\%03d\" (c:byte)))))] \
-                 (.. \"\\\"\" r \"\\\"\"))) {})",
-                args[0]
-            ),
-        }
-    }
 }
 
 impl FromStr for StringOp {

@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use al_bootstrap::compile::{compile, compile_tree};
 use al_bootstrap::compiler::compiler;
 use al_bootstrap::expr::*;
 use al_lib::db::Database;
@@ -110,9 +111,10 @@ async fn the_seed_is_the_fixed_point() {
     assert_eq!(b.read("stage1.fnl"), body(&seed));
     assert_eq!(b.read("stage2.fnl"), body(&seed));
     assert_eq!(b.read("stage3.fnl"), body(&seed));
-    // Stronger than the fixed point: the Al compiler emits exactly what
-    // stage 0 (al compile) does.
-    assert_eq!(body(&seed), b.db.compile(b.id).await.unwrap() + "\n");
+    // `al compile` runs the seed embedded in the binary, through its own
+    // Fennel program rather than driver.fnl. On the compiler it must print
+    // the seed, as stage 1 does.
+    assert_eq!(body(&seed), compile(&b.db, b.id).await.unwrap() + "\n");
 }
 
 #[tokio::test]
@@ -304,26 +306,25 @@ fn examples() -> Vec<Example> {
     ]
 }
 
+/// Each example compiles to its expected value, and stage 2 run by the
+/// driver emits the same text as `al compile`. The exact text for each node
+/// kind is pinned in tests/compile.rs.
 #[tokio::test]
-async fn stage2_compiles_the_examples_like_stage0() {
+async fn the_examples_compile_and_run() {
     let b = Bootstrap::run().await;
     for example in examples() {
         let id = example.program.insert(&b.db).await.unwrap();
-        let stage0 = b.db.compile(id).await.unwrap();
+        let compiled = compile(&b.db, id).await.unwrap();
         let stage2 = b.stage2(&b.db.export(id).await.unwrap());
-        assert_eq!(stage2, format!("{stage0}\n"), "{}", example.name);
+        assert_eq!(stage2, format!("{compiled}\n"), "{}", example.name);
 
-        let value = |source: &str| {
-            let source = match example.apply_to {
-                Some(arg) => format!("({source} {arg})"),
-                None => source.to_string(),
-            };
-            eval(&source).unwrap_or_else(|err| panic!("{}: {err}", example.name))
+        let source = match example.apply_to {
+            Some(arg) => format!("({compiled} {arg})"),
+            None => compiled,
         };
-        let stage2_value = value(&stage2);
-        assert_eq!(stage2_value, value(&stage0), "{}", example.name);
+        let value = eval(&source).unwrap_or_else(|err| panic!("{}: {err}", example.name));
         assert_eq!(
-            stage2_value.strip_suffix('\n'),
+            value.strip_suffix('\n'),
             Some(example.expected),
             "{}",
             example.name
@@ -342,6 +343,7 @@ async fn unknown_kinds_fail_when_loaded() {
         ),
     ] {
         let source = b.stage2(tree);
+        assert_eq!(compile_tree(tree).unwrap() + "\n", source);
         assert_eq!(source, format!("(unknown-node-kind {symbol_arg})\n"));
         let err = eval(&source).unwrap_err();
         assert!(err.contains("unknown-node-kind"), "{err}");

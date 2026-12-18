@@ -34,7 +34,7 @@ enum Commands {
         #[arg(allow_negative_numbers = true)]
         entity_id: i64,
     },
-    /// Compile an entity to a Fennel expression
+    /// Compile an entity to a Fennel expression (runs the seed compiler under `fennel`)
     Compile {
         /// The entity ID to compile
         #[arg(allow_negative_numbers = true)]
@@ -200,7 +200,7 @@ async fn main() -> color_eyre::Result<()> {
             println!("{}", result);
         }
         Commands::Compile { entity_id } => {
-            let result = db.compile(entity_id).await?;
+            let result = al_bootstrap::compile::compile(&db, entity_id).await?;
             println!("{}", result);
         }
         Commands::Show { entity_id } => {
