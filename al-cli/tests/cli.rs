@@ -170,3 +170,23 @@ fn insert_if_and_eval() {
         "(if (< 3 5) 42 0)"
     );
 }
+
+#[test]
+fn compile_prints_fennel() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("test.db");
+    let db_path = db.to_str().unwrap();
+
+    let insert = |args: &[&str]| {
+        let output = al_with_db(db_path).args(args).output().unwrap();
+        assert!(output.status.success());
+        String::from_utf8(output.stdout).unwrap().trim().to_string()
+    };
+    let a = insert(&["insert-literal", "7"]);
+    let b = insert(&["insert-literal", "2"]);
+    let op = insert(&["insert-operation", "/", &a, &b]);
+
+    let output = al_with_db(db_path).args(["compile", &op]).output().unwrap();
+    assert!(output.status.success());
+    assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), "(// 7 2)");
+}
