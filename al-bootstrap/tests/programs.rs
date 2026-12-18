@@ -43,7 +43,7 @@ async fn the_imported_compiler_compiles_to_the_seed() {
     assert_eq!(compile(&db, id).await.unwrap() + "\n", body);
 }
 
-/// Each program's top-level let starts with the same five helpers (see
+/// Each program's top-level let starts with the same six helpers (see
 /// programs/README.md). Al has no library to share them through, so this
 /// checks that an edit to one copy was made to the other.
 #[test]
@@ -53,11 +53,11 @@ fn both_programs_bind_the_same_helpers() {
         r#"(local fennel (require :fennel))
 (fn helpers [path]
   (let [tree (fennel.dofile path)]
-    (fcollect [i 1 5]
+    (fcollect [i 1 6]
       (.. (. tree.names i) " " (fennel.view (. tree.children i) {{:one-line? true}})))))
 (local compiler (helpers {compiler:?}))
 (local show (helpers {show:?}))
-(for [i 1 5]
+(for [i 1 6]
   (when (not= (. compiler i) (. show i))
     (print (.. "compiler: " (. compiler i) "\nshow:     " (. show i)))))
 (print (table.concat (icollect [_ h (ipairs compiler)] (h:match "^%S+")) " "))"#
@@ -80,7 +80,7 @@ fn both_programs_bind_the_same_helpers() {
         "the helpers differ:\n{}",
         lines.join("\n")
     );
-    assert_eq!(helpers, "range-map map join-from join cat");
+    assert_eq!(helpers, "range-map map join-from join cat member");
 }
 
 /// Adding a node kind to the compiler wraps compile-node's dispatch, a

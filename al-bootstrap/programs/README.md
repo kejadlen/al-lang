@@ -129,8 +129,8 @@ The last two blocks regenerate and check:
    A change that adds a compiler feature needs a new example in
    `../examples.fnl`, because the examples catch only what they exercise.
 3. `just test`, from the repository root. A change to what the compiler or the show program prints
-   also changes the exact text that `../tests/compile.rs` and
-   `../tests/show.rs` expect.
+   also changes the exact text that `../tests/compile.rs`,
+   `../tests/show.rs`, and `../tests/fennel_forms.rs` expect.
 
 Commit the source with the regenerated `seed.fnl` and `show.fnl`.
 `al-cli/tests/edit_programs.rs` runs this procedure on a copy.
@@ -138,9 +138,9 @@ Commit the source with the regenerated `seed.fnl` and `show.fnl`.
 ## The compiler
 
 The program's value is its `compile-node` function. Given a tree in the
-shape `al export` prints, it returns Fennel source for the tree, with the
-`al-` prefix on every name, so no Al name can capture a local of the Fennel
-it emits (the `r`, `_`, and `v` of a list concat, or the `s`, `r`, and `c`
+shape `al export` prints, it returns Fennel source for the tree. Al's
+original kinds put the `al-` prefix on every name, so no Al name can
+capture a local of the Fennel they emit (the `r`, `_`, and `v` of a list concat, or the `s`, `r`, and `c`
 of `string->fennel`). An int compiles to its digits, except the smallest
 integer, which compiles to `(- -9223372036854775807 1)` as export writes
 it, because Lua reads `-9223372036854775808` as a float. `/` compiles to `//`, `==` to `=`, and `!=` to
@@ -148,6 +148,20 @@ it, because Lua reads `-9223372036854775808` as a float. `/` compiles to `//`, `
 body)`, so every name is in scope in every value, which makes every let
 recursive. `string->fennel` compiles to an inline function that escapes a
 string as `al_lib::strings::fennel_string` does.
+
+The Fennel-form kinds compile to the Fennel form each one names, with
+Fennel's semantics, and their symbols and names as written, with no
+prefix, so `tostring` and `table.insert` reach Lua's library. `fennel-fn`
+compiles to `(fn name [params] body...)`, without the name when it has
+none, `fennel-let` to `(let [name value ...] body...)`, `fennel-var` to
+`(var name value)`, `local`, `each`, and `for` to their forms (`for`
+always with its step), and a `table` to `{"key" value ...}`, its keys
+quoted as `string->fennel` quotes them. `nil` is `nil`, a `sym` its name,
+and the rest (`do`, `set`, `.`, and the operators) are `(kind
+children...)`. The shared kinds compile as before. Nothing the compiler
+emits for these kinds binds a name, so a user symbol can't be captured. A tree that mixes the two families gets prefixed names
+from the old kinds and bare ones from the new, so names don't cross from
+one family to the other.
 
 An unknown `:kind`, or an unknown `:strop` operator, compiles to a call to
 `unknown-node-kind`, a symbol that no Al name compiles to and Fennel doesn't
@@ -157,8 +171,13 @@ error naming it. Al has no way to raise an error itself.
 Its bindings, after the shared helpers: `fennel-name` and `fennel-op` spell
 a name and an operator in Fennel, `unknown` emits the call above,
 `compile-child` compiles a node's ith child, `spaced` compiles every child
-and joins them with spaces, `compile-let` and `compile-strop` handle those
-two kinds, and `compile-node` dispatches on `:kind`, one arm per node kind.
+and joins them with spaces, `spaced-from` does the same from the ith child
+on, `compile-let`, `compile-strop`, `compile-fennel-fn`,
+`compile-fennel-let`, and `compile-table` handle those kinds, and
+`compile-node` dispatches on `:kind`, one arm per node kind. The dispatch
+is a multi-branch if over the Fennel-form kinds whose else is the older
+chain of ifs over Al's original kinds; the kinds that compile to `(kind
+children...)` share one arm, which looks the kind up with `member`.
 
 ## The show program
 
@@ -172,18 +191,26 @@ List concat is `++` so it never reads as string concat `..`. Names and
 operators print as stored, without the compiler's `al-` prefix or Fennel
 spellings.
 
+The Fennel-form kinds show as the Fennel they compile to, so `al show`
+prints a program in them as Fennel that runs to the same value; the only
+difference is that `length` shows as `(# x)`, which Fennel also reads. An
+int shows as its digits, except the smallest, which shows as
+`(- -9223372036854775807 1)` as the compiler emits it.
+
 An unknown `:kind` shows as `(unknown-node-kind "kind")`, the same text the
 compiler emits for one, in place of that node, and the rest of the tree
 shows as usual. `al show` can't reach this case: it exports from the store,
 and export fails on a node it can't read before the show program runs.
 
 Its bindings, after the shared helpers: `show-child` shows a node's ith
-child, `spaced` shows every child and joins them with spaces, `show-let`
-handles lets, and `show-node` dispatches on `:kind`.
+child, `spaced` shows every child and joins them with spaces, `spaced-from`
+does the same from the ith child on, `show-let`, `show-fennel-fn`,
+`show-fennel-let`, and `show-table` handle those kinds, and `show-node`
+dispatches on `:kind`, laid out as the compiler's dispatch is.
 
 ## The shared helpers
 
-Al has no library, so each program binds the same five helpers first in its
+Al has no library, so each program binds the same six helpers first in its
 top-level let:
 
 - `(range-map f i n)` is `[(f i) (f (+ i 1)) ... (f n)]`.
@@ -191,6 +218,8 @@ top-level let:
 - `(join-from xs sep i)` joins elements `i` through the last with `sep`.
 - `(join xs sep)` joins all of `xs` with `sep`, or is `""` for none.
 - `(cat parts)` is the strings in the list `parts` concatenated.
+- `(member x xs i)` is whether `x` is an element of `xs` at index `i` or
+  later.
 
 A test checks that the two programs bind them identically, so change both
 when you change one.

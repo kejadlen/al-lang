@@ -1,5 +1,6 @@
 //! The Fennel-form node kinds through the CLI: inserting them, export and
-//! import, the edit commands, and the macro forms that are refused.
+//! import, the edit commands, the macro forms that are refused, and
+//! programs built from them through `al compile` and `al show`.
 
 use std::io::Write;
 use std::process::{Command, Output, Stdio};
@@ -248,28 +249,161 @@ fn import_refuses_macro_forms_with_a_line_and_column() {
     assert_eq!(al_ok(db, &["insert-nil"]), "1");
 }
 
+/// Evaluates Fennel `source` and returns its value as `tostring` prints it.
+fn fennel_value(source: &str) -> String {
+    let output = Command::new("fennel")
+        .args(["-e", &format!("(print (tostring {source}))")])
+        .output()
+        .expect("fennel on PATH");
+    assert!(
+        output.status.success(),
+        "{source}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap().trim().to_string()
+}
+
+/// `al compile ROOT` run with fennel gives `value`, and so does `al show
+/// ROOT`, which prints the same program as Fennel.
+fn compiles_and_shows_to(db: &str, root: &str, value: &str) {
+    let compiled = al_ok(db, &["compile", root]);
+    assert_eq!(fennel_value(&compiled), value, "compiled: {compiled}");
+    let shown = al_ok(db, &["show", root]);
+    assert_eq!(fennel_value(&shown), value, "shown: {shown}");
+}
+
 #[test]
-fn compile_and_show_say_the_fennel_forms_come_later() {
+fn recursive_factorial_compiles_and_shows() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("a.db");
     let db = db.to_str().unwrap();
+    // (let [fact (fn fact [n] (if (= n 0) 1 (* n (fact (- n 1)))))] (fact 10))
+    let n = al_ok(db, &["insert-sym", "n"]);
+    let zero = al_ok(db, &["insert-literal", "0"]);
     let one = al_ok(db, &["insert-literal", "1"]);
+    let done = al_ok(db, &["insert-op", "=", &n, &zero]);
+    let fact = al_ok(db, &["insert-sym", "fact"]);
+    let less = al_ok(db, &["insert-op", "-", &n, &one]);
+    let recur = al_ok(db, &["insert-call", &fact, &less]);
+    let product = al_ok(db, &["insert-op", "*", &n, &recur]);
+    let pick = al_ok(db, &["insert-if", &done, &one, &product]);
+    let function = al_ok(
+        db,
+        &["insert-fennel-fn", "--name", "fact", "n", "--body", &pick],
+    );
+    let ten = al_ok(db, &["insert-literal", "10"]);
+    let call = al_ok(db, &["insert-call", &fact, &ten]);
+    let root = al_ok(
+        db,
+        &[
+            "insert-fennel-let",
+            &format!("fact={function}"),
+            "--body",
+            &call,
+        ],
+    );
+    assert_eq!(
+        al_ok(db, &["compile", &root]),
+        "(let [fact (fn fact [n] (if (= n 0) 1 (* n (fact (- n 1)))))] (fact 10))"
+    );
+    compiles_and_shows_to(db, &root, "3628800");
+}
+
+#[test]
+fn string_concat_with_tostring_compiles_and_shows() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("a.db");
+    let db = db.to_str().unwrap();
+    // (.. "n=" (tostring 42) "!")
+    let prefix = al_ok(db, &["insert-string", "n="]);
+    let tostring = al_ok(db, &["insert-sym", "tostring"]);
+    let n = al_ok(db, &["insert-literal", "42"]);
+    let text = al_ok(db, &["insert-call", &tostring, &n]);
+    let bang = al_ok(db, &["insert-string", "!"]);
+    let root = al_ok(db, &["insert-op", "..", &prefix, &text, &bang]);
+    compiles_and_shows_to(db, &root, "n=42!");
+}
+
+#[test]
+fn key_value_table_read_with_dot_compiles_and_shows() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("a.db");
+    let db = db.to_str().unwrap();
+    // (let [t {:a 1 "two words" 2}] (+ (. t :a) (. t "two words")))
+    let one = al_ok(db, &["insert-literal", "1"]);
+    let two = al_ok(db, &["insert-literal", "2"]);
+    let table = al_ok(
+        db,
+        &[
+            "insert-table",
+            &format!("a={one}"),
+            &format!("two words={two}"),
+        ],
+    );
+    let t = al_ok(db, &["insert-sym", "t"]);
+    let a = al_ok(db, &["insert-string", "a"]);
+    let two_words = al_ok(db, &["insert-string", "two words"]);
+    let first = al_ok(db, &["insert-dot", &t, &a]);
+    let second = al_ok(db, &["insert-dot", &t, &two_words]);
+    let sum = al_ok(db, &["insert-op", "+", &first, &second]);
+    let root = al_ok(
+        db,
+        &["insert-fennel-let", &format!("t={table}"), "--body", &sum],
+    );
+    compiles_and_shows_to(db, &root, "3");
+}
+
+#[test]
+fn each_over_ipairs_sums_a_list_and_shows() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("a.db");
+    let db = db.to_str().unwrap();
+    // (do (var total 0) (each [_ v (ipairs [1 2 3 4])] (set total (+ total v))) total)
+    let zero = al_ok(db, &["insert-literal", "0"]);
+    let var = al_ok(db, &["insert-fennel-var", "total", &zero]);
+    let numbers: Vec<String> = ["1", "2", "3", "4"]
+        .iter()
+        .map(|n| al_ok(db, &["insert-literal", n]))
+        .collect();
+    let mut args = vec!["insert-list"];
+    args.extend(numbers.iter().map(String::as_str));
+    let list = al_ok(db, &args);
+    let ipairs = al_ok(db, &["insert-sym", "ipairs"]);
+    let iterate = al_ok(db, &["insert-call", &ipairs, &list]);
+    let total = al_ok(db, &["insert-sym", "total"]);
+    let v = al_ok(db, &["insert-sym", "v"]);
+    let sum = al_ok(db, &["insert-op", "+", &total, &v]);
+    let add = al_ok(db, &["insert-set", &total, &sum]);
+    let each = al_ok(
+        db,
+        &[
+            "insert-each",
+            "_",
+            "v",
+            "--iterator",
+            &iterate,
+            "--body",
+            &add,
+        ],
+    );
+    let root = al_ok(db, &["insert-do", &var, &each, &total]);
+    compiles_and_shows_to(db, &root, "10");
+}
+
+#[test]
+fn set_on_a_var_compiles_and_shows() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("a.db");
+    let db = db.to_str().unwrap();
+    // (do (var x 1) (set x (+ x 41)) x)
+    let one = al_ok(db, &["insert-literal", "1"]);
+    let var = al_ok(db, &["insert-fennel-var", "x", &one]);
     let x = al_ok(db, &["insert-sym", "x"]);
-    let list = al_ok(db, &["insert-list", &one, &x]);
-    let err = al_err(db, &["compile", &list]);
-    assert!(
-        err.contains(
-            "can't compile a `sym` node yet: the seed compiler knows only Al's original node kinds"
-        ),
-        "{err}"
-    );
-    let err = al_err(db, &["show", &list]);
-    assert!(
-        err.contains(
-            "can't show a `sym` node yet: the show program knows only Al's original node kinds"
-        ),
-        "{err}"
-    );
+    let n = al_ok(db, &["insert-literal", "41"]);
+    let sum = al_ok(db, &["insert-op", "+", &x, &n]);
+    let set = al_ok(db, &["insert-set", &x, &sum]);
+    let root = al_ok(db, &["insert-do", &var, &set, &x]);
+    compiles_and_shows_to(db, &root, "42");
 }
 
 #[test]

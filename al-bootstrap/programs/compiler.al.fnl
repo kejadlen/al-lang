@@ -1,4 +1,4 @@
-{:kind :let :names ["range-map" "map" "join-from" "join" "cat" "fennel-name" "fennel-op" "unknown" "compile-child" "spaced" "compile-let" "compile-strop" "compile-node"] :children [
+{:kind :let :names ["range-map" "map" "join-from" "join" "cat" "member" "fennel-name" "fennel-op" "unknown" "compile-child" "spaced" "spaced-from" "compile-let" "compile-strop" "compile-fennel-fn" "compile-fennel-let" "compile-table" "compile-node"] :children [
 ; range-map
 {:kind :fn :params ["f" "i" "n"] :children [
 {:kind :if :children [
@@ -104,6 +104,35 @@
 {:kind :str :value ""}
 ]}
 ]}
+; member
+{:kind :fn :params ["x" "xs" "i"] :children [
+{:kind :if :children [
+{:kind :op :op ">" :children [
+{:kind :var :name "i"}
+{:kind :length :children [
+{:kind :var :name "xs"}
+]}
+]}
+{:kind :bool :value false}
+{:kind :op :op "==" :children [
+{:kind :var :name "x"}
+{:kind :index :children [
+{:kind :var :name "xs"}
+{:kind :var :name "i"}
+]}
+]}
+{:kind :bool :value true}
+{:kind :call :children [
+{:kind :var :name "member"}
+{:kind :var :name "x"}
+{:kind :var :name "xs"}
+{:kind :op :op "+" :children [
+{:kind :var :name "i"}
+{:kind :int :value 1}
+]}
+]}
+]}
+]}
 ; fennel-name
 {:kind :fn :params ["name"] :children [
 {:kind :strop :op ".." :children [
@@ -170,6 +199,29 @@
 {:kind :var :name "compile-node"}
 {:kind :field :name "children" :children [
 {:kind :var :name "node"}
+]}
+]}
+{:kind :str :value " "}
+]}
+]}
+; spaced-from
+{:kind :fn :params ["node" "i"] :children [
+{:kind :call :children [
+{:kind :var :name "join"}
+{:kind :call :children [
+{:kind :var :name "range-map"}
+{:kind :fn :params ["j"] :children [
+{:kind :call :children [
+{:kind :var :name "compile-child"}
+{:kind :var :name "node"}
+{:kind :var :name "j"}
+]}
+]}
+{:kind :var :name "i"}
+{:kind :length :children [
+{:kind :field :name "children" :children [
+{:kind :var :name "node"}
+]}
 ]}
 ]}
 {:kind :str :value " "}
@@ -343,6 +395,149 @@
 ]}
 ]}
 ]}
+; compile-fennel-fn
+{:kind :fn :params ["node"] :children [
+{:kind :let :names ["name"] :children [
+; name
+{:kind :field :name "name" :children [
+{:kind :var :name "node"}
+]}
+; in
+{:kind :call :children [
+{:kind :var :name "cat"}
+{:kind :list :children [
+{:kind :str :value "(fn "}
+{:kind :if :children [
+{:kind :var :name "name"}
+{:kind :strop :op ".." :children [
+{:kind :var :name "name"}
+{:kind :str :value " "}
+]}
+{:kind :str :value ""}
+]}
+{:kind :str :value "["}
+{:kind :call :children [
+{:kind :var :name "join"}
+{:kind :field :name "params" :children [
+{:kind :var :name "node"}
+]}
+{:kind :str :value " "}
+]}
+{:kind :str :value "] "}
+{:kind :call :children [
+{:kind :var :name "spaced"}
+{:kind :var :name "node"}
+]}
+{:kind :str :value ")"}
+]}
+]}
+]}
+]}
+; compile-fennel-let
+{:kind :fn :params ["node"] :children [
+{:kind :let :names ["names" "n" "bindings"] :children [
+; names
+{:kind :field :name "names" :children [
+{:kind :var :name "node"}
+]}
+; n
+{:kind :length :children [
+{:kind :var :name "names"}
+]}
+; bindings
+{:kind :call :children [
+{:kind :var :name "range-map"}
+{:kind :fn :params ["i"] :children [
+{:kind :call :children [
+{:kind :var :name "cat"}
+{:kind :list :children [
+{:kind :index :children [
+{:kind :var :name "names"}
+{:kind :var :name "i"}
+]}
+{:kind :str :value " "}
+{:kind :call :children [
+{:kind :var :name "compile-child"}
+{:kind :var :name "node"}
+{:kind :var :name "i"}
+]}
+]}
+]}
+]}
+{:kind :int :value 1}
+{:kind :var :name "n"}
+]}
+; in
+{:kind :call :children [
+{:kind :var :name "cat"}
+{:kind :list :children [
+{:kind :str :value "(let ["}
+{:kind :call :children [
+{:kind :var :name "join"}
+{:kind :var :name "bindings"}
+{:kind :str :value " "}
+]}
+{:kind :str :value "] "}
+{:kind :call :children [
+{:kind :var :name "spaced-from"}
+{:kind :var :name "node"}
+{:kind :op :op "+" :children [
+{:kind :var :name "n"}
+{:kind :int :value 1}
+]}
+]}
+{:kind :str :value ")"}
+]}
+]}
+]}
+]}
+; compile-table
+{:kind :fn :params ["node"] :children [
+{:kind :let :names ["keys"] :children [
+; keys
+{:kind :field :name "keys" :children [
+{:kind :var :name "node"}
+]}
+; in
+{:kind :call :children [
+{:kind :var :name "cat"}
+{:kind :list :children [
+{:kind :str :value "{"}
+{:kind :call :children [
+{:kind :var :name "join"}
+{:kind :call :children [
+{:kind :var :name "range-map"}
+{:kind :fn :params ["i"] :children [
+{:kind :call :children [
+{:kind :var :name "cat"}
+{:kind :list :children [
+{:kind :strop :op "string->fennel" :children [
+{:kind :index :children [
+{:kind :var :name "keys"}
+{:kind :var :name "i"}
+]}
+]}
+{:kind :str :value " "}
+{:kind :call :children [
+{:kind :var :name "compile-child"}
+{:kind :var :name "node"}
+{:kind :var :name "i"}
+]}
+]}
+]}
+]}
+{:kind :int :value 1}
+{:kind :length :children [
+{:kind :var :name "keys"}
+]}
+]}
+{:kind :str :value " "}
+]}
+{:kind :str :value "}"}
+]}
+]}
+]}
+]}
 ; compile-node
 {:kind :fn :params ["node"] :children [
 {:kind :let :names ["kind"] :children [
@@ -351,6 +546,190 @@
 {:kind :var :name "node"}
 ]}
 ; in
+{:kind :if :children [
+{:kind :op :op "==" :children [
+{:kind :var :name "kind"}
+{:kind :str :value "nil"}
+]}
+{:kind :str :value "nil"}
+{:kind :op :op "==" :children [
+{:kind :var :name "kind"}
+{:kind :str :value "sym"}
+]}
+{:kind :field :name "name" :children [
+{:kind :var :name "node"}
+]}
+{:kind :op :op "==" :children [
+{:kind :var :name "kind"}
+{:kind :str :value "fennel-fn"}
+]}
+{:kind :call :children [
+{:kind :var :name "compile-fennel-fn"}
+{:kind :var :name "node"}
+]}
+{:kind :op :op "==" :children [
+{:kind :var :name "kind"}
+{:kind :str :value "fennel-let"}
+]}
+{:kind :call :children [
+{:kind :var :name "compile-fennel-let"}
+{:kind :var :name "node"}
+]}
+{:kind :op :op "==" :children [
+{:kind :var :name "kind"}
+{:kind :str :value "local"}
+]}
+{:kind :call :children [
+{:kind :var :name "cat"}
+{:kind :list :children [
+{:kind :str :value "(local "}
+{:kind :field :name "name" :children [
+{:kind :var :name "node"}
+]}
+{:kind :str :value " "}
+{:kind :call :children [
+{:kind :var :name "compile-child"}
+{:kind :var :name "node"}
+{:kind :int :value 1}
+]}
+{:kind :str :value ")"}
+]}
+]}
+{:kind :op :op "==" :children [
+{:kind :var :name "kind"}
+{:kind :str :value "fennel-var"}
+]}
+{:kind :call :children [
+{:kind :var :name "cat"}
+{:kind :list :children [
+{:kind :str :value "(var "}
+{:kind :field :name "name" :children [
+{:kind :var :name "node"}
+]}
+{:kind :str :value " "}
+{:kind :call :children [
+{:kind :var :name "compile-child"}
+{:kind :var :name "node"}
+{:kind :int :value 1}
+]}
+{:kind :str :value ")"}
+]}
+]}
+{:kind :op :op "==" :children [
+{:kind :var :name "kind"}
+{:kind :str :value "each"}
+]}
+{:kind :call :children [
+{:kind :var :name "cat"}
+{:kind :list :children [
+{:kind :str :value "(each ["}
+{:kind :call :children [
+{:kind :var :name "join"}
+{:kind :field :name "names" :children [
+{:kind :var :name "node"}
+]}
+{:kind :str :value " "}
+]}
+{:kind :str :value " "}
+{:kind :call :children [
+{:kind :var :name "compile-child"}
+{:kind :var :name "node"}
+{:kind :int :value 1}
+]}
+{:kind :str :value "] "}
+{:kind :call :children [
+{:kind :var :name "spaced-from"}
+{:kind :var :name "node"}
+{:kind :int :value 2}
+]}
+{:kind :str :value ")"}
+]}
+]}
+{:kind :op :op "==" :children [
+{:kind :var :name "kind"}
+{:kind :str :value "for"}
+]}
+{:kind :call :children [
+{:kind :var :name "cat"}
+{:kind :list :children [
+{:kind :str :value "(for ["}
+{:kind :field :name "name" :children [
+{:kind :var :name "node"}
+]}
+{:kind :str :value " "}
+{:kind :call :children [
+{:kind :var :name "compile-child"}
+{:kind :var :name "node"}
+{:kind :int :value 1}
+]}
+{:kind :str :value " "}
+{:kind :call :children [
+{:kind :var :name "compile-child"}
+{:kind :var :name "node"}
+{:kind :int :value 2}
+]}
+{:kind :str :value " "}
+{:kind :call :children [
+{:kind :var :name "compile-child"}
+{:kind :var :name "node"}
+{:kind :int :value 3}
+]}
+{:kind :str :value "] "}
+{:kind :call :children [
+{:kind :var :name "spaced-from"}
+{:kind :var :name "node"}
+{:kind :int :value 4}
+]}
+{:kind :str :value ")"}
+]}
+]}
+{:kind :op :op "==" :children [
+{:kind :var :name "kind"}
+{:kind :str :value "table"}
+]}
+{:kind :call :children [
+{:kind :var :name "compile-table"}
+{:kind :var :name "node"}
+]}
+{:kind :call :children [
+{:kind :var :name "member"}
+{:kind :var :name "kind"}
+{:kind :list :children [
+{:kind :str :value "do"}
+{:kind :str :value "set"}
+{:kind :str :value "."}
+{:kind :str :value "+"}
+{:kind :str :value "-"}
+{:kind :str :value "*"}
+{:kind :str :value "/"}
+{:kind :str :value "//"}
+{:kind :str :value "%"}
+{:kind :str :value ".."}
+{:kind :str :value "="}
+{:kind :str :value "not="}
+{:kind :str :value "<"}
+{:kind :str :value ">"}
+{:kind :str :value "<="}
+{:kind :str :value ">="}
+{:kind :str :value "and"}
+{:kind :str :value "or"}
+{:kind :str :value "not"}
+]}
+{:kind :int :value 1}
+]}
+{:kind :call :children [
+{:kind :var :name "cat"}
+{:kind :list :children [
+{:kind :str :value "("}
+{:kind :var :name "kind"}
+{:kind :str :value " "}
+{:kind :call :children [
+{:kind :var :name "spaced"}
+{:kind :var :name "node"}
+]}
+{:kind :str :value ")"}
+]}
+]}
 {:kind :if :children [
 {:kind :op :op "==" :children [
 {:kind :var :name "kind"}
@@ -603,6 +982,7 @@
 {:kind :call :children [
 {:kind :var :name "unknown"}
 {:kind :var :name "kind"}
+]}
 ]}
 ]}
 ]}

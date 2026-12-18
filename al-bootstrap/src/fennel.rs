@@ -19,13 +19,6 @@ pub enum Error {
         "`fennel` is required to {0}, and it isn't on PATH. Install Fennel (https://fennel-lang.org), or run in the dev shell (`nix develop`)."
     )]
     FennelMissing(&'static str),
-    /// The tree has a Fennel-form node kind, which the compiled programs
-    /// don't handle yet; the fields are the purpose, such as "compile", the
-    /// program, and the kind.
-    #[error(
-        "can't {0} a `{2}` node yet: {1} knows only Al's original node kinds, and the Fennel-form kinds (such as sym, fennel-fn, and fennel-let) are taught to it in a later change"
-    )]
-    NotYet(&'static str, &'static str, &'static str),
     #[error("couldn't run `fennel`: {0}")]
     Io(#[from] std::io::Error),
     /// `fennel` failed; the fields are the program it ran, such as "the
@@ -49,18 +42,10 @@ pub struct Program {
 /// Applies `program` to `tree`, a Fennel table in the shape `al export`
 /// prints, and returns the string it returns, with no trailing newline.
 pub fn apply(program: &Program, tree: &str) -> Result<String> {
-    // Until the compiler and the show program learn the Fennel-form kinds,
-    // they would turn one into a call to `unknown-node-kind`, which fails
-    // only when the output is loaded. Fail here instead, with the reason.
-    // A tree that doesn't parse is left for the program to report.
-    if let Ok(parsed) = al_lib::import::parse(tree)
-        && let Some(kind) = parsed.first_fennel_only_kind()
-    {
-        return Err(Error::NotYet(program.purpose, program.name, kind));
-    }
     // The program starts with `;;` comment lines, so it goes on lines of
-    // its own. `f` and `tree` can't capture anything: Al names all carry
-    // the `al-` prefix, and the tree is data.
+    // its own. `f` and `tree` can't capture anything: the programs are
+    // written in Al's original kinds, whose names all carry the `al-`
+    // prefix, and the tree is data.
     let source = format!(
         "(let [f\n{}\ntree\n{tree}]\n(io.write (f tree)))\n",
         program.source

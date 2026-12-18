@@ -5,10 +5,12 @@
 //! seed on it with [`crate::fennel::apply`], which does what `driver.fnl`
 //! does with a compiler and a tree file.
 //!
-//! The Fennel this produces is described in `programs/README.md`: names get
-//! an `al-` prefix, `/` becomes `//`, a let declares every name with `var`
-//! before setting any, and an unknown node kind compiles to a call to
-//! `unknown-node-kind`, which fails when loaded.
+//! The Fennel this produces is described in `programs/README.md`. In Al's
+//! original kinds, names get an `al-` prefix, `/` becomes `//`, and a let
+//! declares every name with `var` before setting any. The Fennel-form kinds
+//! compile to the Fennel form they name, with symbols as written. An
+//! unknown node kind compiles to a call to `unknown-node-kind`, which fails
+//! when loaded.
 
 use al_lib::db::Database;
 

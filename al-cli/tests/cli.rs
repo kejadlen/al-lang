@@ -776,8 +776,9 @@ fn smallest_integer_stays_an_integer_through_export_compile_show_and_import() {
 
     let id = al_ok(db, &["insert-literal", &min]);
 
-    // show
-    assert_eq!(al_ok(db, &["show", &id]), min);
+    // show: spelled as the compiler spells it, since the shown text is
+    // Fennel, and Lua reads the digits as a float.
+    assert_eq!(al_ok(db, &["show", &id]), "(- -9223372036854775807 1)");
 
     // export: loads as an integer.
     let table = al_ok(db, &["export", &id]);
@@ -799,5 +800,5 @@ fn smallest_integer_stays_an_integer_through_export_compile_show_and_import() {
     std::fs::write(&file, &table).unwrap();
     let again = al_ok(db, &["import", file.to_str().unwrap()]);
     assert_eq!(al_ok(db, &["export", &again]), table);
-    assert_eq!(al_ok(db, &["show", &again]), min);
+    assert_eq!(al_ok(db, &["show", &again]), "(- -9223372036854775807 1)");
 }

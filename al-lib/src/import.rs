@@ -118,42 +118,6 @@ impl Kind {
             Kind::FennelOp(op) => op.as_str(),
         }
     }
-
-    /// Whether this is one of the Fennel-form kinds that Al's original
-    /// kinds don't share. The shared ones are `int`, `bool`, `str`, `if`,
-    /// `call`, `list`, and `length`.
-    pub fn is_fennel_only(&self) -> bool {
-        matches!(
-            self,
-            Kind::Nil
-                | Kind::Sym(_)
-                | Kind::FennelFn { .. }
-                | Kind::FennelLet(_)
-                | Kind::Do
-                | Kind::Local(_)
-                | Kind::FennelVar(_)
-                | Kind::Set
-                | Kind::Each(_)
-                | Kind::For(_)
-                | Kind::Table(_)
-                | Kind::Dot
-                | Kind::FennelOp(_)
-        )
-    }
-}
-
-impl Tree {
-    /// The first Fennel-only kind in the tree, in pre-order, if any.
-    pub fn first_fennel_only_kind(&self) -> Option<&'static str> {
-        let mut pending = vec![self];
-        while let Some(tree) = pending.pop() {
-            if tree.kind.is_fennel_only() {
-                return Some(tree.kind.name());
-            }
-            pending.extend(tree.children.iter().rev());
-        }
-        None
-    }
 }
 
 impl Database {
@@ -1681,17 +1645,5 @@ mod tests {
             assert!(message.contains(needle), "{src:?}: {message:?}");
             assert_eq!((l, c), (*line, *column), "{src:?}: {message}");
         }
-    }
-
-    #[test]
-    fn finds_the_first_fennel_only_kind() {
-        let old = parse("{:kind :if :children [{:kind :bool :value true} {:kind :int :value 1}]}")
-            .unwrap();
-        assert_eq!(old.first_fennel_only_kind(), None);
-        let new = parse(
-            "{:kind :list :children [{:kind :int :value 1} {:kind \"+\" :children [{:kind :sym :name \"a\"} {:kind :nil}]}]}",
-        )
-        .unwrap();
-        assert_eq!(new.first_fennel_only_kind(), Some("+"));
     }
 }
