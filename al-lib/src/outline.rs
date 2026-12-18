@@ -14,14 +14,17 @@
 //! ```
 //!
 //! A let's values are labeled with the name each binds, and its body with
-//! `body`. The text after the label is the kind and its fields: `int 5`,
-//! `str "a\n"`, `var n`, `op <`, `strop ..`, `fn [x y]`, `let [a b]`,
-//! `field kind`, or the bare kind for the others. Every node is on a line
-//! of its own, so `grep` finds a node by name or value and the first word
-//! is the ID to edit.
+//! `body`; a table's values with their keys, as Fennel strings; and the
+//! children of `each`, `for`, and `set` with their roles (`iterator`,
+//! `start`, `stop`, `step`, `target`, `value`, and `body`). The text after
+//! the label is the kind and its fields: `int 5`, `str "a\n"`, `var n`,
+//! `sym table.insert`, `op <`, `strop ..`, `fn [x y]`, `fennel-fn f [n]`,
+//! `let [a b]`, `each [i v]`, `local x`, `for i`, `field kind`, or the
+//! bare kind for the others, such as `do`, `.`, or `+`. Every node is on a
+//! line of its own, so `grep` finds a node by name or value and the first
+//! word is the ID to edit.
 
 use crate::db::{Database, Result};
-use crate::edit::{children_of, kind_name};
 use crate::node::Node;
 use crate::strings::fennel_string;
 
@@ -37,9 +40,9 @@ impl Database {
         let mut pending = vec![(id, 0, String::new())];
         while let Some((id, depth, label)) = pending.pop() {
             let node = self.node(id).await?;
-            let children = children_of(&node);
+            let children = node.children();
             let cut = max_depth.is_some_and(|max| depth >= max) && !children.is_empty();
-            let mut text = kind_name(&node).to_string();
+            let mut text = node.kind_name().to_string();
             if let Some(detail) = detail(&node) {
                 text.push(' ');
                 text.push_str(&detail);
@@ -100,7 +103,7 @@ impl Database {
             let mut label = String::new();
             for (depth, &(id, _)) in chain.iter().rev().enumerate() {
                 let node = self.node(id).await?;
-                let mut text = kind_name(&node).to_string();
+                let mut text = node.kind_name().to_string();
                 if let Some(detail) = detail(&node) {
                     text.push(' ');
                     text.push_str(&detail);
@@ -134,14 +137,36 @@ impl Database {
 pub const MAX_PATHS: usize = 20;
 
 /// The label before the kind of `parent`'s child at 1-based `position`:
-/// the position, preceded for a let by the name it binds or `body`.
+/// the position, then the child's role where the kind's children have
+/// different roles. A let's values are labeled with the name each binds,
+/// a table's with their keys, and bodies with `body`.
 fn label_in(parent: &Node, position: usize) -> String {
-    match parent {
-        Node::Let { bindings, .. } => match bindings.get(position - 1) {
-            Some((name, _)) => format!("{position} {name}: "),
-            None => format!("{position} body: "),
-        },
-        _ => format!("{position}: "),
+    let role: Option<String> = match parent {
+        Node::Let { bindings, .. } => Some(match bindings.get(position - 1) {
+            Some((name, _)) => name.to_string(),
+            None => "body".to_string(),
+        }),
+        Node::FennelLet { bindings, .. } => Some(match bindings.get(position - 1) {
+            Some((name, _)) => name.to_string(),
+            None => "body".to_string(),
+        }),
+        Node::Table(entries) => entries.get(position - 1).map(|(key, _)| fennel_string(key)),
+        Node::Each { .. } => Some(if position == 1 { "iterator" } else { "body" }.to_string()),
+        Node::For { .. } => Some(
+            match position {
+                1 => "start",
+                2 => "stop",
+                3 => "step",
+                _ => "body",
+            }
+            .to_string(),
+        ),
+        Node::Set { .. } => Some(if position == 1 { "target" } else { "value" }.to_string()),
+        _ => None,
+    };
+    match role {
+        Some(role) => format!("{position} {role}: "),
+        None => format!("{position}: "),
     }
 }
 
@@ -175,6 +200,21 @@ fn detail(node: &Node) -> Option<String> {
         Node::Let { bindings, .. } => {
             Some(list(bindings.iter().map(|(n, _)| n.to_string()).collect()))
         }
+        Node::Sym(name)
+        | Node::Local { name, .. }
+        | Node::FennelVar { name, .. }
+        | Node::For { name, .. } => Some(name.to_string()),
+        Node::FennelFn { name, params, .. } => {
+            let params = list(params.iter().map(|p| p.to_string()).collect());
+            Some(match name {
+                Some(name) => format!("{name} {params}"),
+                None => params,
+            })
+        }
+        Node::FennelLet { bindings, .. } => {
+            Some(list(bindings.iter().map(|(n, _)| n.to_string()).collect()))
+        }
+        Node::Each { names, .. } => Some(list(names.iter().map(|n| n.to_string()).collect())),
         _ => None,
     }
 }
@@ -293,6 +333,58 @@ mod path_tests {
         let text = db.path(leaf).await?;
         assert_eq!(text.matches("path ").count(), MAX_PATHS);
         assert!(text.ends_with("the rest are left out"), "{text}");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn outlines_fennel_forms_with_their_roles() -> crate::edit::Result<()> {
+        let db = Database::open_in_memory().await?;
+        let root = db
+            .import(
+                r#"{:kind :fennel-fn :name "f" :params ["xs"] :children [
+{:kind :fennel-var :name "n" :children [{:kind :int :value 0}]}
+{:kind :each :names ["_" "v"] :children [
+ {:kind :call :children [{:kind :sym :name "ipairs"} {:kind :sym :name "xs"}]}
+ {:kind :set :children [{:kind :sym :name "n"} {:kind "+" :children [{:kind :sym :name "n"} {:kind :sym :name "v"}]}]}]}
+{:kind :for :name "i" :children [{:kind :int :value 1} {:kind :int :value 2} {:kind :int :value 1} {:kind :nil}]}
+{:kind :table :keys ["kind" "a b"] :children [{:kind :str :value "x"} {:kind "." :children [{:kind :sym :name "xs"} {:kind :int :value 1}]}]}
+{:kind :fennel-let :names ["y"] :children [{:kind :nil} {:kind :local :name "z" :children [{:kind :nil}]} {:kind :do :children [{:kind :sym :name "y"}]}]}]}"#,
+            )
+            .await
+            .unwrap();
+        let expected = r#"28 fennel-fn f [xs]
+ 2   1: fennel-var n
+ 1     1: int 0
+11   2: each [_ v]
+ 5     1 iterator: call
+ 3       1: sym ipairs
+ 4       2: sym xs
+10     2 body: set
+ 6       1 target: sym n
+ 9       2 value: +
+ 7         1: sym n
+ 8         2: sym v
+16   3: for i
+12     1 start: int 1
+13     2 stop: int 2
+14     3 step: int 1
+15     4 body: nil
+21   4: table
+17     1 "kind": str "x"
+20     2 "a b": .
+18       1: sym xs
+19       2: int 1
+27   5: fennel-let [y]
+22     1 y: nil
+24     2 body: local z
+23       1: nil
+26     3 body: do
+25       1: sym y"#;
+        assert_eq!(db.outline(root, None).await?, expected);
+        assert_eq!(
+            db.path(25).await?,
+            "28 fennel-fn f [xs]\n27   5: fennel-let [y]\n26     3 body: do\n25       1: sym y"
+        );
         Ok(())
     }
 }

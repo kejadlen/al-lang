@@ -4,5 +4,7 @@ pub mod export;
 pub mod import;
 pub mod name;
 pub mod node;
+pub mod operator;
 pub mod outline;
 pub mod strings;
+pub mod symbol;

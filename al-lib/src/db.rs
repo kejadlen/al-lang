@@ -3,7 +3,10 @@ use std::fmt;
 use sqlx::{SqliteConnection, SqlitePool};
 
 use crate::name::{Name, NameError};
+use crate::node::Node;
+use crate::operator::{Arity, FennelOp};
 use crate::strings::StringOp;
+use crate::symbol::{Symbol, SymbolError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Operator {
@@ -83,9 +86,38 @@ pub enum Error {
     #[error(transparent)]
     InvalidName(#[from] NameError),
     #[error(
-        "duplicate name {0}: each parameter of a function, and each name a let binds, must differ"
+        "duplicate name {0}: each parameter of a function, and each name a let or each binds, must differ"
     )]
-    DuplicateName(Name),
+    DuplicateName(String),
+    #[error(transparent)]
+    InvalidSymbol(#[from] SymbolError),
+    #[error("duplicate key {0}: each key of a table must differ")]
+    DuplicateKey(String),
+    #[error("empty body: a `{0}` needs at least one body expression")]
+    EmptyBody(&'static str),
+    #[error("empty each: an each must bind at least one name")]
+    EmptyEach,
+    #[error("wrong arity: `{op}` takes {arity}, got {actual}")]
+    WrongFennelOpArity {
+        op: FennelOp,
+        arity: Arity,
+        actual: usize,
+    },
+    #[error("invalid operator: {0} (expected {ops})", ops = crate::operator::spellings())]
+    InvalidFennelOp(String),
+    #[error(
+        "invalid set target: entity {target} is {} `{kind}` node, but set assigns to a `sym` or a `.` node",
+        if kind.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" }
+    )]
+    BadSetTarget { target: i64, kind: &'static str },
+    #[error(
+        "too few children: an if needs a condition and a branch, then any more condition and branch pairs, then an optional else; got {0} children"
+    )]
+    TooFewBranches(usize),
+    #[error("too few children: `.` needs a table and at least one key")]
+    MalformedDot,
+    #[error("wrong arity: length takes exactly 1 operand, got {0}")]
+    WrongLengthArity(usize),
     #[error("empty let: a let must bind at least one name")]
     EmptyLet,
     #[error("wrong arity: string operation {op} requires {expected} operands, got {actual}")]
@@ -101,6 +133,9 @@ pub enum Error {
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+/// For a node with no names.
+const NO_NAMES: &[&str] = &[];
 
 pub struct Database {
     pub(crate) pool: SqlitePool,
@@ -121,9 +156,13 @@ impl Database {
         Ok(db)
     }
 
+    /// Creates the tables in one transaction, so a new database file costs
+    /// one sync, not one per table.
     async fn create_schema(&self) -> Result<()> {
         sqlx::raw_sql(
             "PRAGMA foreign_keys = ON;
+
+            BEGIN;
 
             CREATE TABLE IF NOT EXISTS entities (
                 id INTEGER PRIMARY KEY AUTOINCREMENT
@@ -194,6 +233,60 @@ impl Database {
                 entity_id INTEGER PRIMARY KEY REFERENCES entities(id)
             );
 
+            CREATE TABLE IF NOT EXISTS nils (
+                entity_id INTEGER PRIMARY KEY REFERENCES entities(id)
+            );
+
+            CREATE TABLE IF NOT EXISTS syms (
+                entity_id INTEGER PRIMARY KEY REFERENCES entities(id)
+            );
+
+            CREATE TABLE IF NOT EXISTS fennel_fns (
+                entity_id INTEGER PRIMARY KEY REFERENCES entities(id),
+                name TEXT
+            );
+
+            CREATE TABLE IF NOT EXISTS fennel_lets (
+                entity_id INTEGER PRIMARY KEY REFERENCES entities(id)
+            );
+
+            CREATE TABLE IF NOT EXISTS dos (
+                entity_id INTEGER PRIMARY KEY REFERENCES entities(id)
+            );
+
+            CREATE TABLE IF NOT EXISTS locals (
+                entity_id INTEGER PRIMARY KEY REFERENCES entities(id)
+            );
+
+            CREATE TABLE IF NOT EXISTS fennel_vars (
+                entity_id INTEGER PRIMARY KEY REFERENCES entities(id)
+            );
+
+            CREATE TABLE IF NOT EXISTS sets (
+                entity_id INTEGER PRIMARY KEY REFERENCES entities(id)
+            );
+
+            CREATE TABLE IF NOT EXISTS eachs (
+                entity_id INTEGER PRIMARY KEY REFERENCES entities(id)
+            );
+
+            CREATE TABLE IF NOT EXISTS fors (
+                entity_id INTEGER PRIMARY KEY REFERENCES entities(id)
+            );
+
+            CREATE TABLE IF NOT EXISTS kv_tables (
+                entity_id INTEGER PRIMARY KEY REFERENCES entities(id)
+            );
+
+            CREATE TABLE IF NOT EXISTS dots (
+                entity_id INTEGER PRIMARY KEY REFERENCES entities(id)
+            );
+
+            CREATE TABLE IF NOT EXISTS fennel_operators (
+                entity_id INTEGER PRIMARY KEY REFERENCES entities(id),
+                operator TEXT NOT NULL CHECK(operator IN ('+', '-', '*', '/', '//', '%', '..', '=', 'not=', '<', '>', '<=', '>=', 'and', 'or', 'not'))
+            );
+
             CREATE TABLE IF NOT EXISTS children (
                 parent_id INTEGER NOT NULL REFERENCES entities(id),
                 child_id INTEGER NOT NULL REFERENCES entities(id),
@@ -206,7 +299,9 @@ impl Database {
                 position INTEGER NOT NULL,
                 name TEXT NOT NULL,
                 UNIQUE(entity_id, position)
-            );",
+            );
+
+            COMMIT;",
         )
         .execute(&self.pool)
         .await?;
@@ -215,7 +310,7 @@ impl Database {
 
     pub async fn insert_literal(&self, value: i64) -> Result<i64> {
         let mut tx = self.pool.begin().await?;
-        let entity_id = new_entity(&mut tx, &[], &[]).await?;
+        let entity_id = new_entity(&mut tx, &[], NO_NAMES).await?;
         sqlx::query("INSERT INTO literals (entity_id, value) VALUES (?, ?)")
             .bind(entity_id)
             .bind(value)
@@ -227,7 +322,7 @@ impl Database {
 
     pub async fn insert_bool(&self, value: bool) -> Result<i64> {
         let mut tx = self.pool.begin().await?;
-        let entity_id = new_entity(&mut tx, &[], &[]).await?;
+        let entity_id = new_entity(&mut tx, &[], NO_NAMES).await?;
         sqlx::query("INSERT INTO booleans (entity_id, value) VALUES (?, ?)")
             .bind(entity_id)
             .bind(value as i64)
@@ -243,8 +338,12 @@ impl Database {
         then_branch: i64,
         else_branch: i64,
     ) -> Result<i64> {
-        self.insert_marked("conditionals", &[condition, then_branch, else_branch], &[])
-            .await
+        self.insert_marked(
+            "conditionals",
+            &[condition, then_branch, else_branch],
+            NO_NAMES,
+        )
+        .await
     }
 
     pub async fn insert_operation(&self, operator: &str, children: &[i64]) -> Result<i64> {
@@ -262,7 +361,7 @@ impl Database {
         }
 
         let mut tx = self.pool.begin().await?;
-        let entity_id = new_entity(&mut tx, children, &[]).await?;
+        let entity_id = new_entity(&mut tx, children, NO_NAMES).await?;
         sqlx::query("INSERT INTO operations (entity_id, operator) VALUES (?, ?)")
             .bind(entity_id)
             .bind(operator)
@@ -289,7 +388,7 @@ impl Database {
         let children: Vec<i64> = std::iter::once(callee)
             .chain(args.iter().copied())
             .collect();
-        self.insert_marked("calls", &children, &[]).await
+        self.insert_marked("calls", &children, NO_NAMES).await
     }
 
     /// Inserts `(let [name value ...] body)`.
@@ -315,7 +414,7 @@ impl Database {
     /// Inserts a string literal. Any text is allowed.
     pub async fn insert_string(&self, value: &str) -> Result<i64> {
         let mut tx = self.pool.begin().await?;
-        let entity_id = new_entity(&mut tx, &[], &[]).await?;
+        let entity_id = new_entity(&mut tx, &[], NO_NAMES).await?;
         sqlx::query("INSERT INTO strings (entity_id, value) VALUES (?, ?)")
             .bind(entity_id)
             .bind(value)
@@ -339,7 +438,7 @@ impl Database {
             });
         }
         let mut tx = self.pool.begin().await?;
-        let entity_id = new_entity(&mut tx, operands, &[]).await?;
+        let entity_id = new_entity(&mut tx, operands, NO_NAMES).await?;
         sqlx::query("INSERT INTO string_ops (entity_id, op) VALUES (?, ?)")
             .bind(entity_id)
             .bind(op.as_str())
@@ -351,25 +450,27 @@ impl Database {
 
     /// Inserts a list of `elements`, in order. The list may be empty.
     pub async fn insert_list(&self, elements: &[i64]) -> Result<i64> {
-        self.insert_marked("lists", elements, &[]).await
+        self.insert_marked("lists", elements, NO_NAMES).await
     }
 
     /// Inserts the element of `list` at `index`. Indexes start at 1, as in
     /// Lua; an index outside the list yields `nil`.
     pub async fn insert_index(&self, list: i64, index: i64) -> Result<i64> {
-        self.insert_marked("indexes", &[list, index], &[]).await
+        self.insert_marked("indexes", &[list, index], NO_NAMES)
+            .await
     }
 
     /// Inserts the number of elements in `list`.
     pub async fn insert_length(&self, list: i64) -> Result<i64> {
-        self.insert_marked("lengths", &[list], &[]).await
+        self.insert_marked("lengths", &[list], NO_NAMES).await
     }
 
     /// Inserts a new list holding `left`'s elements, then `right`'s.
     /// Neither input changes, so appending one element is a concat with a
     /// one-element list.
     pub async fn insert_concat(&self, left: i64, right: i64) -> Result<i64> {
-        self.insert_marked("concats", &[left, right], &[]).await
+        self.insert_marked("concats", &[left, right], NO_NAMES)
+            .await
     }
 
     /// Inserts a read of the value stored under the string key `name` in
@@ -380,8 +481,210 @@ impl Database {
         self.insert_marked("fields", &[table], &[name]).await
     }
 
+    /// Inserts `(if c1 t1 c2 t2 ... else)`: one or more condition and
+    /// branch pairs, then an optional else, as in Fennel. The three-child
+    /// form is [`Database::insert_if`]. Al's original kinds and the
+    /// Fennel-form kinds share `if`, because it already meant Fennel's.
+    pub async fn insert_if_branches(&self, children: &[i64]) -> Result<i64> {
+        if children.len() < 2 {
+            return Err(Error::TooFewBranches(children.len()));
+        }
+        self.insert_marked("conditionals", children, NO_NAMES).await
+    }
+
+    /// Inserts `nil`.
+    pub async fn insert_nil(&self) -> Result<i64> {
+        self.insert_marked("nils", &[], NO_NAMES).await
+    }
+
+    /// Inserts a symbol, such as `n` or `table.insert`, which refers to
+    /// whatever binds it: a local, a parameter, or a Lua global. See
+    /// [`crate::symbol`].
+    pub async fn insert_sym(&self, name: &str) -> Result<i64> {
+        let symbol = Symbol::reference(name)?;
+        self.insert_marked("syms", &[], &[symbol]).await
+    }
+
+    /// Inserts Fennel's `(fn name [params...] body...)`. With a name, the
+    /// function can call itself by it, and Fennel also binds the name in
+    /// the enclosing scope.
+    pub async fn insert_fennel_fn(
+        &self,
+        name: Option<&str>,
+        params: &[&str],
+        body: &[i64],
+    ) -> Result<i64> {
+        let name = name.map(Symbol::binding).transpose()?;
+        let params = distinct_bindings(params)?;
+        if body.is_empty() {
+            return Err(Error::EmptyBody("fennel-fn"));
+        }
+        let mut tx = self.pool.begin().await?;
+        let entity_id = new_entity(&mut tx, body, &params).await?;
+        sqlx::query("INSERT INTO fennel_fns (entity_id, name) VALUES (?, ?)")
+            .bind(entity_id)
+            .bind(name.as_ref().map(Symbol::as_str))
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(entity_id)
+    }
+
+    /// Inserts Fennel's `(let [name value ...] body...)`. Bindings are
+    /// sequential: each value sees the names bound before it, and the body
+    /// sees them all.
+    pub async fn insert_fennel_let(&self, bindings: &[(&str, i64)], body: &[i64]) -> Result<i64> {
+        if bindings.is_empty() {
+            return Err(Error::EmptyLet);
+        }
+        if body.is_empty() {
+            return Err(Error::EmptyBody("fennel-let"));
+        }
+        let names: Vec<&str> = bindings.iter().map(|(name, _)| *name).collect();
+        let names = distinct_bindings(&names)?;
+        let children: Vec<i64> = bindings
+            .iter()
+            .map(|(_, value)| *value)
+            .chain(body.iter().copied())
+            .collect();
+        self.insert_marked("fennel_lets", &children, &names).await
+    }
+
+    /// Inserts `(do body...)`.
+    pub async fn insert_do(&self, body: &[i64]) -> Result<i64> {
+        if body.is_empty() {
+            return Err(Error::EmptyBody("do"));
+        }
+        self.insert_marked("dos", body, NO_NAMES).await
+    }
+
+    /// Inserts `(local name value)`.
+    pub async fn insert_local(&self, name: &str, value: i64) -> Result<i64> {
+        let name = Symbol::binding(name)?;
+        self.insert_marked("locals", &[value], &[name]).await
+    }
+
+    /// Inserts Fennel's `(var name value)`, a local that `set` can change.
+    pub async fn insert_fennel_var(&self, name: &str, value: i64) -> Result<i64> {
+        let name = Symbol::binding(name)?;
+        self.insert_marked("fennel_vars", &[value], &[name]).await
+    }
+
+    /// Inserts `(set target value)`. The target is a `sym` (a var, or a
+    /// field through a multi-symbol such as `t.x`) or a `.` node.
+    pub async fn insert_set(&self, target: i64, value: i64) -> Result<i64> {
+        self.check_set_target(target).await?;
+        self.insert_marked("sets", &[target, value], NO_NAMES).await
+    }
+
+    /// Fails unless `target` can be assigned to by `set`.
+    pub(crate) async fn check_set_target(&self, target: i64) -> Result<()> {
+        let node = match self.node(target).await {
+            Err(Error::EntityNotFound(id)) => return Err(Error::NonexistentChild(id)),
+            other => other?,
+        };
+        match node {
+            Node::Sym(_) | Node::Dot { .. } => Ok(()),
+            other => Err(Error::BadSetTarget {
+                target,
+                kind: other.kind_name(),
+            }),
+        }
+    }
+
+    /// Inserts `(each [names... iterator] body...)`, such as
+    /// `(each [i v (ipairs xs)] ...)`.
+    pub async fn insert_each(&self, names: &[&str], iterator: i64, body: &[i64]) -> Result<i64> {
+        if names.is_empty() {
+            return Err(Error::EmptyEach);
+        }
+        if body.is_empty() {
+            return Err(Error::EmptyBody("each"));
+        }
+        let names = distinct_bindings(names)?;
+        let children: Vec<i64> = std::iter::once(iterator)
+            .chain(body.iter().copied())
+            .collect();
+        self.insert_marked("eachs", &children, &names).await
+    }
+
+    /// Inserts `(for [name start stop step] body...)`. The step is always
+    /// stored, so a loop that counts by one has a step of 1.
+    pub async fn insert_for(
+        &self,
+        name: &str,
+        start: i64,
+        stop: i64,
+        step: i64,
+        body: &[i64],
+    ) -> Result<i64> {
+        let name = Symbol::binding(name)?;
+        if body.is_empty() {
+            return Err(Error::EmptyBody("for"));
+        }
+        let children: Vec<i64> = [start, stop, step]
+            .into_iter()
+            .chain(body.iter().copied())
+            .collect();
+        self.insert_marked("fors", &children, &[name]).await
+    }
+
+    /// Inserts a key-value table, `{:key value ...}`. Keys are strings,
+    /// any text, and must differ; the table may be empty.
+    pub async fn insert_table(&self, entries: &[(&str, i64)]) -> Result<i64> {
+        let mut keys: Vec<&str> = Vec::with_capacity(entries.len());
+        for (key, _) in entries {
+            if keys.contains(key) {
+                return Err(Error::DuplicateKey(crate::strings::fennel_string(key)));
+            }
+            keys.push(key);
+        }
+        let values: Vec<i64> = entries.iter().map(|(_, value)| *value).collect();
+        self.insert_marked("kv_tables", &values, &keys).await
+    }
+
+    /// Inserts `(. table key...)`, which reads `table[key]`, then that
+    /// value's next key, and so on. Keys are any expressions.
+    pub async fn insert_dot(&self, table: i64, keys: &[i64]) -> Result<i64> {
+        if keys.is_empty() {
+            return Err(Error::MalformedDot);
+        }
+        let children: Vec<i64> = std::iter::once(table).chain(keys.iter().copied()).collect();
+        self.insert_marked("dots", &children, NO_NAMES).await
+    }
+
+    /// Inserts a Fennel operator, such as `(+ a b c)` or `(not= a b)`, on
+    /// the given operands. See [`crate::operator`]. `length` inserts the
+    /// `length` kind.
+    pub async fn insert_fennel_op(&self, op: &str, operands: &[i64]) -> Result<i64> {
+        if op == "length" {
+            let [list] = operands else {
+                return Err(Error::WrongLengthArity(operands.len()));
+            };
+            return self.insert_length(*list).await;
+        }
+        let op: FennelOp = op
+            .parse()
+            .map_err(|_| Error::InvalidFennelOp(op.to_string()))?;
+        check_fennel_op_arity(op, operands.len())?;
+        let mut tx = self.pool.begin().await?;
+        let entity_id = new_entity(&mut tx, operands, NO_NAMES).await?;
+        sqlx::query("INSERT INTO fennel_operators (entity_id, operator) VALUES (?, ?)")
+            .bind(entity_id)
+            .bind(op.as_str())
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(entity_id)
+    }
+
     /// Inserts a node whose kind is a marker table with no columns of its own.
-    async fn insert_marked(&self, table: &str, children: &[i64], names: &[Name]) -> Result<i64> {
+    async fn insert_marked<S: AsRef<str>>(
+        &self,
+        table: &str,
+        children: &[i64],
+        names: &[S],
+    ) -> Result<i64> {
         let mut tx = self.pool.begin().await?;
         let entity_id = new_entity(&mut tx, children, names).await?;
         // `table` is always one of this module's literal table names.
@@ -394,9 +697,26 @@ impl Database {
     }
 }
 
+pub(crate) fn check_fennel_op_arity(op: FennelOp, count: usize) -> Result<()> {
+    if op.arity().allows(count) {
+        Ok(())
+    } else {
+        Err(Error::WrongFennelOpArity {
+            op,
+            arity: op.arity(),
+            actual: count,
+        })
+    }
+}
+
 /// Creates an entity with the given positional children and names, after
-/// checking that every child exists.
-async fn new_entity(conn: &mut SqliteConnection, children: &[i64], names: &[Name]) -> Result<i64> {
+/// checking that every child exists. `names` holds a node's ordered
+/// strings: names, symbols, or a table's keys, depending on its kind.
+async fn new_entity<S: AsRef<str>>(
+    conn: &mut SqliteConnection,
+    children: &[i64],
+    names: &[S],
+) -> Result<i64> {
     for &child_id in children {
         let exists: Option<i64> = sqlx::query_scalar("SELECT id FROM entities WHERE id = ?")
             .bind(child_id)
@@ -426,7 +746,7 @@ async fn new_entity(conn: &mut SqliteConnection, children: &[i64], names: &[Name
         sqlx::query("INSERT INTO names (entity_id, position, name) VALUES (?, ?, ?)")
             .bind(entity_id)
             .bind(position as i64)
-            .bind(name.as_str())
+            .bind(name.as_ref())
             .execute(&mut *conn)
             .await?;
     }
@@ -438,9 +758,22 @@ fn distinct_names(names: &[&str]) -> Result<Vec<Name>> {
     for s in names {
         let name: Name = s.parse()?;
         if out.contains(&name) {
-            return Err(Error::DuplicateName(name));
+            return Err(Error::DuplicateName(name.to_string()));
         }
         out.push(name);
+    }
+    Ok(out)
+}
+
+/// Parses names that a Fennel form binds, which must differ.
+pub(crate) fn distinct_bindings(names: &[&str]) -> Result<Vec<Symbol>> {
+    let mut out: Vec<Symbol> = Vec::with_capacity(names.len());
+    for s in names {
+        let symbol = Symbol::binding(s)?;
+        if out.contains(&symbol) {
+            return Err(Error::DuplicateName(symbol.to_string()));
+        }
+        out.push(symbol);
     }
     Ok(out)
 }
@@ -467,18 +800,31 @@ mod tests {
                 "children",
                 "concats",
                 "conditionals",
+                "dos",
+                "dots",
+                "eachs",
                 "entities",
+                "fennel_fns",
+                "fennel_lets",
+                "fennel_operators",
+                "fennel_vars",
                 "fields",
+                "fors",
                 "functions",
                 "indexes",
+                "kv_tables",
                 "lengths",
                 "lets",
                 "lists",
                 "literals",
+                "locals",
                 "names",
+                "nils",
                 "operations",
+                "sets",
                 "string_ops",
                 "strings",
+                "syms",
                 "variables"
             ]
         );
@@ -776,6 +1122,100 @@ mod tests {
             db.insert_field(one, "Bad_Key").await,
             Err(Error::InvalidName(_))
         ));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn fennel_form_inserts_check_their_shape() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let one = db.insert_literal(1).await?;
+        let macro_name =
+            |r: Result<i64>| matches!(r, Err(Error::InvalidSymbol(SymbolError::Macro(_))));
+        assert!(macro_name(db.insert_sym("macro").await));
+        assert!(macro_name(db.insert_sym("import-macros").await));
+        assert!(macro_name(
+            db.insert_fennel_fn(Some("macros"), &[], &[one]).await
+        ));
+        assert!(macro_name(
+            db.insert_fennel_fn(None, &["eval-compiler"], &[one]).await
+        ));
+        assert!(macro_name(
+            db.insert_fennel_let(&[("macro", one)], &[one]).await
+        ));
+        assert!(macro_name(db.insert_local("macro", one).await));
+        assert!(macro_name(db.insert_fennel_var("macro", one).await));
+        assert!(macro_name(db.insert_each(&["macro"], one, &[one]).await));
+        assert!(macro_name(
+            db.insert_for("macro", one, one, one, &[one]).await
+        ));
+
+        assert!(matches!(
+            db.insert_fennel_fn(None, &[], &[]).await,
+            Err(Error::EmptyBody("fennel-fn"))
+        ));
+        assert!(matches!(
+            db.insert_fennel_let(&[], &[one]).await,
+            Err(Error::EmptyLet)
+        ));
+        assert!(matches!(
+            db.insert_do(&[]).await,
+            Err(Error::EmptyBody("do"))
+        ));
+        assert!(matches!(
+            db.insert_each(&[], one, &[one]).await,
+            Err(Error::EmptyEach)
+        ));
+        assert!(matches!(
+            db.insert_fennel_let(&[("a", one), ("a", one)], &[one])
+                .await,
+            Err(Error::DuplicateName(_))
+        ));
+        assert!(matches!(
+            db.insert_local("a.b", one).await,
+            Err(Error::InvalidSymbol(SymbolError::MultiSymbol(_)))
+        ));
+        assert!(matches!(
+            db.insert_table(&[("k", one), ("k", one)]).await,
+            Err(Error::DuplicateKey(_))
+        ));
+        assert!(matches!(
+            db.insert_dot(one, &[]).await,
+            Err(Error::MalformedDot)
+        ));
+        assert!(matches!(
+            db.insert_set(one, one).await,
+            Err(Error::BadSetTarget { kind: "int", .. })
+        ));
+        assert!(matches!(
+            db.insert_set(999, one).await,
+            Err(Error::NonexistentChild(999))
+        ));
+        assert!(matches!(
+            db.insert_if_branches(&[one]).await,
+            Err(Error::TooFewBranches(1))
+        ));
+        assert!(matches!(
+            db.insert_fennel_op("==", &[one, one]).await,
+            Err(Error::InvalidFennelOp(_))
+        ));
+        assert!(matches!(
+            db.insert_fennel_op("%", &[one, one, one]).await,
+            Err(Error::WrongFennelOpArity { .. })
+        ));
+        assert!(matches!(
+            db.insert_fennel_op("length", &[one, one]).await,
+            Err(Error::WrongLengthArity(2))
+        ));
+        let err = db.insert_fennel_op("+", &[one]).await.unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "wrong arity: `+` takes at least 2 operands, got 1"
+        );
+
+        // `length` through insert_fennel_op is the shared length kind.
+        let xs = db.insert_sym("xs").await?;
+        let length = db.insert_fennel_op("length", &[xs]).await?;
+        assert_eq!(db.node(length).await?, Node::Length(xs));
         Ok(())
     }
 }

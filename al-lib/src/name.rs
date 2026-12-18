@@ -30,6 +30,12 @@ pub enum NameError {
     Reserved(String),
 }
 
+impl AsRef<str> for Name {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
 impl Name {
     pub fn as_str(&self) -> &str {
         &self.0

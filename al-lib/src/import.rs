@@ -16,7 +16,9 @@
 
 use crate::db::{self, Database, Operator};
 use crate::name::Name;
+use crate::operator::FennelOp;
 use crate::strings::StringOp;
+use crate::symbol::Symbol;
 
 /// Deeper nesting of tables and sequences is rejected instead of overflowing
 /// the stack, which is 2 MB on a test thread. A node's children sit two levels
@@ -63,6 +65,95 @@ pub enum Kind {
     Length,
     Concat,
     Field(Name),
+    // The Fennel-form kinds; see `crate::node`.
+    Nil,
+    Sym(Symbol),
+    FennelFn {
+        name: Option<Symbol>,
+        params: Vec<Symbol>,
+    },
+    FennelLet(Vec<Symbol>),
+    Do,
+    Local(Symbol),
+    FennelVar(Symbol),
+    Set,
+    Each(Vec<Symbol>),
+    For(Symbol),
+    Table(Vec<String>),
+    Dot,
+    FennelOp(FennelOp),
+}
+
+impl Kind {
+    /// The kind's `:kind` in the export.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Kind::Int(_) => "int",
+            Kind::Bool(_) => "bool",
+            Kind::Str(_) => "str",
+            Kind::Var(_) => "var",
+            Kind::Op(_) => "op",
+            Kind::If => "if",
+            Kind::Fn(_) => "fn",
+            Kind::Call => "call",
+            Kind::Let(_) => "let",
+            Kind::StrOp(_) => "strop",
+            Kind::List => "list",
+            Kind::Index => "index",
+            Kind::Length => "length",
+            Kind::Concat => "concat",
+            Kind::Field(_) => "field",
+            Kind::Nil => "nil",
+            Kind::Sym(_) => "sym",
+            Kind::FennelFn { .. } => "fennel-fn",
+            Kind::FennelLet(_) => "fennel-let",
+            Kind::Do => "do",
+            Kind::Local(_) => "local",
+            Kind::FennelVar(_) => "fennel-var",
+            Kind::Set => "set",
+            Kind::Each(_) => "each",
+            Kind::For(_) => "for",
+            Kind::Table(_) => "table",
+            Kind::Dot => ".",
+            Kind::FennelOp(op) => op.as_str(),
+        }
+    }
+
+    /// Whether this is one of the Fennel-form kinds that Al's original
+    /// kinds don't share. The shared ones are `int`, `bool`, `str`, `if`,
+    /// `call`, `list`, and `length`.
+    pub fn is_fennel_only(&self) -> bool {
+        matches!(
+            self,
+            Kind::Nil
+                | Kind::Sym(_)
+                | Kind::FennelFn { .. }
+                | Kind::FennelLet(_)
+                | Kind::Do
+                | Kind::Local(_)
+                | Kind::FennelVar(_)
+                | Kind::Set
+                | Kind::Each(_)
+                | Kind::For(_)
+                | Kind::Table(_)
+                | Kind::Dot
+                | Kind::FennelOp(_)
+        )
+    }
+}
+
+impl Tree {
+    /// The first Fennel-only kind in the tree, in pre-order, if any.
+    pub fn first_fennel_only_kind(&self) -> Option<&'static str> {
+        let mut pending = vec![self];
+        while let Some(tree) = pending.pop() {
+            if tree.kind.is_fennel_only() {
+                return Some(tree.kind.name());
+            }
+            pending.extend(tree.children.iter().rev());
+        }
+        None
+    }
 }
 
 impl Database {
@@ -109,7 +200,7 @@ impl Database {
             Kind::Str(v) => self.insert_string(v).await,
             Kind::Var(name) => self.insert_variable(name.as_str()).await,
             Kind::Op(op) => self.insert_operation(&op.to_string(), ids).await,
-            Kind::If => self.insert_if(ids[0], ids[1], ids[2]).await,
+            Kind::If => self.insert_if_branches(ids).await,
             Kind::Fn(params) => {
                 let params = names(params);
                 let params: Vec<&str> = params.iter().map(String::as_str).collect();
@@ -131,6 +222,43 @@ impl Database {
             Kind::Length => self.insert_length(ids[0]).await,
             Kind::Concat => self.insert_concat(ids[0], ids[1]).await,
             Kind::Field(name) => self.insert_field(ids[0], name.as_str()).await,
+            Kind::Nil => self.insert_nil().await,
+            Kind::Sym(name) => self.insert_sym(name.as_str()).await,
+            Kind::FennelFn { name, params } => {
+                let params: Vec<&str> = params.iter().map(Symbol::as_str).collect();
+                self.insert_fennel_fn(name.as_ref().map(Symbol::as_str), &params, ids)
+                    .await
+            }
+            Kind::FennelLet(names) => {
+                let bindings: Vec<(&str, i64)> = names
+                    .iter()
+                    .map(Symbol::as_str)
+                    .zip(ids.iter().copied())
+                    .collect();
+                self.insert_fennel_let(&bindings, &ids[names.len()..]).await
+            }
+            Kind::Do => self.insert_do(ids).await,
+            Kind::Local(name) => self.insert_local(name.as_str(), ids[0]).await,
+            Kind::FennelVar(name) => self.insert_fennel_var(name.as_str(), ids[0]).await,
+            Kind::Set => self.insert_set(ids[0], ids[1]).await,
+            Kind::Each(names) => {
+                let names: Vec<&str> = names.iter().map(Symbol::as_str).collect();
+                self.insert_each(&names, ids[0], &ids[1..]).await
+            }
+            Kind::For(name) => {
+                self.insert_for(name.as_str(), ids[0], ids[1], ids[2], &ids[3..])
+                    .await
+            }
+            Kind::Table(keys) => {
+                let entries: Vec<(&str, i64)> = keys
+                    .iter()
+                    .map(String::as_str)
+                    .zip(ids.iter().copied())
+                    .collect();
+                self.insert_table(&entries).await
+            }
+            Kind::Dot => self.insert_dot(ids[0], &ids[1..]).await,
+            Kind::FennelOp(op) => self.insert_fennel_op(op.as_str(), ids).await,
         }
     }
 }
@@ -455,14 +583,29 @@ impl Reader<'_> {
     }
 }
 
-const KINDS: &str =
-    "int, bool, str, var, op, if, fn, call, let, strop, list, index, length, concat, or field";
+const KINDS: &str = "int, bool, str, var, op, if, fn, call, let, strop, list, index, length, concat, field, nil, sym, fennel-fn, fennel-let, do, local, fennel-var, set, each, for, table, \".\", or a Fennel operator";
 
 /// The fields of one node table, consumed as the converter reads them.
 struct Fields<'a> {
     kind: String,
     at: usize,
     entries: Vec<(&'a str, &'a Located, &'a Located)>,
+}
+
+/// Parses one name of a sequence, or explains why it isn't one.
+type ParseName<T> = fn(&str) -> std::result::Result<T, String>;
+
+fn al_name(s: &str) -> std::result::Result<Name, String> {
+    s.parse()
+        .map_err(|err: crate::name::NameError| err.to_string())
+}
+
+fn binding(s: &str) -> std::result::Result<Symbol, String> {
+    Symbol::binding(s).map_err(|err| err.to_string())
+}
+
+fn any_key(s: &str) -> std::result::Result<String, String> {
+    Ok(s.to_string())
 }
 
 impl<'a> Fields<'a> {
@@ -481,8 +624,7 @@ impl<'a> Fields<'a> {
         }
     }
 
-    fn string(&mut self, key: &str) -> Parsed<(usize, &'a str)> {
-        let value = self.required(key)?;
+    fn string_of(&self, key: &str, value: &'a Located) -> Parsed<(usize, &'a str)> {
         match &value.datum {
             Datum::Str(s) => Ok((value.at, s)),
             _ => Located::error(
@@ -492,25 +634,50 @@ impl<'a> Fields<'a> {
         }
     }
 
-    fn name(&mut self, key: &str) -> Parsed<Name> {
+    fn string(&mut self, key: &str) -> Parsed<(usize, &'a str)> {
+        let value = self.required(key)?;
+        self.string_of(key, value)
+    }
+
+    fn parsed<T>(&mut self, key: &str, parse: ParseName<T>) -> Parsed<T> {
         let (at, s) = self.string(key)?;
-        s.parse()
-            .or_else(|err: crate::name::NameError| Located::error(at, err.to_string()))
+        parse(s).or_else(|message| Located::error(at, message))
+    }
+
+    /// An optional field such as a `fennel-fn`'s `:name`.
+    fn optional<T>(&mut self, key: &str, parse: ParseName<T>) -> Parsed<Option<T>> {
+        let Some(value) = self.take(key) else {
+            return Ok(None);
+        };
+        let (at, s) = self.string_of(key, value)?;
+        parse(s)
+            .map(Some)
+            .or_else(|message| Located::error(at, message))
+    }
+
+    fn name(&mut self, key: &str) -> Parsed<Name> {
+        self.parsed(key, al_name)
     }
 
     /// A sequence of distinct names, such as a function's `:params`.
     fn names(&mut self, key: &str) -> Parsed<Vec<Name>> {
+        self.sequence(key, al_name)
+    }
+
+    /// A sequence of distinct strings, each checked by `parse`.
+    fn sequence<T: PartialEq>(&mut self, key: &str, parse: ParseName<T>) -> Parsed<Vec<T>> {
         let value = self.required(key)?;
         let Datum::Seq(items) = &value.datum else {
             return Located::error(
                 value.at,
                 format!(
-                    ":{key} must be a sequence of names such as [\"n\"], not {}",
+                    ":{key} must be a sequence of {} such as [\"n\"], not {}",
+                    if key == "keys" { "strings" } else { "names" },
                     value.describe()
                 ),
             );
         };
-        let mut names: Vec<Name> = Vec::with_capacity(items.len());
+        let mut out: Vec<T> = Vec::with_capacity(items.len());
         for item in items {
             let Datum::Str(s) = &item.datum else {
                 return Located::error(
@@ -518,18 +685,23 @@ impl<'a> Fields<'a> {
                     format!("a name must be a string, not {}", item.describe()),
                 );
             };
-            let name: Name = s
-                .parse()
-                .or_else(|err: crate::name::NameError| Located::error(item.at, err.to_string()))?;
-            if names.contains(&name) {
+            let parsed = parse(s).or_else(|message| Located::error(item.at, message))?;
+            if out.contains(&parsed) {
                 return Located::error(
                     item.at,
-                    format!("duplicate name {name}: the names in :{key} must differ"),
+                    if key == "keys" {
+                        format!(
+                            "duplicate key {}: the keys in :keys must differ",
+                            crate::strings::fennel_string(s)
+                        )
+                    } else {
+                        format!("duplicate name {s}: the names in :{key} must differ")
+                    },
                 );
             }
-            names.push(name);
+            out.push(parsed);
         }
-        Ok(names)
+        Ok(out)
     }
 
     fn children(&mut self, depth: usize) -> Parsed<Vec<Tree>> {
@@ -556,7 +728,35 @@ impl<'a> Fields<'a> {
 }
 
 /// Checks one node table and converts it and its children.
+///
+/// This recurses once per level of the tree, so the work for one node is
+/// in functions that aren't inlined, keeping each level's stack frame
+/// small enough for [`MAX_DEPTH`] on a 2 MB stack.
 fn node(located: &Located, depth: usize) -> Parsed<Tree> {
+    let (mut fields, kind, has_children) = kind_of(located)?;
+    let mut children = Vec::new();
+    if has_children {
+        // Where the first child starts, for an error about a set's target.
+        let first_at = fields
+            .entries
+            .iter()
+            .find(|(key, _, _)| *key == "children")
+            .and_then(|(_, _, value)| match &value.datum {
+                Datum::Seq(items) => items.first().map(|item| item.at),
+                _ => None,
+            })
+            .unwrap_or(located.at);
+        children = fields.children(depth)?;
+        check_node(&kind, &children, &fields, first_at)?;
+    }
+    fields.finish()?;
+    Ok(Tree { kind, children })
+}
+
+/// Reads a node table's kind and fields other than `:children`, and says
+/// whether the kind has children.
+#[inline(never)]
+fn kind_of(located: &Located) -> Parsed<(Fields<'_>, Kind, bool)> {
     let Datum::Table(entries) = &located.datum else {
         return Located::error(
             located.at,
@@ -595,11 +795,8 @@ fn node(located: &Located, depth: usize) -> Parsed<Tree> {
     let (kind_at, kind) = (kind_value.at, kind.as_str());
     fields.kind = kind.to_string();
 
-    let leaf = |kind: Kind| Tree {
-        kind,
-        children: Vec::new(),
-    };
-    let tree = match kind {
+    let leaf = |kind: Kind| (kind, false);
+    let (kind, has_children) = match kind {
         "int" | "bool" | "str" => {
             let value = fields.required("value")?;
             let kind = match (kind, &value.datum) {
@@ -624,6 +821,10 @@ fn node(located: &Located, depth: usize) -> Parsed<Tree> {
             leaf(kind)
         }
         "var" => leaf(Kind::Var(fields.name("name")?)),
+        "nil" => leaf(Kind::Nil),
+        "sym" => leaf(Kind::Sym(fields.parsed("name", |s| {
+            Symbol::reference(s).map_err(|e| e.to_string())
+        })?)),
         _ => {
             let kind = match kind {
                 "op" => {
@@ -651,44 +852,87 @@ fn node(located: &Located, depth: usize) -> Parsed<Tree> {
                 "if" => Kind::If,
                 "fn" => Kind::Fn(fields.names("params")?),
                 "call" => Kind::Call,
-                "let" => {
-                    let names = fields.names("names")?;
-                    if names.is_empty() {
+                "let" | "fennel-let" => {
+                    let kind = if kind == "let" {
+                        Kind::Let(fields.names("names")?)
+                    } else {
+                        Kind::FennelLet(fields.sequence("names", binding)?)
+                    };
+                    if matches!(&kind, Kind::Let(names) if names.is_empty())
+                        || matches!(&kind, Kind::FennelLet(names) if names.is_empty())
+                    {
                         return Located::error(
                             located.at,
-                            "a :let node needs at least one name in :names",
+                            format!("a :{} node needs at least one name in :names", fields.kind),
                         );
                     }
-                    Kind::Let(names)
+                    kind
                 }
                 "list" => Kind::List,
                 "index" => Kind::Index,
                 "length" => Kind::Length,
                 "concat" => Kind::Concat,
                 "field" => Kind::Field(fields.name("name")?),
-                _ => {
-                    return Located::error(
-                        kind_at,
-                        format!("unknown node kind :{kind}: expected {KINDS}"),
-                    );
+                "fennel-fn" => Kind::FennelFn {
+                    name: fields.optional("name", binding)?,
+                    params: fields.sequence("params", binding)?,
+                },
+                "do" => Kind::Do,
+                "local" => Kind::Local(fields.parsed("name", binding)?),
+                "fennel-var" => Kind::FennelVar(fields.parsed("name", binding)?),
+                "set" => Kind::Set,
+                "each" => {
+                    let names = fields.sequence("names", binding)?;
+                    if names.is_empty() {
+                        return Located::error(
+                            located.at,
+                            "an :each node needs at least one name in :names",
+                        );
+                    }
+                    Kind::Each(names)
                 }
+                "for" => Kind::For(fields.parsed("name", binding)?),
+                "table" => Kind::Table(fields.sequence("keys", any_key)?),
+                "." => Kind::Dot,
+                _ => match kind.parse::<FennelOp>() {
+                    Ok(op) => Kind::FennelOp(op),
+                    Err(()) => {
+                        return Located::error(
+                            kind_at,
+                            format!("unknown node kind :{kind}: expected {KINDS}"),
+                        );
+                    }
+                },
             };
-            let children = fields.children(depth)?;
-            check_children(&kind, children.len()).or_else(|expected| {
-                Located::error(
-                    located.at,
-                    format!(
-                        "a :{} node has {expected}, but this one has {} children",
-                        fields.kind,
-                        children.len()
-                    ),
-                )
-            })?;
-            Tree { kind, children }
+            (kind, true)
         }
     };
-    fields.finish()?;
-    Ok(tree)
+    Ok((fields, kind, has_children))
+}
+
+/// Checks a node's children against its kind.
+#[inline(never)]
+fn check_node(kind: &Kind, children: &[Tree], fields: &Fields<'_>, first_at: usize) -> Parsed<()> {
+    check_children(kind, children.len()).or_else(|expected| {
+        Located::error(
+            fields.at,
+            format!(
+                "a :{} node has {expected}, but this one has {} children",
+                fields.kind,
+                children.len()
+            ),
+        )
+    })?;
+    if *kind == Kind::Set && !matches!(children[0].kind, Kind::Sym(_) | Kind::Dot) {
+        return Located::error(
+            first_at,
+            format!(
+                "a :set node assigns to a :sym or a :. node, but its target is a :{} node",
+                children[0].kind.name()
+            ),
+        );
+    }
+    Ok(())
 }
 
 /// Checks a child count against the kind, or describes the count it needs.
@@ -700,12 +944,22 @@ fn check_children(kind: &Kind, count: usize) -> std::result::Result<(), String> 
             Err(format!("{n} {what}"))
         }
     };
+    let at_least = |n: usize, what: &str| {
+        if count >= n {
+            Ok(())
+        } else {
+            Err(format!("at least {n} {what}"))
+        }
+    };
     match kind {
         Kind::Op(_) => exactly(2, "children (the operands)"),
         Kind::StrOp(op) => exactly(op.arity(), "children (the operands)"),
-        Kind::If => exactly(3, "children (condition, then, else)"),
+        Kind::If => at_least(
+            2,
+            "children (a condition and a branch, more pairs, then an optional else)",
+        ),
         Kind::Fn(_) => exactly(1, "child (the body)"),
-        Kind::Call if count == 0 => Err("at least 1 child (the callee)".to_string()),
+        Kind::Call => at_least(1, "child (the callee)"),
         Kind::Let(names) => exactly(
             names.len() + 1,
             "children (one value per name, then the body)",
@@ -714,7 +968,43 @@ fn check_children(kind: &Kind, count: usize) -> std::result::Result<(), String> 
         Kind::Length => exactly(1, "child (the list)"),
         Kind::Concat => exactly(2, "children (left, right)"),
         Kind::Field(_) => exactly(1, "child (the table)"),
-        _ => Ok(()),
+        Kind::FennelFn { .. } | Kind::Do => at_least(1, "child (the body)"),
+        Kind::FennelLet(names) => at_least(
+            names.len() + 1,
+            "children (one value per name, then at least one body expression)",
+        ),
+        Kind::Local(_) | Kind::FennelVar(_) => exactly(1, "child (the value)"),
+        Kind::Set => exactly(2, "children (target, value)"),
+        Kind::Each(_) => at_least(2, "children (the iterator, then the body)"),
+        Kind::For(_) => at_least(4, "children (start, stop, step, then the body)"),
+        Kind::Table(keys) => exactly(keys.len(), "children (one value per key)"),
+        Kind::Dot => at_least(2, "children (the table, then the keys)"),
+        Kind::FennelOp(op) => match op.arity() {
+            arity if arity.allows(count) => Ok(()),
+            arity if arity.max == Some(arity.min) => exactly(
+                arity.min,
+                if arity.min == 1 {
+                    "child (the operand)"
+                } else {
+                    "children (the operands)"
+                },
+            ),
+            arity => at_least(
+                arity.min,
+                if arity.min == 1 {
+                    "child (the operand)"
+                } else {
+                    "children (the operands)"
+                },
+            ),
+        },
+        Kind::Int(_)
+        | Kind::Bool(_)
+        | Kind::Str(_)
+        | Kind::Var(_)
+        | Kind::List
+        | Kind::Nil
+        | Kind::Sym(_) => Ok(()),
     }
 }
 
@@ -1008,7 +1298,7 @@ mod tests {
             (
                 "{:kind :if :children [{:kind :int :value 1}]}",
                 (1, 1),
-                "a :if node has 3 children (condition, then, else), but this one has 1",
+                "a :if node has at least 2 children (a condition and a branch, more pairs, then an optional else), but this one has 1",
             ),
             (
                 "{:kind :strop :op \"..\" :children [{:kind :str :value :a}]}",
@@ -1103,7 +1393,305 @@ mod tests {
         let err = parse("{:kind :nope}").unwrap_err();
         assert_eq!(
             err.to_string(),
-            "line 1, column 8: unknown node kind :nope: expected int, bool, str, var, op, if, fn, call, let, strop, list, index, length, concat, or field"
+            "line 1, column 8: unknown node kind :nope: expected int, bool, str, var, op, if, fn, call, let, strop, list, index, length, concat, field, nil, sym, fennel-fn, fennel-let, do, local, fennel-var, set, each, for, table, \".\", or a Fennel operator"
         );
+    }
+
+    /// Builds a tree that holds every Fennel-form kind and every Fennel
+    /// operator, with the shared `if` in its two-child and multi-branch
+    /// forms, and returns its root:
+    ///
+    /// ```fennel
+    /// (let [t {"" nil :kind "a\"b\n" "k=v" [1]}
+    ///       count-up (fn count-up [n] (local acc 0) (do (+ n 1)))]
+    ///   (var total 0)
+    ///   (each [i v (ipairs xs)] (set total (+ total v)))
+    ///   (for [j 10 1 -1] (set (. t :kind) j) (set t.k j))
+    ///   (if (= x 1) :one (not= x 2) :two :other)
+    ///   (if (and a b) (or a b))
+    ///   (table.insert xs (. t :kind 1))
+    ///   [(- 1) (* 2 3) (/ 1 2) (// 7 2) (% 7 2) (.. "a" "b") (< 1 2) (> 1 2)
+    ///    (<= 1 2) (>= 1 2) (not true) (length xs) ((fn [] nil))])
+    /// ```
+    async fn fennel_corpus(db: &Database) -> db::Result<i64> {
+        let one = db.insert_literal(1).await?;
+        let seq = db.insert_list(&[one]).await?;
+        let nil = db.insert_nil().await?;
+        let quoted = db.insert_string("a\"b\n").await?;
+        let t = db
+            .insert_table(&[("", nil), ("kind", quoted), ("k=v", seq)])
+            .await?;
+
+        let n = db.insert_sym("n").await?;
+        let zero = db.insert_literal(0).await?;
+        let acc = db.insert_local("acc", zero).await?;
+        let n_plus_1 = db.insert_fennel_op("+", &[n, one]).await?;
+        let block = db.insert_do(&[n_plus_1]).await?;
+        let count_up = db
+            .insert_fennel_fn(Some("count-up"), &["n"], &[acc, block])
+            .await?;
+
+        let total_var = db.insert_fennel_var("total", zero).await?;
+        let ipairs = db.insert_sym("ipairs").await?;
+        let xs = db.insert_sym("xs").await?;
+        let iterate = db.insert_call(ipairs, &[xs]).await?;
+        let total = db.insert_sym("total").await?;
+        let v = db.insert_sym("v").await?;
+        let sum = db.insert_fennel_op("+", &[total, v]).await?;
+        let add = db.insert_set(total, sum).await?;
+        let each = db.insert_each(&["i", "v"], iterate, &[add]).await?;
+
+        let ten = db.insert_literal(10).await?;
+        let minus_one = db.insert_literal(-1).await?;
+        let t_ref = db.insert_sym("t").await?;
+        let kind = db.insert_string("kind").await?;
+        let slot = db.insert_dot(t_ref, &[kind]).await?;
+        let j = db.insert_sym("j").await?;
+        let set_slot = db.insert_set(slot, j).await?;
+        let field = db.insert_sym("t.k").await?;
+        let set_field = db.insert_set(field, j).await?;
+        let for_loop = db
+            .insert_for("j", ten, one, minus_one, &[set_slot, set_field])
+            .await?;
+
+        let x = db.insert_sym("x").await?;
+        let two = db.insert_literal(2).await?;
+        let is_one = db.insert_fennel_op("=", &[x, one]).await?;
+        let not_two = db.insert_fennel_op("not=", &[x, two]).await?;
+        let s_one = db.insert_string("one").await?;
+        let s_two = db.insert_string("two").await?;
+        let s_other = db.insert_string("other").await?;
+        let branches = db
+            .insert_if_branches(&[is_one, s_one, not_two, s_two, s_other])
+            .await?;
+        let a = db.insert_sym("a").await?;
+        let b = db.insert_sym("b").await?;
+        let both = db.insert_fennel_op("and", &[a, b]).await?;
+        let either = db.insert_fennel_op("or", &[a, b]).await?;
+        let when = db.insert_if_branches(&[both, either]).await?;
+
+        let insert = db.insert_sym("table.insert").await?;
+        let deep = db.insert_dot(t_ref, &[kind, one]).await?;
+        let call = db.insert_call(insert, &[xs, deep]).await?;
+
+        let mut ops = Vec::new();
+        for (op, operands) in [
+            ("-", vec![one]),
+            ("*", vec![two, ten]),
+            ("/", vec![one, two]),
+            ("//", vec![ten, two]),
+            ("%", vec![ten, two]),
+            ("..", vec![s_one, s_two]),
+            ("<", vec![one, two]),
+            (">", vec![one, two]),
+            ("<=", vec![one, two]),
+            (">=", vec![one, two]),
+            ("length", vec![xs]),
+        ] {
+            ops.push(db.insert_fennel_op(op, &operands).await?);
+        }
+        let truth = db.insert_bool(true).await?;
+        ops.push(db.insert_fennel_op("not", &[truth]).await?);
+        let thunk = db.insert_fennel_fn(None, &[], &[nil]).await?;
+        ops.push(db.insert_call(thunk, &[]).await?);
+        let results = db.insert_list(&ops).await?;
+
+        db.insert_fennel_let(
+            &[("t", t), ("count-up", count_up)],
+            &[total_var, each, for_loop, branches, when, call, results],
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn fennel_forms_export_import_export_is_identical() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let root = fennel_corpus(&db).await?;
+        let exported = db.export(root).await?;
+        for kind in [
+            ":nil",
+            ":sym",
+            ":fennel-fn",
+            ":fennel-let",
+            ":do",
+            ":local",
+            ":fennel-var",
+            ":set",
+            ":each",
+            ":for",
+            ":table",
+            ":if",
+            ":call",
+            ":list",
+            ":length",
+            "\".\"",
+        ] {
+            assert!(exported.contains(&format!(":kind {kind}")), "{kind}");
+        }
+        for op in crate::operator::ALL {
+            assert!(
+                exported.contains(&format!(":kind {}", crate::export::kind_key(op.as_str()))),
+                "{op}"
+            );
+        }
+
+        let copy = Database::open_in_memory().await?;
+        let imported = copy.import(&exported).await?;
+        assert_eq!(copy.export(imported).await?, exported);
+
+        // Fennel reads the export as the table it describes.
+        let output = std::process::Command::new("fennel")
+            .args([
+                "-e",
+                &format!(
+                    "(let [t {exported}] (print t.kind (. t.children 1 :keys 3) (. t.children 2 :name)))"
+                ),
+            ])
+            .output()
+            .expect("fennel on PATH");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout).trim(),
+            "fennel-let\tk=v\tcount-up"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn refuses_macro_forms_wherever_a_symbol_goes() {
+        let body = "{:kind :nil}";
+        let cases = [
+            "{:kind :sym :name \"macro\"}".to_string(),
+            "{:kind :sym :name \"macros.x\"}".to_string(),
+            "{:kind :call :children [{:kind :sym :name \"import-macros\"}]}".to_string(),
+            format!("{{:kind :fennel-fn :name \"eval-compiler\" :params [] :children [{body}]}}"),
+            format!("{{:kind :fennel-fn :params [\"macros\"] :children [{body}]}}"),
+            format!("{{:kind :fennel-let :names [\"macro\"] :children [{body} {body}]}}"),
+            format!("{{:kind :local :name \"import-macros\" :children [{body}]}}"),
+            format!("{{:kind :fennel-var :name \"eval-compiler\" :children [{body}]}}"),
+            format!("{{:kind :each :names [\"macro\"] :children [{body} {body}]}}"),
+            format!("{{:kind :for :name \"macros\" :children [{body} {body} {body} {body}]}}"),
+        ];
+        for src in cases {
+            let (_, _, message) = syntax_error(&src);
+            assert!(message.contains("Al has no macros"), "{src}: {message}");
+        }
+        // A macro form as a kind is just an unknown kind.
+        let (_, _, message) = syntax_error("{:kind :macro :children []}");
+        assert!(message.contains("unknown node kind :macro"), "{message}");
+    }
+
+    #[test]
+    fn reports_bad_fennel_forms() {
+        let nil = "{:kind :nil}";
+        let cases: Vec<(String, (usize, usize), &str)> = vec![
+            ("{:kind :sym :name \"if\"}".into(), (1, 19), "special form"),
+            (
+                "{:kind :sym :name \"2x\"}".into(),
+                (1, 19),
+                "invalid symbol",
+            ),
+            (
+                "{:kind :sym :name \"nil\"}".into(),
+                (1, 19),
+                "Fennel literal",
+            ),
+            (
+                format!("{{:kind :local :name \"a.b\" :children [{nil}]}}"),
+                (1, 21),
+                "multi-symbol",
+            ),
+            (
+                format!("{{:kind :set :children [{{:kind :int :value 1}} {nil}]}}"),
+                (1, 24),
+                "its target is a :int node",
+            ),
+            (
+                format!("{{:kind :set :children [{nil}]}}"),
+                (1, 1),
+                "2 children (target, value)",
+            ),
+            (
+                format!("{{:kind :table :keys [\"a\" \"a\"] :children [{nil} {nil}]}}"),
+                (1, 26),
+                "duplicate key \"a\"",
+            ),
+            (
+                "{:kind :table :keys [\"a\"] :children []}".to_string(),
+                (1, 1),
+                "1 children (one value per key)",
+            ),
+            (
+                format!("{{:kind :each :names [] :children [{nil} {nil}]}}"),
+                (1, 1),
+                "at least one name",
+            ),
+            (
+                format!("{{:kind :for :name \"i\" :children [{nil} {nil} {nil}]}}"),
+                (1, 1),
+                "at least 4 children (start, stop, step, then the body)",
+            ),
+            (
+                "{:kind :fennel-fn :params [] :children []}".into(),
+                (1, 1),
+                "at least 1 child (the body)",
+            ),
+            (
+                format!("{{:kind :fennel-let :names [\"a\"] :children [{nil}]}}"),
+                (1, 1),
+                "then at least one body expression",
+            ),
+            (
+                format!("{{:kind \"%\" :children [{nil}]}}"),
+                (1, 1),
+                "has 2 children (the operands)",
+            ),
+            (
+                format!("{{:kind :not :children [{nil} {nil}]}}"),
+                (1, 1),
+                "has 1 child (the operand)",
+            ),
+            (
+                format!("{{:kind \".\" :children [{nil}]}}"),
+                (1, 1),
+                "the table, then the keys",
+            ),
+            (
+                "{:kind \"==\" :children []}".into(),
+                (1, 8),
+                "unknown node kind :==",
+            ),
+            (
+                format!("{{:kind :fennel-fn :name 3 :params [] :children [{nil}]}}"),
+                (1, 25),
+                ":name must be a string",
+            ),
+            (
+                "{:kind :nil :value 1}".into(),
+                (1, 13),
+                "has no :value field",
+            ),
+        ];
+        for (src, (line, column), needle) in &cases {
+            let (l, c, message) = syntax_error(src);
+            assert!(message.contains(needle), "{src:?}: {message:?}");
+            assert_eq!((l, c), (*line, *column), "{src:?}: {message}");
+        }
+    }
+
+    #[test]
+    fn finds_the_first_fennel_only_kind() {
+        let old = parse("{:kind :if :children [{:kind :bool :value true} {:kind :int :value 1}]}")
+            .unwrap();
+        assert_eq!(old.first_fennel_only_kind(), None);
+        let new = parse(
+            "{:kind :list :children [{:kind :int :value 1} {:kind \"+\" :children [{:kind :sym :name \"a\"} {:kind :nil}]}]}",
+        )
+        .unwrap();
+        assert_eq!(new.first_fennel_only_kind(), Some("+"));
     }
 }

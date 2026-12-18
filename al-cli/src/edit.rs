@@ -71,22 +71,25 @@ pub enum Command {
         #[arg(allow_negative_numbers = true)]
         new: i64,
     },
-    /// Insert CHILD at POSITION in a list, a call's arguments, or a let's bindings
+    /// Insert CHILD at POSITION where a kind's child count varies
     ///
-    /// Later children move one position on. A call's first argument is at
-    /// position 2, after the callee. A let's new binding needs --name, and
-    /// goes at 1 to the number of bindings + 1 (just before the body).
+    /// Later children move one position on. This works on lists, call
+    /// arguments (from position 2, after the callee), if children, bodies,
+    /// `.` keys, operands, and with --name on let bindings and table
+    /// entries. A let's new binding goes at 1 to the number of bindings + 1
+    /// (just before the body); a fennel-let takes a body expression without
+    /// --name.
     InsertChild {
         #[arg(allow_negative_numbers = true)]
         parent: i64,
         position: usize,
         #[arg(allow_negative_numbers = true)]
         child: i64,
-        /// The name a let binds to CHILD
+        /// The name a let binds to CHILD, or the key a table gives it
         #[arg(long)]
         name: Option<String>,
     },
-    /// Remove the child at POSITION from a list, a call's arguments, or a let's bindings
+    /// Remove the child at POSITION where a kind's child count varies
     RemoveChild {
         #[arg(allow_negative_numbers = true)]
         parent: i64,
@@ -100,27 +103,28 @@ pub enum Command {
         #[arg(allow_hyphen_values = true)]
         value: String,
     },
-    /// Set the name of a var node or the key of a field node
+    /// Set the name of a var, sym, local, fennel-var, for, or fennel-fn node, or a field's key
     SetName {
         #[arg(allow_negative_numbers = true)]
         entity_id: i64,
-        name: String,
+        /// The new name; leave it out to make a fennel-fn anonymous
+        name: Option<String>,
     },
-    /// Set the operator of an op or strop node
+    /// Set the operator of an op, strop, or Fennel operator node
     SetOp {
         #[arg(allow_negative_numbers = true)]
         entity_id: i64,
         #[arg(allow_hyphen_values = true)]
         op: String,
     },
-    /// Set the parameters of a fn node
+    /// Set the parameters of a fn or fennel-fn node
     SetParams {
         #[arg(allow_negative_numbers = true)]
         entity_id: i64,
         /// The new parameters, in order (none for a function of no arguments)
         params: Vec<String>,
     },
-    /// Rename the bindings of a let node, one name per binding, in order
+    /// Rename a let's or fennel-let's bindings or a table's keys, one per child in order, or set an each's names
     SetNames {
         #[arg(allow_negative_numbers = true)]
         entity_id: i64,
@@ -177,7 +181,10 @@ pub async fn run(db: &Database, command: Command) -> color_eyre::Result<()> {
         }
         Command::RemoveChild { parent, position } => db.remove_child(parent, position).await?,
         Command::SetValue { entity_id, value } => db.set_value(entity_id, &value).await?,
-        Command::SetName { entity_id, name } => db.set_name(entity_id, &name).await?,
+        Command::SetName { entity_id, name } => match name {
+            Some(name) => db.set_name(entity_id, &name).await?,
+            None => db.clear_name(entity_id).await?,
+        },
         Command::SetOp { entity_id, op } => db.set_op(entity_id, &op).await?,
         Command::SetParams { entity_id, params } => {
             db.set_params(entity_id, &strs(&params)).await?

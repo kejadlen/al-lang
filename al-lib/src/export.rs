@@ -6,9 +6,21 @@ use crate::db::{Database, Result};
 use crate::name::Name;
 use crate::node::Node;
 use crate::strings::fennel_string;
+use crate::symbol::Symbol;
 
-/// `["a" "b"]`. Names are kebab-case, so they need no escaping.
-fn name_list(names: &[&Name]) -> String {
+/// `:kind`'s value: a `:keyword` for a word such as `fennel-let`, and a
+/// quoted string for an operator such as `"not="` or `"."`.
+pub(crate) fn kind_key(kind: &str) -> String {
+    if kind.bytes().all(|b| b.is_ascii_lowercase() || b == b'-') {
+        format!(":{kind}")
+    } else {
+        format!("\"{kind}\"")
+    }
+}
+
+/// `["a" "b"]`. Neither names nor symbols can hold a quote or a backslash,
+/// so they need no escaping.
+fn name_list(names: &[&str]) -> String {
     let quoted: Vec<String> = names.iter().map(|n| format!("\"{n}\"")).collect();
     format!("[{}]", quoted.join(" "))
 }
@@ -27,73 +39,128 @@ fn int_literal(v: i64) -> String {
 impl Database {
     /// Returns the subtree rooted at `entity_id` as a Fennel table literal.
     ///
-    /// Every node has `:kind`. Leaves (`:int`, `:bool`, `:var`) have no
-    /// `:children`; literals carry `:value` and variables carry `:name`.
-    /// The other kinds have positional `:children` in the store's order:
+    /// Every node has `:kind`. Leaves (`:int`, `:bool`, `:str`, `:var`,
+    /// `:nil`, `:sym`) have no `:children`; literals carry `:value`, and
+    /// variables and symbols carry `:name`. The other kinds have positional
+    /// `:children` in the store's order. Al's original kinds:
     ///
     /// - `:op` carries `:op`; its children are the operands.
-    /// - `:if` has children condition, then, else.
+    /// - `:if` has children condition, then, and more condition and branch
+    ///   pairs, then an optional else. Both families share it; Al's
+    ///   original `if` always has three.
     /// - `:fn` carries `:params`, a sequence of names; its child is the body.
-    /// - `:call` has the callee, then the arguments.
-    /// - `:str` is a leaf; `:value` is the string.
+    /// - `:call` has the callee, then the arguments. Shared.
     /// - `:strop` carries `:op` (`".."`, `"int->string"`, or
     ///   `"string->fennel"`); its children are the operands.
     /// - `:let` carries `:names`; its children are one value per name, in
     ///   the same order, then the body.
-    /// - `:list` has the elements as children.
+    /// - `:list` has the elements as children. Shared: a sequence table.
     /// - `:index` has children list, index (1-based).
-    /// - `:length` has the list as its one child.
+    /// - `:length` has the list as its one child. Shared.
     /// - `:concat` has children left, right.
     /// - `:field` carries `:name`, the key; its child is the table.
     ///
+    /// The Fennel-form kinds (see [`crate::node`]), whose names are Fennel
+    /// symbols:
+    ///
+    /// - `:fennel-fn` carries `:params` and, when it has one, `:name`; its
+    ///   children are the body, one or more expressions.
+    /// - `:fennel-let` carries `:names`; its children are one value per
+    ///   name, then one or more body expressions.
+    /// - `:do` has the body expressions as children.
+    /// - `:local` and `:fennel-var` carry `:name`; the child is the value.
+    /// - `:set` has children target (a `:sym` or `"."` node), value.
+    /// - `:each` carries `:names`; its children are the iterator, then the
+    ///   body.
+    /// - `:for` carries `:name`; its children are start, stop, step, then
+    ///   the body.
+    /// - `:table` carries `:keys`, a sequence of strings; its children are
+    ///   one value per key, in the same order.
+    /// - `"."` has the table, then one or more keys.
+    /// - Each operator is a kind spelled as in Fennel, such as `"+"`,
+    ///   `"not="`, or `:and`, with the operands as children.
+    ///
+    /// A `:kind` that is a word is a keyword such as `:for`; any other is a
+    /// quoted string such as `"//"`.
+    ///
     /// The layout keeps an edit's diff to the nodes it touched. Each line
     /// is a leaf, a node's head ending in `:children [`, the `]}` that
-    /// closes one node, or a comment naming a `:let` child (`; NAME` before
-    /// each value, `; in` before the body). A node with no children is one
+    /// closes one node, or a comment naming a child: `; NAME` before each
+    /// value of a `:let` or `:fennel-let` and `; in` before its body, and
+    /// the key as a Fennel string, such as `; "kind"`, before each value of
+    /// a `:table`. A node with no children is one
     /// line, ending `:children []}`. Nothing is indented, so no line's text
     /// depends on where its node sits: wrapping a node in a new one only
     /// adds the new node's lines, and changing a field changes only that
     /// node's own lines.
     pub async fn export(&self, entity_id: i64) -> Result<String> {
+        // Walked with an explicit stack: async recursion overflows a test
+        // thread's 2 MB stack before the import depth limit in a debug build.
+        enum Step {
+            Node(i64),
+            Text(String),
+        }
         let mut out = String::new();
-        self.export_node(entity_id, &mut out).await?;
+        let mut pending = vec![Step::Node(entity_id)];
+        while let Some(step) = pending.pop() {
+            let id = match step {
+                Step::Text(text) => {
+                    out.push_str(&text);
+                    continue;
+                }
+                Step::Node(id) => id,
+            };
+            let Some((children, labels)) = Self::export_head(self.node(id).await?, &mut out) else {
+                continue;
+            };
+            if children.is_empty() {
+                out.push_str(" :children []}");
+                continue;
+            }
+            out.push_str(" :children [");
+            pending.push(Step::Text("\n]}".to_string()));
+            for (i, child) in children.into_iter().enumerate().rev() {
+                pending.push(Step::Node(child));
+                let mut before = "\n".to_string();
+                if let Some(label) = labels.get(i) {
+                    before.push_str(label);
+                    before.push('\n');
+                }
+                pending.push(Step::Text(before));
+            }
+        }
         Ok(out)
     }
 
-    async fn export_node(&self, entity_id: i64, out: &mut String) -> Result<()> {
+    /// Writes `node`'s line, or for a node with children the start of its
+    /// head, and returns its children with the comment before each.
+    fn export_head(node: Node, out: &mut String) -> Option<(Vec<i64>, Vec<String>)> {
         // A comment line before each child, for kinds whose children are
         // hard to tell apart without indentation.
         let mut labels: Vec<String> = Vec::new();
-        let (head, children) = match self.node(entity_id).await? {
+        let (head, children) = match node.clone() {
             Node::Int(v) => {
                 out.push_str(&format!("{{:kind :int :value {}}}", int_literal(v)));
-                return Ok(());
+                return None;
             }
             Node::Bool(v) => {
                 out.push_str(&format!("{{:kind :bool :value {v}}}"));
-                return Ok(());
+                return None;
             }
             Node::Str(v) => {
                 out.push_str(&format!("{{:kind :str :value {}}}", fennel_string(&v)));
-                return Ok(());
+                return None;
             }
             Node::StrOp { op, operands } => (format!("{{:kind :strop :op \"{op}\""), operands),
             Node::Var(name) => {
                 out.push_str(&format!("{{:kind :var :name \"{name}\"}}"));
-                return Ok(());
+                return None;
             }
             // Operators are from a fixed CHECK list, so need no escaping.
             Node::Op { op, operands } => (format!("{{:kind :op :op \"{op}\""), operands),
-            Node::If {
-                condition,
-                then_branch,
-                else_branch,
-            } => (
-                "{:kind :if".to_string(),
-                vec![condition, then_branch, else_branch],
-            ),
+            Node::If(children) => ("{:kind :if".to_string(), children),
             Node::Fn { params, body } => {
-                let params: Vec<&Name> = params.iter().collect();
+                let params: Vec<&str> = params.iter().map(Name::as_str).collect();
                 (
                     format!("{{:kind :fn :params {}", name_list(&params)),
                     vec![body],
@@ -104,7 +171,7 @@ impl Database {
                 std::iter::once(callee).chain(args).collect(),
             ),
             Node::Let { bindings, body } => {
-                let names: Vec<&Name> = bindings.iter().map(|(name, _)| name).collect();
+                let names: Vec<&str> = bindings.iter().map(|(name, _)| name.as_str()).collect();
                 labels = names
                     .iter()
                     .map(|name| format!("; {name}"))
@@ -126,24 +193,71 @@ impl Database {
             Node::Field { table, name } => {
                 (format!("{{:kind :field :name \"{name}\""), vec![table])
             }
+            Node::Nil => {
+                out.push_str("{:kind :nil}");
+                return None;
+            }
+            Node::Sym(name) => {
+                out.push_str(&format!("{{:kind :sym :name \"{name}\"}}"));
+                return None;
+            }
+            Node::FennelFn { name, params, body } => {
+                let name = match name {
+                    Some(name) => format!(" :name \"{name}\""),
+                    None => String::new(),
+                };
+                let params: Vec<&str> = params.iter().map(Symbol::as_str).collect();
+                (
+                    format!("{{:kind :fennel-fn{name} :params {}", name_list(&params)),
+                    body,
+                )
+            }
+            Node::FennelLet { bindings, body } => {
+                let names: Vec<&str> = bindings.iter().map(|(name, _)| name.as_str()).collect();
+                labels = names
+                    .iter()
+                    .map(|name| format!("; {name}"))
+                    .chain(std::iter::once("; in".to_string()))
+                    .collect();
+                (
+                    format!("{{:kind :fennel-let :names {}", name_list(&names)),
+                    bindings
+                        .iter()
+                        .map(|(_, value)| *value)
+                        .chain(body)
+                        .collect(),
+                )
+            }
+            Node::Local { ref name, .. } | Node::FennelVar { ref name, .. } => (
+                format!("{{:kind {} :name \"{name}\"", kind_key(node.kind_name())),
+                node.children(),
+            ),
+            Node::Each { ref names, .. } => {
+                let names: Vec<&str> = names.iter().map(Symbol::as_str).collect();
+                (
+                    format!("{{:kind :each :names {}", name_list(&names)),
+                    node.children(),
+                )
+            }
+            Node::For { ref name, .. } => {
+                (format!("{{:kind :for :name \"{name}\""), node.children())
+            }
+            Node::Table(entries) => {
+                let keys: Vec<String> = entries.iter().map(|(key, _)| fennel_string(key)).collect();
+                labels = keys.iter().map(|key| format!("; {key}")).collect();
+                (
+                    format!("{{:kind :table :keys [{}]", keys.join(" ")),
+                    entries.iter().map(|(_, value)| *value).collect(),
+                )
+            }
+            Node::Do(_) | Node::Set { .. } | Node::Dot { .. } | Node::FennelOp { .. } => (
+                format!("{{:kind {}", kind_key(node.kind_name())),
+                node.children(),
+            ),
         };
 
         out.push_str(&head);
-        if children.is_empty() {
-            out.push_str(" :children []}");
-            return Ok(());
-        }
-        out.push_str(" :children [");
-        for (i, child) in children.into_iter().enumerate() {
-            out.push('\n');
-            if let Some(label) = labels.get(i) {
-                out.push_str(label);
-                out.push('\n');
-            }
-            Box::pin(self.export_node(child, out)).await?;
-        }
-        out.push_str("\n]}");
-        Ok(())
+        Some((children, labels))
     }
 }
 

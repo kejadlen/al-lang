@@ -1,4 +1,5 @@
 mod edit;
+mod fennel;
 
 use clap::{Parser, Subcommand};
 
@@ -53,17 +54,15 @@ enum Commands {
         /// The boolean value (true or false)
         value: String,
     },
-    /// Insert an if-else conditional and return the entity ID
+    /// Insert an if and return the entity ID: (if c1 t1 [c2 t2]... [else])
+    ///
+    /// Conditions and branches come in pairs, and a last, unpaired child is
+    /// the else: `insert-if C T E` is (if C T E). Without an else, the
+    /// value is nil when no condition holds.
     InsertIf {
-        /// The condition entity ID
-        #[arg(allow_negative_numbers = true)]
-        condition: i64,
-        /// The then-branch entity ID
-        #[arg(allow_negative_numbers = true)]
-        then_branch: i64,
-        /// The else-branch entity ID
-        #[arg(allow_negative_numbers = true)]
-        else_branch: i64,
+        /// Condition and branch entity IDs, then an optional else
+        #[arg(required = true, num_args = 2.., value_name = "ID", allow_negative_numbers = true)]
+        children: Vec<i64>,
     },
     /// Insert a function and return the entity ID: (fn [params...] body)
     InsertFunction {
@@ -165,6 +164,8 @@ enum Commands {
     },
     #[command(flatten)]
     Edit(edit::Command),
+    #[command(flatten)]
+    Fennel(fennel::Command),
 }
 
 fn parse_binding(s: &str) -> Result<(String, i64), String> {
@@ -180,7 +181,11 @@ fn parse_binding(s: &str) -> Result<(String, i64), String> {
 #[tokio::main]
 async fn main() -> color_eyre::Result<()> {
     color_eyre::install()?;
-    tracing_subscriber::fmt::init();
+    // Logs go to stderr, so that stdout holds only what a command prints,
+    // such as the new entity ID that scripts read.
+    tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .init();
 
     let cli = Cli::parse();
 
@@ -216,12 +221,8 @@ async fn main() -> color_eyre::Result<()> {
             let id = db.insert_bool(bool_value).await?;
             println!("{}", id);
         }
-        Commands::InsertIf {
-            condition,
-            then_branch,
-            else_branch,
-        } => {
-            let id = db.insert_if(condition, then_branch, else_branch).await?;
+        Commands::InsertIf { children } => {
+            let id = db.insert_if_branches(&children).await?;
             println!("{}", id);
         }
         Commands::InsertFunction { params, body } => {
@@ -277,6 +278,7 @@ async fn main() -> color_eyre::Result<()> {
             println!("{}", id);
         }
         Commands::Edit(command) => edit::run(&db, command).await?,
+        Commands::Fennel(command) => fennel::run(&db, command).await?,
     }
 
     Ok(())
