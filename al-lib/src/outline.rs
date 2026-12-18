@@ -51,34 +51,114 @@ impl Database {
             if cut {
                 continue;
             }
-            let names: Vec<String> = match &node {
-                Node::Let { bindings, .. } => bindings.iter().map(|(n, _)| n.to_string()).collect(),
-                _ => Vec::new(),
-            };
-            let is_let = matches!(node, Node::Let { .. });
             for (i, child) in children.into_iter().enumerate().rev() {
-                let position = i + 1;
-                let label = match names.get(i) {
-                    Some(name) => format!("{position} {name}: "),
-                    None if is_let => format!("{position} body: "),
-                    None => format!("{position}: "),
-                };
-                pending.push((child, depth + 1, label));
+                pending.push((child, depth + 1, label_in(&node, i + 1)));
             }
         }
-        let width = lines
-            .iter()
-            .map(|(id, ..)| id.to_string().len())
-            .max()
-            .unwrap_or(0);
-        let text: Vec<String> = lines
-            .iter()
-            .map(|(id, depth, label, text)| {
-                format!("{id:>width$} {}{label}{text}", "  ".repeat(*depth))
-            })
-            .collect();
-        Ok(text.join("\n"))
+        Ok(render(&lines))
     }
+
+    /// Returns each chain of ancestors from a root down to `id`, as text.
+    ///
+    /// A chain is printed like [`Database::outline`] lines, one node per
+    /// line and one level deeper each time, ending at `id`. The position on
+    /// a line is where that node sits in the line above, so the ID above and
+    /// the position are the arguments `set-child` takes. A root is just its
+    /// own line. A node with several parents is reached by several chains,
+    /// each headed `path N of M`; past [`MAX_PATHS`] chains a note says
+    /// more were left out.
+    pub async fn path(&self, id: i64) -> crate::edit::Result<String> {
+        self.node(id).await?;
+        // Chains are built leaf first, each entry the node and its position
+        // in the next entry. Explicit stack, as in `outline`.
+        let mut done: Vec<Vec<(i64, Option<usize>)>> = Vec::new();
+        let mut more = false;
+        let mut pending = vec![vec![(id, None)]];
+        while let Some(chain) = pending.pop() {
+            let (top, _) = *chain.last().expect("chains are never empty");
+            let parents = self.parents(top).await?;
+            if parents.is_empty() {
+                if done.len() == MAX_PATHS {
+                    more = true;
+                    break;
+                }
+                done.push(chain);
+                continue;
+            }
+            for (parent, position) in parents.into_iter().rev() {
+                let mut next = chain.clone();
+                next.last_mut().expect("chains are never empty").1 = Some(position);
+                next.push((parent, None));
+                pending.push(next);
+            }
+        }
+        let mut blocks = Vec::new();
+        for chain in &done {
+            // Root first: the entry after a node holds the position of the
+            // node below it, which is what labels that node's line.
+            let mut lines = Vec::new();
+            let mut label = String::new();
+            for (depth, &(id, _)) in chain.iter().rev().enumerate() {
+                let node = self.node(id).await?;
+                let mut text = kind_name(&node).to_string();
+                if let Some(detail) = detail(&node) {
+                    text.push(' ');
+                    text.push_str(&detail);
+                }
+                lines.push((id, depth, label, text));
+                let below = chain.len() - 1 - depth;
+                label = match below.checked_sub(1).and_then(|i| chain[i].1) {
+                    Some(position) => label_in(&node, position),
+                    None => String::new(),
+                };
+            }
+            blocks.push(render(&lines));
+        }
+        if done.len() > 1 {
+            let total = done.len();
+            for (i, block) in blocks.iter_mut().enumerate() {
+                *block = format!("path {} of {total}\n{block}", i + 1);
+            }
+        }
+        let mut text = blocks.join("\n\n");
+        if more {
+            text.push_str(&format!(
+                "\n\nmore than {MAX_PATHS} paths; the rest are left out"
+            ));
+        }
+        Ok(text)
+    }
+}
+
+/// The most chains `path` prints for a node shared in many places.
+pub const MAX_PATHS: usize = 20;
+
+/// The label before the kind of `parent`'s child at 1-based `position`:
+/// the position, preceded for a let by the name it binds or `body`.
+fn label_in(parent: &Node, position: usize) -> String {
+    match parent {
+        Node::Let { bindings, .. } => match bindings.get(position - 1) {
+            Some((name, _)) => format!("{position} {name}: "),
+            None => format!("{position} body: "),
+        },
+        _ => format!("{position}: "),
+    }
+}
+
+/// Lines of (id, depth, label, text), with the IDs right-aligned.
+fn render(lines: &[(i64, usize, String, String)]) -> String {
+    let width = lines
+        .iter()
+        .map(|(id, ..)| id.to_string().len())
+        .max()
+        .unwrap_or(0);
+    let text: Vec<String> = lines
+        .iter()
+        .map(|(id, depth, label, text)| {
+            format!("{id:>width$} {}{label}{text}", "  ".repeat(*depth))
+        })
+        .collect();
+    text.join("\n")
 }
 
 /// The node's fields, as the outline shows them after its kind.
@@ -174,6 +254,45 @@ mod tests {
             db.outline(5, None).await,
             Err(crate::db::Error::EntityNotFound(5))
         ));
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn path_labels_let_bindings_and_stops_at_the_cap() -> crate::edit::Result<()> {
+        let db = Database::open_in_memory().await?;
+        let root = db
+            .import(
+                r#"{:kind :let :names ["f"]
+                    :children [{:kind :fn :params ["x"]
+                                :children [{:kind :var :name "x"}]}
+                               {:kind :call
+                                :children [{:kind :var :name "f"}
+                                           {:kind :int :value 7}]}]}"#,
+            )
+            .await
+            .unwrap();
+        // Ids: x 1, fn 2, f 3, 7 4, call 5, let 6.
+        assert_eq!(root, 6);
+        assert_eq!(
+            db.path(4).await?,
+            "6 let [f]\n5   2 body: call\n4     2: int 7"
+        );
+        assert_eq!(db.path(2).await?, "6 let [f]\n2   1 f: fn [x]");
+        assert_eq!(db.path(6).await?, "6 let [f]");
+
+        // A leaf under more parents than the cap prints the cap, then a note.
+        let leaf = db.insert_literal(1).await?;
+        for _ in 0..MAX_PATHS + 1 {
+            db.insert_list(&[leaf]).await?;
+        }
+        let text = db.path(leaf).await?;
+        assert_eq!(text.matches("path ").count(), MAX_PATHS);
+        assert!(text.ends_with("the rest are left out"), "{text}");
         Ok(())
     }
 }

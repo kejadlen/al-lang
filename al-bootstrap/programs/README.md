@@ -41,18 +41,19 @@ cargo build --manifest-path "$R/Cargo.toml"
 
 R=${AL_REPO:-$(git rev-parse --show-toplevel)}
 rm -f "$R/target/edit.db"
-"$R/target/debug/al" --db "$R/target/edit.db" import "$R/al-bootstrap/programs/compiler.al.fnl"
-#  prints the root ID: 420
+"$R/target/debug/al" --db "$R/target/edit.db" import "$R/al-bootstrap/programs/compiler.al.fnl" | tee "$R/target/edit.root"
+#  prints the root ID, and keeps it in target/edit.root
 
 R=${AL_REPO:-$(git rev-parse --show-toplevel)}
-"$R/target/debug/al" --db "$R/target/edit.db" tree 420 | grep -F '"al-"'
-#  70       1: str "al-"
+"$R/target/debug/al" --db "$R/target/edit.db" tree "$(cat "$R/target/edit.root")" | grep -F '"al-"'
+#  prints the node's line, which starts with its ID
 
 R=${AL_REPO:-$(git rev-parse --show-toplevel)}
-"$R/target/debug/al" --db "$R/target/edit.db" set-value 70 al_
+ID=$("$R/target/debug/al" --db "$R/target/edit.db" tree "$(cat "$R/target/edit.root")" | grep -F '"al-"' | awk '{print $1}')
+"$R/target/debug/al" --db "$R/target/edit.db" set-value "$ID" al_
 
 R=${AL_REPO:-$(git rev-parse --show-toplevel)}
-"$R/target/debug/al" --db "$R/target/edit.db" export 420 > "$R/al-bootstrap/programs/compiler.al.fnl"
+"$R/target/debug/al" --db "$R/target/edit.db" export "$(cat "$R/target/edit.root")" > "$R/al-bootstrap/programs/compiler.al.fnl"
 
 R=${AL_REPO:-$(git rev-parse --show-toplevel)}
 just --justfile "$R/justfile" --working-directory "$R" reseed
@@ -61,9 +62,12 @@ R=${AL_REPO:-$(git rev-parse --show-toplevel)}
 just --justfile "$R/justfile" --working-directory "$R" bootstrap
 ```
 
-Keep `target/edit.db` from the `import` until the `export`. The `420` and
-`70` above are this edit's root ID and node ID; a program's IDs come from
-its import.
+Keep `target/edit.db` and `target/edit.root` from the `import` until the
+`export`. The blocks hard-code no IDs, because any change that adds or
+removes a node shifts them: the root ID comes from the import, and the node's
+ID from `tree | grep` on its text. The `grep` must match one line, so make
+its pattern specific; if it matches several, pick the right line by hand and
+use its ID.
 
 IDs come from `al tree`, which prints one node per line: its ID, its
 1-based position in its parent, the name a let binds to it, and its kind and
@@ -71,6 +75,12 @@ fields. They are only valid in the database you imported into, so look them
 up again after a fresh import.
 `al tree ID --depth N` prints the top of a large subtree, and `al parents
 ID` shows where a node is used.
+
+To replace a node with `set-child` you also need its parent and position.
+Find the node's ID with `tree | grep`, then run `al path ID`: it prints the
+chain of ancestors from the root down to the node, in `al tree` format. The
+node's line gives the POSITION, and the ID on the line above it is the
+PARENT, so `set-child PARENT POSITION CHILD` needs no other lookup.
 
 Pick the command by what the change is:
 

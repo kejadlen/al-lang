@@ -95,19 +95,35 @@ fn run_blocks(cwd: &Path, bin: &Path, env: &[(&str, &Path)]) -> Vec<String> {
     outputs
 }
 
+/// Checks that the blocks edited the `"al-"` string, wherever the import put
+/// it: the root ID the import printed is the one `tree` was run on, and the
+/// line it found is the string node.
 fn assert_edit_took_effect(repo: &Path, outputs: &[String]) {
-    assert_eq!(outputs[1].trim(), "420", "the root ID the README names");
-    assert!(
-        outputs[2].contains(r#"70       1: str "al-""#),
-        "{}",
-        outputs[2]
-    );
+    assert!(outputs[1].trim().parse::<u64>().is_ok(), "{}", outputs[1]);
+    assert!(outputs[2].contains(r#" 1: str "al-""#), "{}", outputs[2]);
+    assert_eq!(outputs[2].trim().lines().count(), 1, "{}", outputs[2]);
     let compiler =
         std::fs::read_to_string(repo.join("al-bootstrap/programs/compiler.al.fnl")).unwrap();
     assert!(compiler.contains(r#""al_""#));
     let seed = std::fs::read_to_string(repo.join("al-bootstrap/seed.fnl")).unwrap();
     assert!(seed.contains("(var al_compile-node nil)"), "{seed}");
     assert!(outputs.last().unwrap().contains("is current"));
+}
+
+/// Runs `al` against `db`, returning its trimmed stdout.
+fn al(db: &Path, args: &[&str]) -> String {
+    let output = Command::new(AL)
+        .arg("--db")
+        .arg(db)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "al {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap().trim().to_string()
 }
 
 #[test]
@@ -141,4 +157,35 @@ fn the_procedure_works_from_a_subdirectory_of_the_repo_without_al_repo() {
 
     let outputs = run_blocks(&subdirectory, &bin, &[]);
     assert_edit_took_effect(&repo, &outputs);
+}
+
+#[test]
+fn the_procedure_edits_the_same_node_after_a_node_is_added_to_the_compiler() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    std::fs::create_dir(&repo).unwrap();
+    repo_copy(&repo);
+
+    // Add a binding at the front of the compiler's top-level let, through the
+    // CLI, which shifts every ID the README used to hard-code.
+    let compiler = repo.join("al-bootstrap/programs/compiler.al.fnl");
+    let db = dir.path().join("shift.db");
+    let root = al(&db, &["import", compiler.to_str().unwrap()]);
+    let unused = al(&db, &["insert-literal", "7"]);
+    al(
+        &db,
+        &["insert-child", &root, "1", &unused, "--name", "unused"],
+    );
+    std::fs::write(&compiler, al(&db, &["export", &root]) + "\n").unwrap();
+
+    let bin = stub_bin(dir.path());
+    let elsewhere = dir.path().join("elsewhere");
+    std::fs::create_dir(&elsewhere).unwrap();
+    let outputs = run_blocks(&elsewhere, &bin, &[("AL_REPO", &repo)]);
+
+    assert_ne!(outputs[1].trim(), "420", "the import shifted the root ID");
+    assert_edit_took_effect(&repo, &outputs);
+    let edited = std::fs::read_to_string(&compiler).unwrap();
+    assert!(edited.contains("unused"), "the added node is still there");
+    assert!(!edited.contains(r#""al-""#));
 }
