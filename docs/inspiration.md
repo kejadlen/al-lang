@@ -8,8 +8,9 @@ being relevant.
 
 These are where Al will probably go:
 
-- Fennel as the runtime. `show` already prints S-expressions, and Fennel is a
-  Lisp that compiles to Lua.
+- Fennel as the intermediate language, Lua as the runtime. `show` already prints
+  S-expressions, and Fennel is a Lisp that compiles to Lua. See the
+  [bootstrap design](plans/2026-12-18-bootstrap-design.md).
 - Merkle IDs, so a node's ID is a hash over its own content and its children's
   IDs. See [Git's object model](#gits-object-model).
 - d3j for diffing. d3j is a three-way merge tool for Java programs, described in
