@@ -1,0 +1,325 @@
+//! `al import`, `al tree`, `al parents`, and the edit commands, end to end.
+
+use std::io::Write;
+use std::process::{Command, Output, Stdio};
+
+fn al(db: &str, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_al"))
+        .args(["--db", db])
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+/// Runs one `al` command that must succeed, returning stdout without its
+/// final newline.
+fn al_ok(db: &str, args: &[&str]) -> String {
+    let output = al(db, args);
+    assert!(
+        output.status.success(),
+        "al {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let out = String::from_utf8(output.stdout).unwrap();
+    out.strip_suffix('\n').unwrap_or(&out).to_string()
+}
+
+/// Runs one `al` command that must fail, returning stderr.
+fn al_err(db: &str, args: &[&str]) -> String {
+    let output = al(db, args);
+    assert!(!output.status.success(), "al {args:?} succeeded");
+    String::from_utf8(output.stderr).unwrap()
+}
+
+/// Compiles `id` and evaluates the Fennel, returning what it prints.
+fn run(db: &str, id: &str) -> String {
+    let src = al_ok(db, &["compile", id]);
+    let output = Command::new("fennel")
+        .args(["-e", &format!("(print {src})")])
+        .output()
+        .expect("fennel on PATH");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap().trim().to_string()
+}
+
+/// Inserts `(let [fact (fn [n] (if (< n 2) 1 (* n (fact (- n 1)))))] (fact 10))`
+/// with the insert commands and returns the let's ID.
+fn insert_factorial_program(db: &str) -> String {
+    let n = al_ok(db, &["insert-variable", "n"]);
+    let two = al_ok(db, &["insert-literal", "2"]);
+    let small = al_ok(db, &["insert-operation", "<", &n, &two]);
+    let one = al_ok(db, &["insert-literal", "1"]);
+    let n_minus_1 = al_ok(db, &["insert-operation", "-", &n, &one]);
+    let fact = al_ok(db, &["insert-variable", "fact"]);
+    let rec = al_ok(db, &["insert-call", &fact, &n_minus_1]);
+    let product = al_ok(db, &["insert-operation", "*", &n, &rec]);
+    let body = al_ok(db, &["insert-if", &small, &one, &product]);
+    let f = al_ok(db, &["insert-function", "n", "--body", &body]);
+    let ten = al_ok(db, &["insert-literal", "10"]);
+    let call = al_ok(db, &["insert-call", &fact, &ten]);
+    al_ok(db, &["insert-let", &format!("fact={f}"), "--body", &call])
+}
+
+/// The ID on the one line of `al tree` output that ends with `suffix`.
+fn find(tree: &str, suffix: &str) -> String {
+    let lines: Vec<&str> = tree.lines().filter(|l| l.ends_with(suffix)).collect();
+    let [line] = lines.as_slice() else {
+        panic!("expected one line ending {suffix:?} in:\n{tree}");
+    };
+    line.split_whitespace().next().unwrap().to_string()
+}
+
+fn temp_db() -> (tempfile::TempDir, String) {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("test.db").to_str().unwrap().to_string();
+    (dir, db)
+}
+
+#[test]
+fn factorial_edited_from_10_to_5_gives_120() {
+    let (_dir, db) = temp_db();
+    let root = insert_factorial_program(&db);
+    assert_eq!(run(&db, &root), "3628800");
+
+    let tree = al_ok(&db, &["tree", &root]);
+    let ten = find(&tree, ": int 10");
+    al_ok(&db, &["set-value", &ten, "5"]);
+
+    assert_eq!(run(&db, &root), "120");
+    assert!(al_ok(&db, &["export", &root]).contains("{:kind :int :value 5}"));
+}
+
+#[test]
+fn factorial_edited_by_replacing_the_argument_gives_120() {
+    let (_dir, db) = temp_db();
+    let root = insert_factorial_program(&db);
+    let ten = find(&al_ok(&db, &["tree", &root]), ": int 10");
+    let call = find(&al_ok(&db, &["tree", &root]), "body: call");
+    assert_eq!(al_ok(&db, &["parents", &ten]), format!("{call} 2"));
+
+    let five = al_ok(&db, &["insert-literal", "5"]);
+    al_ok(&db, &["set-child", &call, "2", &five]);
+    assert_eq!(run(&db, &root), "120");
+
+    // Put the 10 back by replacing the 5 wherever it is used.
+    al_ok(&db, &["replace", &five, &ten]);
+    assert_eq!(run(&db, &root), "3628800");
+}
+
+#[test]
+fn tree_shows_ids_positions_and_binding_names() {
+    let (_dir, db) = temp_db();
+    let root = insert_factorial_program(&db);
+    assert_eq!(
+        al_ok(&db, &["tree", &root]),
+        "\
+13 let [fact]
+10   1 fact: fn [n]
+ 9     1: if
+ 3       1: op <
+ 1         1: var n
+ 2         2: int 2
+ 4       2: int 1
+ 8       3: op *
+ 1         1: var n
+ 7         2: call
+ 6           1: var fact
+ 5           2: op -
+ 1             1: var n
+ 4             2: int 1
+12   2 body: call
+ 6     1: var fact
+11     2: int 10"
+    );
+    assert_eq!(
+        al_ok(&db, &["tree", &root, "--depth", "1"]),
+        "13 let [fact]\n10   1 fact: fn [n] ...\n12   2 body: call ..."
+    );
+}
+
+#[test]
+fn export_import_export_is_identical() {
+    let (dir, db) = temp_db();
+    let root = insert_factorial_program(&db);
+    // `al export` prints a trailing newline; the file keeps it.
+    let exported = al(&db, &["export", &root]).stdout;
+    let file = dir.path().join("fact.fnl");
+    std::fs::write(&file, &exported).unwrap();
+
+    let (_dir2, other) = temp_db();
+    let imported = al_ok(&other, &["import", file.to_str().unwrap()]);
+    // The CLI build shares nodes (`var n` is one entity used three times);
+    // the export spells each use out, and import makes a node for each.
+    assert_eq!(imported, "17");
+    assert_eq!(al(&other, &["export", &imported]).stdout, exported);
+
+    // `-` reads stdin.
+    let mut child = Command::new(env!("CARGO_BIN_EXE_al"))
+        .args(["--db", &other, "import", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(&exported).unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success());
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), "34\n");
+    assert_eq!(al(&other, &["export", "34"]).stdout, exported);
+    assert_eq!(run(&other, "34"), "3628800");
+}
+
+#[test]
+fn import_reports_where_a_file_is_wrong() {
+    let (dir, db) = temp_db();
+    let file = dir.path().join("bad.fnl");
+    std::fs::write(
+        &file,
+        "{:kind :list\n :children [{:kind :int :value 1}\n            {:kind :var :name \"Fact\"}]}\n",
+    )
+    .unwrap();
+    let path = file.to_str().unwrap();
+    let err = al_err(&db, &["import", path]);
+    assert!(err.contains(&format!("couldn't import {path}")), "{err}");
+    assert!(
+        err.contains("line 3, column 31: invalid name \"Fact\""),
+        "{err}"
+    );
+    // Nothing was inserted.
+    assert_eq!(al_ok(&db, &["insert-literal", "1"]), "1");
+
+    let missing = dir.path().join("missing.fnl");
+    let missing = missing.to_str().unwrap();
+    let err = al_err(&db, &["import", missing]);
+    assert!(err.contains(&format!("couldn't read {missing}")), "{err}");
+}
+
+/// Imports `src` from a file and returns the root's ID.
+fn import(db: &str, src: &str) -> String {
+    let file = format!("{db}.import.fnl");
+    std::fs::write(&file, src).unwrap();
+    al_ok(db, &["import", &file])
+}
+
+#[test]
+fn edit_commands_change_fields_and_children() {
+    let (_dir, db) = temp_db();
+    // (let [add (fn [a b] (+ a b)) xs [1 2]] (add (. xs 1) (# xs)))
+    let root = import(
+        &db,
+        r#"{:kind :let :names ["add" "xs"]
+            :children [{:kind :fn :params ["a" "b"]
+                        :children [{:kind :op :op "+"
+                                    :children [{:kind :var :name "a"} {:kind :var :name "b"}]}]}
+                       {:kind :list :children [{:kind :int :value 1} {:kind :int :value 2}]}
+                       {:kind :call
+                        :children [{:kind :var :name "add"}
+                                   {:kind :index
+                                    :children [{:kind :var :name "xs"} {:kind :int :value 1}]}
+                                   {:kind :length :children [{:kind :var :name "xs"}]}]}]}"#,
+    );
+    assert_eq!(run(&db, &root), "3");
+    let tree = al_ok(&db, &["tree", &root]);
+    let plus = find(&tree, ": op +");
+    let list = find(&tree, "xs: list");
+    let func = find(&tree, "add: fn [a b]");
+    let first = find(&tree, "2: index");
+
+    al_ok(&db, &["set-op", &plus, "*"]);
+    assert_eq!(run(&db, &root), "2"); // 1 * 2
+
+    let three = al_ok(&db, &["insert-literal", "3"]);
+    al_ok(&db, &["insert-child", &list, "3", &three]);
+    assert_eq!(run(&db, &root), "3"); // 1 * 3
+
+    al_ok(&db, &["remove-child", &list, "1"]);
+    assert_eq!(run(&db, &root), "4"); // 2 * 2
+
+    // Rename the parameters and the variables that use them.
+    al_ok(&db, &["set-params", &func, "x", "y"]);
+    for (old, new) in [("a", "x"), ("b", "y")] {
+        let var = find(&al_ok(&db, &["tree", &root]), &format!(": var {old}"));
+        al_ok(&db, &["set-name", &var, new]);
+    }
+    assert_eq!(run(&db, &root), "4");
+
+    // Bind k to -10 just before the body, and use it as the first argument.
+    let ten = al_ok(&db, &["insert-literal", "10"]);
+    al_ok(&db, &["insert-child", &root, "3", &ten, "--name", "k"]);
+    al_ok(&db, &["set-value", &ten, "-10"]);
+    let k = al_ok(&db, &["insert-variable", "k"]);
+    al_ok(&db, &["replace", &first, &k]);
+    assert_eq!(run(&db, &root), "-20");
+
+    al_ok(&db, &["set-names", &root, "mul", "xs", "k"]);
+    let callee = find(&al_ok(&db, &["tree", &root]), "1: var add");
+    al_ok(&db, &["set-name", &callee, "mul"]);
+    assert_eq!(run(&db, &root), "-20");
+
+    assert_eq!(
+        al_ok(&db, &["tree", &root, "--depth", "1"]),
+        format!(
+            "{root} let [mul xs k]\n {func}   1 mul: fn [x y] ...\n {list}   2 xs: list ...\n{ten}   3 k: int -10\n{}   4 body: call ...",
+            al_ok(&db, &["parents", &k]).split(' ').next().unwrap()
+        )
+    );
+
+    let s = al_ok(&db, &["insert-string", "x"]);
+    al_ok(&db, &["set-value", &s, "-not a flag"]);
+    assert_eq!(
+        al_ok(&db, &["export", &s]),
+        r#"{:kind :str :value "-not a flag"}"#
+    );
+}
+
+#[test]
+fn edit_errors_explain_what_went_wrong() {
+    let (_dir, db) = temp_db();
+    let root = insert_factorial_program(&db);
+    let err = al_err(&db, &["set-value", "1", "5"]);
+    assert!(
+        err.contains("entity 1 is a `var` node; set-value works on int, bool, and str nodes"),
+        "{err}"
+    );
+    let err = al_err(&db, &["set-child", "3", "3", "2"]);
+    assert!(
+        err.contains("entity 3 (an `op` node) has no position 3 for set-child: its children are at positions 1 to 2"),
+        "{err}"
+    );
+    let err = al_err(&db, &["set-child", "3", "1", &root]);
+    assert!(err.contains("the tree would contain itself"), "{err}");
+    let err = al_err(&db, &["insert-child", &root, "1", "2"]);
+    assert!(err.contains("needs a name (--name)"), "{err}");
+    let err = al_err(&db, &["replace", &root, "2"]);
+    assert!(err.contains("has no parent"), "{err}");
+    assert_eq!(run(&db, &root), "3628800");
+}
+
+#[test]
+fn help_lists_the_new_commands() {
+    let (_dir, db) = temp_db();
+    let help = al_ok(&db, &["--help"]);
+    for command in [
+        "import",
+        "tree",
+        "parents",
+        "set-child",
+        "replace",
+        "insert-child",
+        "remove-child",
+        "set-value",
+        "set-name",
+        "set-op",
+        "set-params",
+        "set-names",
+        "insert-literal",
+    ] {
+        assert!(
+            help.contains(&format!("  {command} ")),
+            "{command}:\n{help}"
+        );
+    }
+}

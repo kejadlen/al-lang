@@ -1,3 +1,5 @@
+mod edit;
+
 use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
@@ -161,6 +163,8 @@ enum Commands {
         /// The field name (lowercase kebab-case, such as `kind` or `children`)
         name: String,
     },
+    #[command(flatten)]
+    Edit(edit::Command),
 }
 
 fn parse_binding(s: &str) -> Result<(String, i64), String> {
@@ -272,6 +276,7 @@ async fn main() -> color_eyre::Result<()> {
             let id = db.insert_field(table, &name).await?;
             println!("{}", id);
         }
+        Commands::Edit(command) => edit::run(&db, command).await?,
     }
 
     Ok(())
