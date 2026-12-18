@@ -40,7 +40,7 @@ enum Commands {
         #[arg(allow_negative_numbers = true)]
         entity_id: i64,
     },
-    /// Show the textual representation of an entity
+    /// Show the textual representation of an entity (runs the show program under `fennel`)
     Show {
         /// The entity ID to show
         #[arg(allow_negative_numbers = true)]
@@ -204,7 +204,7 @@ async fn main() -> color_eyre::Result<()> {
             println!("{}", result);
         }
         Commands::Show { entity_id } => {
-            let result = db.show(entity_id).await?;
+            let result = al_bootstrap::show::show(&db, entity_id).await?;
             println!("{}", result);
         }
         Commands::InsertBool { value } => {

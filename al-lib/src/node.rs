@@ -1,8 +1,7 @@
 //! Load one AST node from the store's component tables.
 //!
-//! `show` and `export` both start here (and so does `compile`, which reads
-//! the export), so each new node kind is recognized in one place and then
-//! handled by a `match` in each consumer.
+//! `export` reads every node through here, and `compile` and `show` read
+//! the export, so each new node kind is recognized in one place in Rust.
 
 use crate::db::{Database, Error, Operator, Result};
 use crate::name::Name;

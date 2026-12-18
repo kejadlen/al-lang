@@ -61,9 +61,9 @@ by itself. The pieces are:
   subtree, and runs the seed on the export under `fennel`. `fennel` is
   therefore required at runtime; without it, `al compile` fails and says so.
 - The `al-bootstrap` crate holds the compiler as an Al program. Its
-  `build-compiler DB-PATH` binary inserts the program through the `al-lib` API
-  and prints the root entity ID. The program is a function from an exported
-  tree to Fennel source.
+  `build-program compiler DB-PATH` binary inserts the program through the
+  `al-lib` API and prints the root entity ID. The program is a function from an
+  exported tree to Fennel source.
 - `al-bootstrap/driver.fnl` loads a compiled compiler and an exported tree,
   calls one on the other, and prints the result.
 - `al-bootstrap/bootstrap.sh` runs the stages. `just bootstrap` and

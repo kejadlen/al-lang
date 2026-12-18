@@ -14,152 +14,83 @@
 //! error naming it. Al has no way to raise an error itself.
 
 use crate::expr::*;
+use crate::prelude::{cat, prelude};
 
 /// The compiler program, ready to [`Expr::insert`].
 pub fn compiler() -> Expr {
     let_(
-        vec![
-            // (range-map f i n) is [(f i) (f (+ i 1)) ... (f n)].
-            (
-                "range-map",
-                func(
-                    &["f", "i", "n"],
-                    if_(
-                        op(">", var("i"), var("n")),
-                        list(vec![]),
-                        concat(
-                            list(vec![app("f", vec![var("i")])]),
-                            app(
-                                "range-map",
-                                vec![var("f"), op("+", var("i"), int(1)), var("n")],
-                            ),
-                        ),
-                    ),
+        prelude()
+            .into_iter()
+            .chain([
+                (
+                    "fennel-name",
+                    func(&["name"], str_cat(string("al-"), var("name"))),
                 ),
-            ),
-            (
-                "map",
-                func(
-                    &["f", "xs"],
-                    app(
-                        "range-map",
-                        vec![
-                            func(&["i"], app("f", vec![index(var("xs"), var("i"))])),
-                            int(1),
-                            length(var("xs")),
-                        ],
-                    ),
-                ),
-            ),
-            // (join-from xs sep i) joins elements i through the last.
-            (
-                "join-from",
-                func(
-                    &["xs", "sep", "i"],
-                    if_(
-                        op("==", var("i"), length(var("xs"))),
-                        index(var("xs"), var("i")),
-                        str_cat(
-                            index(var("xs"), var("i")),
-                            str_cat(
-                                var("sep"),
-                                app(
-                                    "join-from",
-                                    vec![var("xs"), var("sep"), op("+", var("i"), int(1))],
-                                ),
-                            ),
-                        ),
-                    ),
-                ),
-            ),
-            (
-                "join",
-                func(
-                    &["xs", "sep"],
-                    if_(
-                        op("==", length(var("xs")), int(0)),
-                        string(""),
-                        app("join-from", vec![var("xs"), var("sep"), int(1)]),
-                    ),
-                ),
-            ),
-            (
-                "cat",
-                func(&["parts"], app("join", vec![var("parts"), string("")])),
-            ),
-            (
-                "fennel-name",
-                func(&["name"], str_cat(string("al-"), var("name"))),
-            ),
-            (
-                "fennel-op",
-                func(
-                    &["op"],
-                    if_(
-                        op("==", var("op"), string("/")),
-                        string("//"),
+                (
+                    "fennel-op",
+                    func(
+                        &["op"],
                         if_(
-                            op("==", var("op"), string("==")),
-                            string("="),
-                            if_(op("==", var("op"), string("!=")), string("not="), var("op")),
+                            op("==", var("op"), string("/")),
+                            string("//"),
+                            if_(
+                                op("==", var("op"), string("==")),
+                                string("="),
+                                if_(op("==", var("op"), string("!=")), string("not="), var("op")),
+                            ),
                         ),
                     ),
                 ),
-            ),
-            (
-                "unknown",
-                func(
-                    &["what"],
-                    cat(vec![
-                        string("(unknown-node-kind "),
-                        string_to_fennel(var("what")),
-                        string(")"),
-                    ]),
-                ),
-            ),
-            // (compile-child node i) compiles the node's ith child.
-            (
-                "compile-child",
-                func(
-                    &["node", "i"],
-                    app(
-                        "compile-node",
-                        vec![index(field(var("node"), "children"), var("i"))],
+                (
+                    "unknown",
+                    func(
+                        &["what"],
+                        cat(vec![
+                            string("(unknown-node-kind "),
+                            string_to_fennel(var("what")),
+                            string(")"),
+                        ]),
                     ),
                 ),
-            ),
-            // (spaced node) is every child compiled, joined by spaces.
-            (
-                "spaced",
-                func(
-                    &["node"],
-                    app(
-                        "join",
-                        vec![
-                            app(
-                                "map",
-                                vec![var("compile-node"), field(var("node"), "children")],
-                            ),
-                            string(" "),
-                        ],
+                // (compile-child node i) compiles the node's ith child.
+                (
+                    "compile-child",
+                    func(
+                        &["node", "i"],
+                        app(
+                            "compile-node",
+                            vec![index(field(var("node"), "children"), var("i"))],
+                        ),
                     ),
                 ),
-            ),
-            ("compile-let", compile_let()),
-            ("compile-strop", compile_strop()),
-            ("compile-node", compile_node()),
-        ],
+                // (spaced node) is every child compiled, joined by spaces.
+                (
+                    "spaced",
+                    func(
+                        &["node"],
+                        app(
+                            "join",
+                            vec![
+                                app(
+                                    "map",
+                                    vec![var("compile-node"), field(var("node"), "children")],
+                                ),
+                                string(" "),
+                            ],
+                        ),
+                    ),
+                ),
+                ("compile-let", compile_let()),
+                ("compile-strop", compile_strop()),
+                ("compile-node", compile_node()),
+            ])
+            .collect(),
         var("compile-node"),
     )
 }
 
 fn node() -> Expr {
     var("node")
-}
-
-/// `(cat [parts...])`: the parts concatenated.
-fn cat(parts: Vec<Expr>) -> Expr {
-    app("cat", vec![list(parts)])
 }
 
 fn compile_child(i: i64) -> Expr {

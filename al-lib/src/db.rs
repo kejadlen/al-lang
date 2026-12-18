@@ -559,45 +559,6 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
-    async fn show_literal() -> Result<()> {
-        let db = Database::open_in_memory().await?;
-        let id = db.insert_literal(42).await?;
-        assert_eq!(db.show(id).await?, "42");
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn show_operation() -> Result<()> {
-        let db = Database::open_in_memory().await?;
-        let a = db.insert_literal(1).await?;
-        let b = db.insert_literal(2).await?;
-        let op = db.insert_operation("+", &[a, b]).await?;
-        assert_eq!(db.show(op).await?, "(+ 1 2)");
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn show_nested() -> Result<()> {
-        // (+ (* 2 3) 1)
-        let db = Database::open_in_memory().await?;
-        let two = db.insert_literal(2).await?;
-        let three = db.insert_literal(3).await?;
-        let mul = db.insert_operation("*", &[two, three]).await?;
-        let one = db.insert_literal(1).await?;
-        let add = db.insert_operation("+", &[mul, one]).await?;
-        assert_eq!(db.show(add).await?, "(+ (* 2 3) 1)");
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn show_nonexistent_entity() -> Result<()> {
-        let db = Database::open_in_memory().await?;
-        let result = db.show(999).await;
-        assert!(result.is_err());
-        Ok(())
-    }
-
     #[test]
     fn operator_display() {
         assert_eq!(Operator::Add.to_string(), "+");
@@ -610,17 +571,6 @@ mod tests {
         assert_eq!(Operator::Gt.to_string(), ">");
         assert_eq!(Operator::Le.to_string(), "<=");
         assert_eq!(Operator::Ge.to_string(), ">=");
-    }
-
-    #[tokio::test]
-    async fn show_entity_with_no_component() -> Result<()> {
-        let db = Database::open_in_memory().await?;
-        sqlx::query("INSERT INTO entities DEFAULT VALUES")
-            .execute(&db.pool)
-            .await?;
-        let result = db.show(1).await;
-        assert!(matches!(result, Err(Error::NoComponent(1))));
-        Ok(())
     }
 
     #[tokio::test]
@@ -646,32 +596,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn show_bool_true() -> Result<()> {
-        let db = Database::open_in_memory().await?;
-        let id = db.insert_bool(true).await?;
-        assert_eq!(db.show(id).await?, "true");
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn show_bool_false() -> Result<()> {
-        let db = Database::open_in_memory().await?;
-        let id = db.insert_bool(false).await?;
-        assert_eq!(db.show(id).await?, "false");
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn show_comparison() -> Result<()> {
-        let db = Database::open_in_memory().await?;
-        let a = db.insert_literal(1).await?;
-        let b = db.insert_literal(2).await?;
-        let op = db.insert_operation("<", &[a, b]).await?;
-        assert_eq!(db.show(op).await?, "(< 1 2)");
-        Ok(())
-    }
-
-    #[tokio::test]
     async fn insert_if_returns_entity_id() -> Result<()> {
         let db = Database::open_in_memory().await?;
         let cond = db.insert_bool(true).await?;
@@ -689,19 +613,6 @@ mod tests {
         let then_branch = db.insert_literal(1).await?;
         let result = db.insert_if(cond, then_branch, 999).await;
         assert!(matches!(result, Err(Error::NonexistentChild(999))));
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn show_if() -> Result<()> {
-        let db = Database::open_in_memory().await?;
-        let a = db.insert_literal(1).await?;
-        let b = db.insert_literal(2).await?;
-        let cond = db.insert_operation("==", &[a, b]).await?;
-        let then_val = db.insert_literal(42).await?;
-        let else_val = db.insert_literal(0).await?;
-        let if_node = db.insert_if(cond, then_val, else_val).await?;
-        assert_eq!(db.show(if_node).await?, "(if (== 1 2) 42 0)");
         Ok(())
     }
 
