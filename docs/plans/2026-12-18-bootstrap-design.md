@@ -58,8 +58,8 @@ value. For the compiler, that value is its compile function.
 The following commands build and check the bootstrap:
 
 ```sh
-al import al-bootstrap/programs/compiler.al.fnl                # prints the root ID
-al export <compiler-id> > compiler.fnl
+al --db compiler.db import al-bootstrap/programs/compiler.al.fnl   # prints the root ID
+al --db compiler.db export <compiler-id> > compiler.fnl
 fennel driver.fnl seed.fnl compiler.fnl > stage1.fnl     # stage 0 compiles
 fennel driver.fnl stage1.fnl compiler.fnl > stage2.fnl   # stage 1 compiles
 fennel driver.fnl stage2.fnl compiler.fnl > stage3.fnl   # stage 2 compiles
@@ -86,95 +86,143 @@ mean writing a parser in Al, which is the step Al exists to skip:
 ## Contracts
 
 Each language feature's design rationale is in the commit that added it. This
-section is the reference for the node kinds that exist now.
+section is the reference for the node kinds that exist now. Al is a subset of
+Fennel without macros: every node kind is a Fennel form with Fennel's
+semantics. The README's [Language](../../README.md#language) section says
+why.
 
-### Names
+### Symbols
 
-A name identifies a function parameter, a `let` binding, a variable, or a
-field key. A name is lowercase letters and digits in words joined by single
-hyphens, starting with a letter: `n`, `compile-node`, `step2`. The words `fn`,
-`let`, `if`, `true`, and `false` are reserved. The store rejects any other
-string when you insert a node.
+A symbol names a parameter, a binding, or a value in scope, such as a Lua
+global. A symbol is one or more fields joined by `.`, as in `n`,
+`compile-node`, `empty?`, or `table.insert`. Each field starts with an ASCII
+letter or `_`, then has letters, digits, and `_ - ! ? * + < > = / %`.
+Symbols are case-sensitive.
 
-Compiled Fennel prefixes every name with `al-`, so `n` becomes `al-n`. A
-variable that no enclosing `fn` or `let` binds compiles to an unknown `al-`
-identifier, which Fennel rejects when it loads the output.
+A symbol in a binding position (a `fn`'s parameters or name, or a name bound
+by `let`, `local`, `var`, `each`, or `for`) is a single field. A `sym` node
+may be a multi-symbol.
+
+The store refuses the following as symbols:
+
+- Fennel's macro forms: `macro`, `macros`, `import-macros`,
+  `require-macros`, `eval-compiler`, `macrodebug`, `quote`, `unquote`, and
+  any multi-symbol whose first field is one. The error says that Al has no
+  macros.
+- Fennel's other special forms and built-in macros, such as `if`, `fn`,
+  `when`, and `match`.
+- `nil`, `true`, and `false`, which are literals.
+
+Because a call's head is a `sym` node, these rules also refuse a macro form
+as a call head. The insert commands, the edit commands, and `al import` all
+apply them.
+
+Compiled Fennel uses each symbol as written, with no prefix, so `tostring`
+and `table.insert` are Lua's. A symbol that nothing binds and that isn't a
+global fails when Fennel loads the output, with Fennel's "unknown
+identifier" error.
 
 ### Node kinds
 
 The following table lists every node kind with its `show` form, its Fennel
 output, and the `al` command that inserts it. In the `compile` column, `a`,
-`b`, and the other letters stand for already compiled operands.
+`b`, and the other letters stand for already compiled children, and `...`
+for any number more:
 
-| Kind      | `show`                  | `compile`                                        | Insert command            |
-|-----------|-------------------------|--------------------------------------------------|---------------------------|
-| `int`     | `42`                    | `42`                                             | `insert-literal`          |
-| `bool`    | `true`                  | `true`                                           | `insert-bool`             |
-| `op`      | `(+ a b)`               | `(+ a b)`, with the operator mapping below       | `insert-operation`        |
-| `if`      | `(if c t e)`            | `(if c t e)`                                     | `insert-if`               |
-| `fn`      | `(fn [p ...] body)`     | `(fn [al-p ...] body)`                           | `insert-function`         |
-| `var`     | `n`                     | `al-n`                                           | `insert-variable`         |
-| `call`    | `(f x ...)`             | `(f x ...)`                                      | `insert-call`             |
-| `let`     | `(let [n v ...] body)`  | `(do (var al-n nil) ... (set al-n v) ... body)`  | `insert-let`              |
-| `str`     | `"text"`                | a Fennel string literal                          | `insert-string`           |
-| `strop`   | `(.. a b)`              | see [String operations](#string-operations)      | `insert-string-operation` |
-| `list`    | `[a b]`                 | `[a b]`                                          | `insert-list`             |
-| `index`   | `(. l i)`               | `(. l i)`                                        | `insert-index`            |
-| `length`  | `(# l)`                 | `(length l)`                                     | `insert-length`           |
-| `concat`  | `(++ a b)`              | a `let` that copies both lists into a new list   | `insert-concat`           |
-| `field`   | `(. t :key)`            | `(. t "key")`                                    | `insert-field`            |
+| Kind     | `show`                               | `compile`               | Insert command   |
+|----------|--------------------------------------|-------------------------|------------------|
+| `int`    | `42`                                 | `42`                    | `insert-literal` |
+| `bool`   | `true`                               | `true`                  | `insert-bool`    |
+| `str`    | `"text"`                             | a Fennel string literal | `insert-string`  |
+| `nil`    | `nil`                                | `nil`                   | `insert-nil`     |
+| `sym`    | `n`                                  | `n`                     | `insert-sym`     |
+| `if`     | `(if c t ...)`                       | `(if c t ...)`          | `insert-if`      |
+| `call`   | `(f x ...)`                          | `(f x ...)`             | `insert-call`    |
+| `list`   | `[a b ...]`                          | `[a b ...]`             | `insert-list`    |
+| `length` | `(# l)`                              | `(length l)`            | `insert-length`  |
+| `fn`     | `(fn name [p ...] body ...)`         | the same                | `insert-fn`      |
+| `let`    | `(let [n v ...] body ...)`           | the same                | `insert-let`     |
+| `do`     | `(do body ...)`                      | the same                | `insert-do`      |
+| `local`  | `(local n v)`                        | the same                | `insert-local`   |
+| `var`    | `(var n v)`                          | the same                | `insert-var`     |
+| `set`    | `(set target v)`                     | the same                | `insert-set`     |
+| `each`   | `(each [n ... iter] body ...)`       | the same                | `insert-each`    |
+| `for`    | `(for [n start stop step] body ...)` | the same                | `insert-for`     |
+| `table`  | `{"key" v ...}`                      | the same                | `insert-table`   |
+| `.`      | `(. t k ...)`                        | the same                | `insert-dot`     |
+| operator | `(+ a b ...)`                        | the same                | `insert-op`      |
 
-Operators map as follows:
+The smallest integer, -9223372036854775808, shows and compiles as
+`(- -9223372036854775807 1)`, because Lua reads the literal as a float
+before negating it. A `table`'s keys show and compile as Fennel string
+literals.
 
-| Al                  | Fennel              |
-|---------------------|---------------------|
-| `+ - * < > <= >=`   | unchanged           |
-| `/`                 | `//`                |
-| `==`                | `=`                 |
-| `!=`                | `not=`              |
+An unknown `:kind` in an exported tree compiles and shows as
+`(unknown-node-kind "kind")`. Fennel fails to load that output, because
+`unknown-node-kind` is an unknown identifier.
 
-Al adopts Lua 5.4's integer semantics: floor division (`-7 / 2` is `-4`),
-wrapping overflow, and a Lua error on division by zero. Al is dynamically
-typed, and no operation checks its operand types.
+#### Shapes
 
-#### Functions and calls
+Each kind's children and fields are as follows:
 
-`fn` takes parameter names and one body. A `call` has any expression as its
-callee, followed by the arguments, so functions are values.
+- `if` has a condition and a branch, then any number of further condition
+  and branch pairs, then an optional else. Without an else, its value is
+  `nil` when no condition holds.
+- `call` has a callee, which is any expression, then zero or more
+  arguments.
+- `list` has zero or more elements. `length` has one child.
+- `fn` has zero or more parameters, an optional name, and one or more body
+  expressions. A name makes the function recursive, and Fennel also binds
+  the name where the function is defined.
+- `let` has one or more bindings, each a name and a value, then one or more
+  body expressions. Bindings are made in order, so each value sees the names
+  before it.
+- `do`, `each`, and `for` have one or more body expressions.
+- `local` and `var` have a name and one value. A `var` is a local that `set`
+  can change.
+- `set` has a target and a value. The target is a `sym` (a `var`, or a field
+  through a multi-symbol such as `t.x`) or a `.` node.
+- `each` has one or more names and an iterator expression, such as a call to
+  `ipairs`.
+- `for` has a name, a start, a stop, and a step. The step is always stored;
+  a literal 1 counts by one.
+- `table` has zero or more entries, each a string key and a value. Keys are
+  any text.
+- `.` has a table, then one or more keys, each read from the value before
+  it.
 
-#### Let
+The names of one `fn`'s parameters, of one `let`, and of one `each` must
+differ, and so must the keys of one `table`. This is stricter than Fennel,
+which allows rebinding a name within one form.
 
-`let` binds one or more names. Every `let` is recursive: all of its names are
-in scope in every value and in the body, and the values are evaluated in order.
-A value that uses a name bound later in the same `let`, outside a `fn` body,
-sees `nil`. A value cannot refer to an outer binding of the same name, because
-the new binding shadows it inside the values too.
+#### Operators
 
-#### String operations
+Each operator is a node kind of its own, spelled as in Fennel, with
+Fennel's meaning. The following table gives each operator's operand count:
 
-| Operation        | Operands | Result                                          | Fennel                 |
-|------------------|----------|-------------------------------------------------|------------------------|
-| `..`             | 2        | the first string followed by the second         | `(.. a b)`             |
-| `int->string`    | 1        | an integer in decimal text                      | `(tostring n)`         |
-| `string->fennel` | 1        | Fennel source for a string, quotes included     | an inline `gsub`       |
+| Operators                             | Operands  |
+|---------------------------------------|-----------|
+| `+ * / // .. = not= < > <= >= and or` | 2 or more |
+| `-`                                   | 1 or more |
+| `%`                                   | exactly 2 |
+| `not`                                 | exactly 1 |
 
-Equality on strings uses `==` and `!=`, which compare by content. Lua coerces
-numbers in `..`, and `int->string` is Lua's `tostring`.
+`-` with one operand is negation. `/` is Lua's float division and `//` its
+floor division. `insert-op length` inserts a `length` node.
 
-String literals escape backslash, double quote, and newline as `\\`, `\"`, and
-`\n`. Every other ASCII control character becomes a three-digit decimal
-escape such as `\009`. Non-ASCII text passes through as UTF-8.
-`string->fennel` applies the same mapping at run time.
+Integers follow Lua 5.4: `//` floors (`(// -7 2)` is `-4`), overflow wraps,
+and `//` or `%` by integer zero is a Lua error. Al is dynamically typed, and
+no operation checks its operands' types.
 
-#### Lists and fields
+#### Strings
 
-Lists compile to Fennel sequence tables, so an exported tree and an Al list are
-the same kind of value. Indexes start at 1. An index of 0 or past the end gives
-`nil`. `concat` returns a new list and never modifies its operands; appending
-one element is a `concat` with a one-element list. `field` reads a string key
-from a table, and a missing key gives `nil`. The key is a name, so it covers
-every key of the export format: `kind`, `op`, `value`, `name`, `params`,
-`names`, and `children`.
+A `str` is any Unicode text. String literals escape backslash, double
+quote, and newline as `\\`, `\"`, and `\n`. Every other ASCII control
+character becomes a three-digit decimal escape such as `\009`. Non-ASCII
+text passes through as UTF-8. Fennel's own forms work on strings: `..`
+joins them, `=` and `not=` compare them by content, and `length` counts
+bytes. Lua's string library is reachable as `sym` nodes, such as
+`tostring` and `string.gsub`.
 
 ### `al_bootstrap::compile::compile(db, entity_id) -> Result<String>`
 
@@ -187,51 +235,63 @@ that tooling built on `al-lib` generates.
 
 ### `export(entity_id: i64) -> Result<String>`
 
-Returns the subtree as a Fennel table literal. This format is the input
-contract of the self-hosted compiler and of the show program. Every node is a table with a `:kind`.
-Children are positional, in the store's order, in `:children`. Leaves have no
-`:children`.
+Returns the subtree as an export file: the header line
+`;; al export format 2`, then the tree as a Fennel table literal. Fennel
+reads the header as a comment. This format is the input contract of the
+self-hosted compiler and of the show program. `export_tree` returns the
+tree without the header.
 
-The following table gives each kind's extra field and its children:
+Every node is a table with a `:kind`, the Fennel form it is. A kind that is
+a word is a keyword, such as `:each`. Any other kind is a quoted string,
+such as `"."` or `"not="`. Children are positional, in the store's order,
+in `:children`. Leaves have no `:children`.
 
-| `:kind`   | Extra field                                           | `:children`                                 |
-|-----------|-------------------------------------------------------|---------------------------------------------|
-| `:int`    | `:value`, an integer                                  | none                                        |
-| `:bool`   | `:value`, `true` or `false`                           | none                                        |
-| `:str`    | `:value`, a string                                    | none                                        |
-| `:var`    | `:name`, a string                                     | none                                        |
-| `:op`     | `:op`, such as `"+"`                                  | the operands                                |
-| `:if`     | none                                                  | condition, then, else                       |
-| `:fn`     | `:params`, a sequence of name strings                 | the body, as the only child                 |
-| `:call`   | none                                                  | the callee, then the arguments              |
-| `:let`    | `:names`, a sequence of name strings                  | one value per name, in order, then the body |
-| `:strop`  | `:op`: `".."`, `"int->string"`, or `"string->fennel"` | the operands                                |
-| `:list`   | none                                                  | the elements                                |
-| `:index`  | none                                                  | the list, then the 1-based index            |
-| `:length` | none                                                  | the list                                    |
-| `:concat` | none                                                  | the left list, then the right list          |
-| `:field`  | `:name`, the key as a string                          | the table, as the only child                |
+The following table gives each kind's fields and its children:
 
-The smallest integer, -9223372036854775808, is written as
-`(- -9223372036854775807 1)`, because Lua reads the literal as a float before
-negating it. `import` accepts exactly that list as the smallest integer.
+| `:kind`    | Fields                                                    | `:children`                                     |
+|------------|-----------------------------------------------------------|-------------------------------------------------|
+| `:int`     | `:value`, an integer                                      | none                                            |
+| `:bool`    | `:value`, `true` or `false`                               | none                                            |
+| `:str`     | `:value`, a string                                        | none                                            |
+| `:nil`     | none                                                      | none                                            |
+| `:sym`     | `:name`, a string                                         | none                                            |
+| `:if`      | none                                                      | condition, branch, more pairs, an optional else |
+| `:call`    | none                                                      | the callee, then the arguments                  |
+| `:list`    | none                                                      | the elements                                    |
+| `:length`  | none                                                      | the list                                        |
+| `:fn`      | `:params`, a sequence of strings; `:name` when it has one | the body expressions                            |
+| `:let`     | `:names`, a sequence of strings                           | one value per name, in order, then the body     |
+| `:do`      | none                                                      | the body expressions                            |
+| `:local`   | `:name`, a string                                         | the value                                       |
+| `:var`     | `:name`, a string                                         | the value                                       |
+| `:set`     | none                                                      | the target, then the value                      |
+| `:each`    | `:names`, a sequence of strings                           | the iterator, then the body                     |
+| `:for`     | `:name`, a string                                         | start, stop, step, then the body                |
+| `:table`   | `:keys`, a sequence of strings                            | one value per key, in order                     |
+| `"."`      | none                                                      | the table, then the keys                        |
+| `"+"` etc. | none                                                      | the operands                                    |
 
-Names are quoted strings and need no escaping, because the name grammar
-excludes characters that need it. String values use the escaping above.
-For example, `(let [double (fn [n] (* n 2))] (double 21))` exports as:
+The smallest integer is written as `(- -9223372036854775807 1)`, and
+`import` accepts exactly that list as the smallest integer.
+
+Names and symbols are quoted strings and need no escaping, because the
+symbol grammar excludes characters that need it. String values and table
+keys use the escaping above. For example,
+`(let [double (fn [n] (* n 2))] (double 21))` exports as:
 
 ```fennel
+;; al export format 2
 {:kind :let :names ["double"] :children [
 ; double
 {:kind :fn :params ["n"] :children [
-{:kind :op :op "*" :children [
-{:kind :var :name "n"}
+{:kind "*" :children [
+{:kind :sym :name "n"}
 {:kind :int :value 2}
 ]}
 ]}
 ; in
 {:kind :call :children [
-{:kind :var :name "double"}
+{:kind :sym :name "double"}
 {:kind :int :value 21}
 ]}
 ]}
@@ -239,15 +299,16 @@ For example, `(let [double (fn [n] (* n 2))] (double 21))` exports as:
 
 The layout keeps the diff of an edit to the nodes the edit touched. No
 line's text depends on where its node sits in the tree, so nothing is
-indented. Each line is one of:
+indented. After the header, each line is one of:
 
 - A leaf, such as `{:kind :int :value 2}`.
 - A node's head, ending in `:children [`, or the whole node when it has no
   children, ending in `:children []}`.
 - `]}`, which closes one node.
-- A comment before each child of a `:let`: `; NAME` before each value and
-  `; in` before the body. Without indentation, these show where each binding
-  starts. `import` ignores comments.
+- A comment before a child: `; NAME` before each value of a `:let` and
+  `; in` before its first body expression, and the key as a Fennel string,
+  such as `; "kind"`, before each value of a `:table`. Without indentation,
+  these show where each binding or entry starts. `import` ignores comments.
 
 So wrapping a node in a new one only adds the new node's lines, removing a
 wrapper only removes its lines, and changing a field changes only its node's
@@ -258,13 +319,44 @@ but every hunk of a wrap adds lines and removes none.
 
 ### `import`
 
-`al import FILE` reads an `al export` literal (`-` reads stdin), inserts a new
-node for every occurrence, and prints the root's entity ID. A tree that shared
+`al import FILE` reads an export file (`-` reads stdin), inserts a new node
+for every occurrence, and prints the root's entity ID. A tree that shared
 nodes comes back as an equivalent tree with more entities, and its export is
-identical. A small Rust reader parses the literal, not `fennel`, so import
+identical. A small Rust reader parses the file, not `fennel`, so import
 needs no `fennel` on `PATH` and reports errors with a line and column. The
 whole tree is checked before the first insert, so a bad file leaves the store
 unchanged.
+
+`al import` reads only the export format. The reader accepts the Fennel
+syntax that the format needs, in any layout: tables with string keys,
+sequences, strings, keywords, decimal integers, the smallest-integer
+subtraction, `true`, `false`, and `;` comments. It doesn't read Fennel
+source text, so an ordinary `.fnl` program can't be imported.
+
+The file's first line must be the header, `;; al export format 2`:
+
+- A file without the header is refused as an export from before the Fennel
+  subset. Its `fn`, `let`, and `var` nodes meant something else then: a
+  `let`'s names all saw each other, and a `var` was a reference. The error
+  says how to port it.
+- A header with another format number is refused, and the error names the
+  format this `al` reads.
+- A hand-written file needs the header too.
+
+Al's removed kinds (`op`, `strop`, `index`, `field`, and `concat`) fail at
+their `:kind`, and the error names the Fennel form to write instead. A
+`:var` with no value, which is Al's old reference, fails with an error saying
+that a reference is now a `sym`.
+
+### Databases
+
+The store sets SQLite's `PRAGMA user_version` to 2 when it creates a
+database's tables. Opening a database that has tables and any other version
+fails before anything is written, with an error saying that the database is
+from before the Fennel subset. Every `al` before the Fennel subset left the
+version at 0. The error says how to port the database: export each program
+with the older `al` that made it, rewrite the export in the Fennel-form
+kinds, start it with the header line, and import it into a new database.
 
 ### CLI
 
@@ -272,19 +364,34 @@ unchanged.
   `fennel` on `PATH`.
 - `al show <entity-id>` prints the read-only text in the `show` column above.
   It runs the show program, so it needs `fennel` on `PATH` too.
-- `al export <entity-id>` prints the table literal, and `al import FILE` loads
+- `al export <entity-id>` prints an export file, and `al import FILE` loads
   one.
 - `al tree <entity-id> [--depth N]` prints a subtree one node per line with
-  each node's ID, and `al parents <entity-id>` lists where a node is a child.
-- The editing commands change a tree in place and keep every ID: `set-child`
-  and `replace` for structure, `insert-child` and `remove-child` for the kinds
-  whose child count varies, and `set-value`, `set-name`, `set-op`,
-  `set-params`, and `set-names` for fields. Positions are 1-based. A node with
-  several parents changes under all of them. Each edit keeps the tree well
-  formed. Changing a node's kind is a `replace` with a node from `insert-*` or
-  `import`.
+  each node's ID. `al path <entity-id>` prints the chain of ancestors from
+  the root down to a node, and `al parents <entity-id>` lists where a node
+  is a child.
+- The editing commands change a tree in place and keep every ID:
+  - `set-child` and `replace` change structure.
+  - `insert-child` and `remove-child` add and remove children in any part
+    of a node whose child count varies: list elements, call arguments, `if`
+    children, bodies, `.` keys, operands within their count, and, with
+    `--name`, `let` bindings and `table` entries.
+  - `set-value` changes an `int`, `bool`, or `str` node's value.
+  - `set-name` renames a `sym`, `local`, `var`, `for`, or `fn` node, and
+    with no name makes a `fn` anonymous.
+  - `set-op` changes an operator node's operator.
+  - `set-params` sets a `fn`'s parameters.
+  - `set-names` renames a `let`'s bindings or a `table`'s keys, or sets an
+    `each`'s names.
+
+  Positions are 1-based. A node with several parents changes under all of
+  them. Each edit keeps the tree well formed. Changing a node's kind is a
+  `replace` with a node from `insert-*` or `import`.
+- `al insert-*` has one command per node kind, as the node-kinds table
+  lists. `al --help` lists them all.
+- A removed insert command, such as `insert-variable`, fails with exit code
+  2 and names the command to use instead.
 - `al eval` is removed.
-- `al insert-*` has one command per node kind; `al --help` lists them.
 
 ### Flake
 
@@ -303,10 +410,17 @@ seed, and `al-bootstrap/tests/show.rs` does the same for `al show`.
 fails `just bootstrap` until `just reseed` runs, and that the in-binary runner
 prints the seed for the compiler. `al-bootstrap/tests/programs.rs` checks that
 each source is in the exact form `al export` prints, that the imported compiler
-compiles to the seed, and that the two programs bind the same shared helpers.
+compiles to the seed, that the two programs bind the same shared helpers,
+and that neither uses a removed kind. `al-bootstrap/tests/fennel_forms.rs`
+checks the compiled and shown text of a tree that covers every kind, and that
+every example's shown text gives the example's value.
 `al-cli/tests/edit_programs.rs` runs the documented edit procedure on a copy:
 import, edit, export, `reseed`, and `bootstrap`. Import and the editing
 commands have their own tests in `al-lib/src` and `al-cli/tests/edit.rs`.
+`al-cli/tests/fennel.rs` builds programs from the node kinds with the insert
+commands, runs their compiled and shown text, and checks that the macro forms
+are refused. `al-cli/tests/old_formats.rs` checks that an export file and a
+database from before the Fennel subset are refused.
 
 ## Seed
 
@@ -341,3 +455,10 @@ the self-hosted compiler followed. The compiler and the show program then moved
 out of Rust builder code into export files, with `import` and the editing
 commands to change them. The README's Bootstrap section describes how they are
 built and checked.
+
+Al then became a subset of Fennel without macros. Fennel's special forms
+replaced Al's own node kinds, and the Al-only semantics went with them: the
+`al-` name prefix, the `let` whose names all saw each other, `++`, `==`, and
+the string operations. The compiler and the show program were rewritten in
+the subset. The commits of that change record why, and the
+[Contracts](#contracts) above describe the result.

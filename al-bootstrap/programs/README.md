@@ -18,7 +18,8 @@ files are checked in, so edit a program, then regenerate them with
 The only comments in the files are the ones `al export` generates: the
 header, which `al import` requires (an export from before the Fennel subset
 has none, so it is refused rather than read with a changed meaning),
-`; NAME` before each value of a let, and `; in` before its body. Hand-written
+`; NAME` before each value of a let, `; in` before its body, and the key,
+such as `; "do"`, before each value of a table. Hand-written
 comments aren't kept, because an edit ends by exporting over the file, which
 replaces them. What would be comments is here instead.
 Keep each file exactly as `al export` prints it: a test imports and exports

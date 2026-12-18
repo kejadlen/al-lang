@@ -17,7 +17,8 @@ Inspired by Unison's content-addressed code storage.
 
 ## Design decisions so far
 
-- Functional, dynamically typed (static types are a future concern)
+- A macro-free subset of Fennel, dynamically typed (static types are a future
+  concern); see [Language](#language)
 - AST stored in SQLite with an ECS-style schema: entities are AST nodes,
   components (name, children, literal value, hash) live in separate tables
 - Content-addressed — nodes identified by hash, history intrinsic to storage
@@ -38,22 +39,76 @@ Inspired by Unison's content-addressed code storage.
 
 ## Language
 
-Al programs are trees of the following node kinds:
+Al is a subset of [Fennel][fennel] without macros. A program is a tree of
+nodes in the store, and each node kind is one of Fennel's forms, with
+Fennel's meaning. `al show` prints a program as the Fennel it is, and that
+text runs to the same value as `al compile`'s output.
 
-- Integers, booleans, arithmetic and comparison operators, and `if`
-- Functions (`fn`), variable references, and calls whose callee is any
-  expression
-- Recursive `let`, which binds one or more names that can see each other
-- Strings, with concatenation, `int->string`, and `string->fennel`
-- Lists (indexed from 1), `length`, `concat`, and field access on tables
+[fennel]: https://fennel-lang.org/
 
-Names are lowercase and hyphenated, such as `compile-node`. The words `fn`,
-`let`, `if`, `true`, and `false` are reserved. Compiled Fennel prefixes every
-name with `al-`, so Al names never collide with Fennel or Lua names.
+### Why Fennel without macros
 
-The [export contract](docs/plans/2026-12-18-bootstrap-design.md#contracts)
-lists every node kind, its `show` form, its Fennel output, and its `export`
-shape.
+Al's subject is the store and the edit model: programs are trees in SQLite,
+edited structurally and never written as text. That model doesn't need a
+language of its own, so Al takes its semantics from Fennel. An earlier Al
+had its own: a prefix on every name, a `let` whose names all saw each other,
+`++` for lists, and `==` for equality. Each of those had to be designed,
+documented, and compiled, and each differed from a language that people and
+LLMs already know. With Fennel's semantics, the node kinds are Fennel's
+special forms, Lua's standard library is reachable by name, and the
+compiler emits each node as the form it names.
+
+Macros are left out because a macro rewrites code before the code runs.
+With macros, the program that runs would differ from the tree in the store,
+and the store's promises would stop holding: an edit to the tree, a diff of
+two trees, and `al show`'s text would no longer describe what runs. So
+`macro`, `macros`, `import-macros`, `eval-compiler`, and Fennel's other
+macro forms are refused as names and as call heads, by the insert commands
+and by `al import`.
+
+### Node kinds
+
+Each node kind has an insert command, as listed below:
+
+- Literals: `int`, `bool`, `str`, and `nil` (`insert-literal`,
+  `insert-bool`, `insert-string`, and `insert-nil`).
+- Symbols, `sym` (`insert-sym`), such as `n`, `compile-node`, or the
+  multi-symbol `table.insert`. A symbol compiles as written, so `tostring`
+  and `table.insert` are Lua's.
+- Functions and calls: `fn`, anonymous or named, where a name makes it
+  recursive (`insert-fn`), and `call`, whose callee is any expression
+  (`insert-call`).
+- Bindings: Fennel's sequential `let`, and `local`, `var`, and `set`
+  (`insert-let`, `insert-local`, `insert-var`, and `insert-set`).
+- Control: `if` with any number of condition and branch pairs, `do`,
+  `each`, and `for` (`insert-if`, `insert-do`, `insert-each`, and
+  `insert-for`).
+- Tables: sequence tables (`list`), key-value tables (`table`), `.` to
+  read either, and `length` (`insert-list`, `insert-table`, `insert-dot`,
+  and `insert-length`).
+- Operators, spelled as in Fennel: `+ - * / // % .. = not= < > <= >= and
+  or not` (`insert-op`).
+
+The [node-kind contract](docs/plans/2026-12-18-bootstrap-design.md#contracts)
+gives each kind's `show` form, Fennel output, and `export` shape. The
+[tutorial](docs/tutorial.md) builds programs from them.
+
+### Files and databases
+
+`al import` reads only the format that `al export` writes, which starts
+with the line `;; al export format 2`. It doesn't read Fennel source text,
+so a `.fnl` file of ordinary Fennel can't be imported. Build such a program
+with the insert commands, or write it in the export format.
+
+Databases and export files made before the Fennel subset won't load. Their
+`fn`, `let`, and `var` nodes meant something else: a `let`'s names all saw
+each other, and a `var` was a reference. An old export file has no header
+line, so `al import` refuses it. An old database has a schema version other
+than 2, so any command given it with `--db` fails before changing anything.
+Both errors say the file is from before the Fennel subset. To port a
+program, export it with the older `al` that made it, rewrite the export in
+the Fennel-form kinds, start it with the header line, and import it into a
+new database.
 
 ## Bootstrap
 
@@ -141,6 +196,10 @@ First milestone, done:
 
 Second milestone, done: functions, let, strings, lists, and a compiler written
 in Al that reaches a fixed point (see [Bootstrap](#bootstrap)).
+
+Third milestone, done: Al is a macro-free subset of Fennel, with Fennel's
+special forms as its node kinds (see [Language](#language)). The compiler and
+the show program are rewritten in that subset.
 
 ## Open questions
 
