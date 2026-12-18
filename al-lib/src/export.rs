@@ -1,6 +1,6 @@
 //! Serialize a subtree as a Fennel table literal.
 //!
-//! See "Contracts (milestone 1)" in docs/plans/2026-12-18-bootstrap-design.md.
+//! See "Contracts" in docs/plans/2026-12-18-bootstrap-design.md.
 
 use crate::db::{Database, Result};
 use crate::name::Name;

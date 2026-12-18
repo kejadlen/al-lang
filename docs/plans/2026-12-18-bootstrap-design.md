@@ -66,17 +66,48 @@ mean writing a parser in Al, which is the step Al exists to skip:
   (print (compile tree)))
 ```
 
-## Contracts (milestone 1)
+## Contracts
 
-Milestone 1 covers only the node kinds that exist today: integers, booleans,
-operators, and conditionals. Each later language feature gets its own design
-doc, as conditionals did.
+Each language feature's design rationale is in the commit that added it. This
+section is the reference for the node kinds that exist now.
 
-### `compile(entity_id: i64) -> Result<String>`
+### Names
 
-Returns a Fennel expression for the subtree. Integers and booleans print as
-literals, and a conditional prints as `(if cond then else)`. Operators map as
-follows:
+A name identifies a function parameter, a `let` binding, a variable, or a
+field key. A name is lowercase letters and digits in words joined by single
+hyphens, starting with a letter: `n`, `compile-node`, `step2`. The words `fn`,
+`let`, `if`, `true`, and `false` are reserved. The store rejects any other
+string when you insert a node.
+
+Compiled Fennel prefixes every name with `al-`, so `n` becomes `al-n`. A
+variable that no enclosing `fn` or `let` binds compiles to an unknown `al-`
+identifier, which Fennel rejects when it loads the output.
+
+### Node kinds
+
+The following table lists every node kind with its `show` form, its Fennel
+output, and the `al` command that inserts it. In the `compile` column, `a`,
+`b`, and the other letters stand for already compiled operands.
+
+| Kind      | `show`                  | `compile`                                        | Insert command            |
+|-----------|-------------------------|--------------------------------------------------|---------------------------|
+| `int`     | `42`                    | `42`                                             | `insert-literal`          |
+| `bool`    | `true`                  | `true`                                           | `insert-bool`             |
+| `op`      | `(+ a b)`               | `(+ a b)`, with the operator mapping below       | `insert-operation`        |
+| `if`      | `(if c t e)`            | `(if c t e)`                                     | `insert-if`               |
+| `fn`      | `(fn [p ...] body)`     | `(fn [al-p ...] body)`                           | `insert-function`         |
+| `var`     | `n`                     | `al-n`                                           | `insert-variable`         |
+| `call`    | `(f x ...)`             | `(f x ...)`                                      | `insert-call`             |
+| `let`     | `(let [n v ...] body)`  | `(do (var al-n nil) ... (set al-n v) ... body)`  | `insert-let`              |
+| `str`     | `"text"`                | a Fennel string literal                          | `insert-string`           |
+| `strop`   | `(.. a b)`              | see [String operations](#string-operations)      | `insert-string-operation` |
+| `list`    | `[a b]`                 | `[a b]`                                          | `insert-list`             |
+| `index`   | `(. l i)`               | `(. l i)`                                        | `insert-index`            |
+| `length`  | `(# l)`                 | `(length l)`                                     | `insert-length`           |
+| `concat`  | `(++ a b)`              | a `let` that copies both lists into a new list   | `insert-concat`           |
+| `field`   | `(. t :key)`            | `(. t "key")`                                    | `insert-field`            |
+
+Operators map as follows:
 
 | Al                  | Fennel              |
 |---------------------|---------------------|
@@ -86,21 +117,93 @@ follows:
 | `!=`                | `not=`              |
 
 Al adopts Lua 5.4's integer semantics: floor division (`-7 / 2` is `-4`),
-wrapping overflow, and a Lua error on division by zero.
+wrapping overflow, and a Lua error on division by zero. Al is dynamically
+typed, and no operation checks its operand types.
+
+#### Functions and calls
+
+`fn` takes parameter names and one body. A `call` has any expression as its
+callee, followed by the arguments, so functions are values.
+
+#### Let
+
+`let` binds one or more names. Every `let` is recursive: all of its names are
+in scope in every value and in the body, and the values are evaluated in order.
+A value that uses a name bound later in the same `let`, outside a `fn` body,
+sees `nil`. A value cannot refer to an outer binding of the same name, because
+the new binding shadows it inside the values too.
+
+#### String operations
+
+| Operation        | Operands | Result                                          | Fennel                 |
+|------------------|----------|-------------------------------------------------|------------------------|
+| `..`             | 2        | the first string followed by the second         | `(.. a b)`             |
+| `int->string`    | 1        | an integer in decimal text                      | `(tostring n)`         |
+| `string->fennel` | 1        | Fennel source for a string, quotes included     | an inline `gsub`       |
+
+Equality on strings uses `==` and `!=`, which compare by content. Lua coerces
+numbers in `..`, and `int->string` is Lua's `tostring`.
+
+String literals escape backslash, double quote, and newline as `\\`, `\"`, and
+`\n`. Every other ASCII control character becomes a three-digit decimal
+escape such as `\009`. Non-ASCII text passes through as UTF-8.
+`string->fennel` applies the same mapping at run time.
+
+#### Lists and fields
+
+Lists compile to Fennel sequence tables, so an exported tree and an Al list are
+the same kind of value. Indexes start at 1. An index of 0 or past the end gives
+`nil`. `concat` returns a new list and never modifies its operands; appending
+one element is a `concat` with a one-element list. `field` reads a string key
+from a table, and a missing key gives `nil`. The key is a name, so it covers
+every key of the export format: `kind`, `op`, `value`, `name`, `params`,
+`names`, and `children`.
+
+### `compile(entity_id: i64) -> Result<String>`
+
+Returns a Fennel expression for the subtree, as the node-kinds table lists.
+Loaded with `fennel`, the expression's value is the value of the root node.
 
 ### `export(entity_id: i64) -> Result<String>`
 
-Returns the subtree as a Fennel table literal. Every node has a `:kind`. Leaves
-carry a `:value` and have no `:children`; operators carry an `:op`. Children are
-positional, mirroring the store's `children` table:
+Returns the subtree as a Fennel table literal. This format is the input
+contract of the self-hosted compiler. Every node is a table with a `:kind`.
+Children are positional, in the store's order, in `:children`. Leaves have no
+`:children`.
+
+The following table gives each kind's extra field and its children:
+
+| `:kind`   | Extra field                                           | `:children`                                 |
+|-----------|-------------------------------------------------------|---------------------------------------------|
+| `:int`    | `:value`, an integer                                  | none                                        |
+| `:bool`   | `:value`, `true` or `false`                           | none                                        |
+| `:str`    | `:value`, a string                                    | none                                        |
+| `:var`    | `:name`, a string                                     | none                                        |
+| `:op`     | `:op`, such as `"+"`                                  | the operands                                |
+| `:if`     | none                                                  | condition, then, else                       |
+| `:fn`     | `:params`, a sequence of name strings                 | the body, as the only child                 |
+| `:call`   | none                                                  | the callee, then the arguments              |
+| `:let`    | `:names`, a sequence of name strings                  | one value per name, in order, then the body |
+| `:strop`  | `:op`: `".."`, `"int->string"`, or `"string->fennel"` | the operands                                |
+| `:list`   | none                                                  | the elements                                |
+| `:index`  | none                                                  | the list, then the 1-based index            |
+| `:length` | none                                                  | the list                                    |
+| `:concat` | none                                                  | the left list, then the right list          |
+| `:field`  | `:name`, the key as a string                          | the table, as the only child                |
+
+Names are quoted strings and need no escaping, because the name grammar
+excludes characters that need it. String values use the escaping above.
+For example, `(let [double (fn [n] (* n 2))] (double 21))` exports as:
 
 ```fennel
-{:kind :if
- :children [{:kind :op :op "=="
-             :children [{:kind :int :value 1}
-                        {:kind :int :value 1}]}
-            {:kind :int :value 42}
-            {:kind :int :value 0}]}
+{:kind :let :names ["double"]
+ :children [{:kind :fn :params ["n"]
+             :children [{:kind :op :op "*"
+                         :children [{:kind :var :name "n"}
+                                    {:kind :int :value 2}]}]}
+            {:kind :call
+             :children [{:kind :var :name "double"}
+                        {:kind :int :value 21}]}]}
 ```
 
 ### CLI
@@ -108,6 +211,7 @@ positional, mirroring the store's `children` table:
 - `al compile <entity-id>` prints Fennel source.
 - `al export <entity-id>` prints the table literal.
 - `al eval` is removed.
+- `al insert-*` has one command per node kind; `al --help` lists them.
 
 ### Flake
 
@@ -124,7 +228,8 @@ Once compile tests cover everything the `eval` tests did, delete `eval`,
 `Value`, and `Error::DivisionByZero`, and update `docs/tutorial.md` and the
 README's design decisions.
 
-## What this enables next
+## What came next
 
-Functions, let bindings, strings, and lists, each designed separately. Then the
-compiler program, `driver.fnl`, and the fixed-point recipe.
+Functions, let bindings, strings, and lists landed as separate features, and
+the self-hosted compiler followed. The README's Bootstrap section describes
+how the compiler is built and checked.
