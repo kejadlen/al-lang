@@ -1,10 +1,12 @@
 //! Render an AST subtree as read-only, Lisp-style text for humans.
 //!
 //! `(+ 1 2)`, `(if c t e)`, `(fn [n] body)`, `(let [name value ...] body)`, a
-//! variable as its bare name, and a call as `(callee args...)`.
+//! variable as its bare name, a call as `(callee args...)`, a string as its
+//! quoted text, and a string operation as `(.. a b)`.
 
 use crate::db::{Database, Result};
 use crate::node::Node;
+use crate::strings::fennel_string;
 
 impl Database {
     pub async fn show(&self, entity_id: i64) -> Result<String> {
@@ -48,6 +50,10 @@ impl Database {
                     pairs.join(" "),
                     Box::pin(self.show(body)).await?
                 )
+            }
+            Node::Str(value) => fennel_string(&value),
+            Node::StrOp { op, operands } => {
+                format!("({op} {})", self.show_all(&operands).await?.join(" "))
             }
         })
     }
@@ -110,6 +116,20 @@ mod tests {
         let call = db.insert_call(b, &[]).await?;
         let id = db.insert_let(&[("a", one), ("b", f)], call).await?;
         assert_eq!(db.show(id).await?, "(let [a 1 b (fn [] a)] (b))");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn show_strings() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let a = db.insert_string("a\"b\\c\nd").await?;
+        assert_eq!(db.show(a).await?, r#""a\"b\\c\nd""#);
+        let n = db.insert_literal(7).await?;
+        let s = db.insert_string_operation("int->string", &[n]).await?;
+        let cat = db.insert_string_operation("..", &[a, s]).await?;
+        assert_eq!(db.show(cat).await?, r#"(.. "a\"b\\c\nd" (int->string 7))"#);
+        let q = db.insert_string_operation("string->fennel", &[a]).await?;
+        assert_eq!(db.show(q).await?, r#"(string->fennel "a\"b\\c\nd")"#);
         Ok(())
     }
 }

@@ -5,6 +5,7 @@
 use crate::db::{Database, Result};
 use crate::name::Name;
 use crate::node::Node;
+use crate::strings::fennel_string;
 
 /// `["a" "b"]`. Names are kebab-case, so they need no escaping.
 fn name_list(names: &[&Name]) -> String {
@@ -23,6 +24,9 @@ impl Database {
     /// - `:if` has children condition, then, else.
     /// - `:fn` carries `:params`, a sequence of names; its child is the body.
     /// - `:call` has the callee, then the arguments.
+    /// - `:str` is a leaf; `:value` is the string.
+    /// - `:strop` carries `:op` (`".."`, `"int->string"`, or
+    ///   `"string->fennel"`); its children are the operands.
     /// - `:let` carries `:names`; its children are one value per name, in
     ///   the same order, then the body.
     pub async fn export(&self, entity_id: i64) -> Result<String> {
@@ -41,6 +45,11 @@ impl Database {
                 out.push_str(&format!("{{:kind :bool :value {v}}}"));
                 return Ok(());
             }
+            Node::Str(v) => {
+                out.push_str(&format!("{{:kind :str :value {}}}", fennel_string(&v)));
+                return Ok(());
+            }
+            Node::StrOp { op, operands } => (format!("{{:kind :strop :op \"{op}\""), operands),
             Node::Var(name) => {
                 out.push_str(&format!("{{:kind :var :name \"{name}\"}}"));
                 return Ok(());
@@ -293,6 +302,63 @@ mod tests {
                 "(.. (. t.names 1) (. t.children 1 :value) (. t.names 2) (. t.children 2 :value) (. t.children (+ 1 (length t.names)) :kind))"
             ),
             "a1b2var"
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn export_string_round_trips() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        for s in [
+            "",
+            "plain",
+            "say \"hi\"",
+            "a\\b",
+            "l1\nl2",
+            "\r\t\u{1}7",
+            "caf\u{e9}",
+        ] {
+            let id = db.insert_string(s).await?;
+            let out = db.export(id).await?;
+            assert!(out.starts_with("{:kind :str :value \""), "{out}");
+            // Compare bytes so control characters and whitespace are exact.
+            let bytes: Vec<String> = s.bytes().map(|b| b.to_string()).collect();
+            assert_eq!(
+                fennel_eval(
+                    &out,
+                    "(table.concat [(string.byte (.. t.value) 1 -1)] \",\")"
+                ),
+                bytes.join(","),
+                "{s:?}"
+            );
+            assert_eq!(fennel_eval(&out, "(tostring t.children)"), "nil");
+        }
+        let id = db.insert_string("a\"b\\c\nd").await?;
+        assert_eq!(db.export(id).await?, r#"{:kind :str :value "a\"b\\c\nd"}"#);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn export_string_operation() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let a = db.insert_string("a").await?;
+        let n = db.insert_literal(1).await?;
+        let s = db.insert_string_operation("int->string", &[n]).await?;
+        let cat = db.insert_string_operation("..", &[a, s]).await?;
+        let out = db.export(cat).await?;
+        assert_eq!(
+            out,
+            r#"{:kind :strop :op ".."
+ :children [{:kind :str :value "a"}
+            {:kind :strop :op "int->string"
+             :children [{:kind :int :value 1}]}]}"#
+        );
+        assert_eq!(
+            fennel_eval(
+                &out,
+                "(.. t.kind t.op (. t.children 1 :value) (. t.children 2 :op))"
+            ),
+            "strop..aint->string"
         );
         Ok(())
     }

@@ -5,6 +5,7 @@
 
 use crate::db::{Database, Error, Operator, Result};
 use crate::name::Name;
+use crate::strings::StringOp;
 
 /// One node with its fields, and its children as entity IDs.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,6 +33,11 @@ pub enum Node {
     Let {
         bindings: Vec<(Name, i64)>,
         body: i64,
+    },
+    Str(String),
+    StrOp {
+        op: StringOp,
+        operands: Vec<i64>,
     },
 }
 
@@ -63,6 +69,26 @@ impl Database {
             let op = op.parse().map_err(|_| Error::InvalidOperator(op))?;
             let operands = self.children(entity_id).await?;
             return Ok(Node::Op { op, operands });
+        }
+
+        let string: Option<String> =
+            sqlx::query_scalar("SELECT value FROM strings WHERE entity_id = ?")
+                .bind(entity_id)
+                .fetch_optional(&self.pool)
+                .await?;
+        if let Some(value) = string {
+            return Ok(Node::Str(value));
+        }
+
+        let string_op: Option<String> =
+            sqlx::query_scalar("SELECT op FROM string_ops WHERE entity_id = ?")
+                .bind(entity_id)
+                .fetch_optional(&self.pool)
+                .await?;
+        if let Some(op) = string_op {
+            let op = op.parse().map_err(|_| Error::InvalidStringOp(op))?;
+            let operands = self.children(entity_id).await?;
+            return Ok(Node::StrOp { op, operands });
         }
 
         let malformed = || Error::MalformedNode(entity_id);

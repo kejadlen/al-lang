@@ -455,3 +455,86 @@ fn insert_function_kinds_reject_bad_input() {
         assert!(!output.status.success(), "al {args:?} should fail");
     }
 }
+
+#[test]
+fn string_concatenation_built_with_cli() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("test.db");
+    let db = db.to_str().unwrap();
+
+    let hello = al_ok(db, &["insert-string", "hello"]);
+    let sep = al_ok(db, &["insert-string", ", "]);
+    let world = al_ok(db, &["insert-string", "world"]);
+    let left = al_ok(db, &["insert-string-operation", "..", &hello, &sep]);
+    let all = al_ok(db, &["insert-string-operation", "..", &left, &world]);
+
+    assert_eq!(
+        al_ok(db, &["show", &all]),
+        r#"(.. (.. "hello" ", ") "world")"#
+    );
+    let src = al_ok(db, &["compile", &all]);
+    assert_eq!(run_fennel(src.as_bytes()), "hello, world");
+}
+
+#[test]
+fn string_equality_and_int_to_string_via_cli() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("test.db");
+    let db = db.to_str().unwrap();
+
+    let seven = al_ok(db, &["insert-literal", "-7"]);
+    let text = al_ok(db, &["insert-string-operation", "int->string", &seven]);
+    let expected = al_ok(db, &["insert-string", "-7"]);
+    let eq = al_ok(db, &["insert-operation", "==", &text, &expected]);
+    let other = al_ok(db, &["insert-string", "7"]);
+    let ne = al_ok(db, &["insert-operation", "==", &text, &other]);
+
+    // A leading hyphen is a value, not a flag.
+    assert_eq!(al_ok(db, &["show", &expected]), r#""-7""#);
+    assert_eq!(run_fennel(al_ok(db, &["compile", &eq]).as_bytes()), "true");
+    assert_eq!(run_fennel(al_ok(db, &["compile", &ne]).as_bytes()), "false");
+}
+
+#[test]
+fn awkward_strings_round_trip_through_compile_and_export() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("test.db");
+    let db = db.to_str().unwrap();
+
+    let value = "say \"hi\"\\ \\n\nnext\tline";
+    let id = al_ok(db, &["insert-string", value]);
+
+    // compile: the program evaluates to the original string.
+    let src = al_ok(db, &["compile", &id]);
+    assert_eq!(src, r#""say \"hi\"\\ \\n\nnext\009line""#);
+    let bytes_src = format!("(table.concat [(string.byte {src} 1 -1)] \",\")");
+    let expected: Vec<String> = value.bytes().map(|b| b.to_string()).collect();
+    assert_eq!(run_fennel(bytes_src.as_bytes()), expected.join(","));
+
+    // export: :value is the original string.
+    let table = al_ok(db, &["export", &id]);
+    assert_eq!(
+        table,
+        r#"{:kind :str :value "say \"hi\"\\ \\n\nnext\009line"}"#
+    );
+    let loaded = format!("(let [t {table}] (table.concat [(string.byte t.value 1 -1)] \",\"))");
+    assert_eq!(run_fennel(loaded.as_bytes()), expected.join(","));
+}
+
+#[test]
+fn string_operations_reject_bad_input() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("test.db");
+    let db = db.to_str().unwrap();
+
+    let s = al_ok(db, &["insert-string", "a"]);
+    for args in [
+        vec!["insert-string-operation", "..", &s],
+        vec!["insert-string-operation", "int->string", &s, &s],
+        vec!["insert-string-operation", "upcase", &s],
+        vec!["insert-string-operation", "..", &s, "999"],
+    ] {
+        let output = al_with_db(db).args(&args).output().unwrap();
+        assert!(!output.status.success(), "al {args:?} should fail");
+    }
+}

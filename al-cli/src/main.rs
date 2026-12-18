@@ -97,6 +97,24 @@ enum Commands {
         #[arg(long, allow_negative_numbers = true)]
         body: i64,
     },
+    /// Insert a string literal and return the entity ID
+    ///
+    /// Quotes, backslashes, and newlines are stored as given; use shell
+    /// quoting such as $'a\nb' for control characters.
+    InsertString {
+        /// The text
+        #[arg(allow_hyphen_values = true)]
+        value: String,
+    },
+    /// Insert a string operation and return the entity ID
+    InsertStringOperation {
+        /// `..` (2 operands), `int->string` (1), or `string->fennel` (1: the
+        /// string as Fennel source, quotes included)
+        operator: String,
+        /// Operand entity IDs
+        #[arg(allow_negative_numbers = true)]
+        child_ids: Vec<i64>,
+    },
 }
 
 fn parse_binding(s: &str) -> Result<(String, i64), String> {
@@ -175,6 +193,17 @@ async fn main() -> color_eyre::Result<()> {
                 .map(|(name, value)| (name.as_str(), *value))
                 .collect();
             let id = db.insert_let(&bindings, body).await?;
+            println!("{}", id);
+        }
+        Commands::InsertString { value } => {
+            let id = db.insert_string(&value).await?;
+            println!("{}", id);
+        }
+        Commands::InsertStringOperation {
+            operator,
+            child_ids,
+        } => {
+            let id = db.insert_string_operation(&operator, &child_ids).await?;
             println!("{}", id);
         }
     }

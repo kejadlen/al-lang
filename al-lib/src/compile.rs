@@ -11,6 +11,7 @@
 
 use crate::db::{Database, Operator, Result};
 use crate::node::Node;
+use crate::strings::fennel_string;
 
 fn fennel_operator(op: Operator) -> &'static str {
     match op {
@@ -74,6 +75,8 @@ impl Database {
                 parts.push(Box::pin(self.compile(body)).await?);
                 format!("({})", parts.join(" "))
             }
+            Node::Str(value) => fennel_string(&value),
+            Node::StrOp { op, operands } => op.fennel(&self.compile_all(&operands).await?),
         })
     }
 
@@ -529,6 +532,127 @@ mod tests {
             .execute(&db.pool)
             .await?;
         assert!(matches!(db.compile(1).await, Err(Error::MalformedNode(1))));
+        Ok(())
+    }
+
+    /// Strings that need escaping: quotes, backslashes, newlines, other
+    /// control characters, digits after an escape, and non-ASCII.
+    const AWKWARD: [&str; 7] = [
+        "",
+        "plain",
+        "say \"hi\"",
+        "back\\slash \\n \\\"",
+        "line1\nline2\n",
+        "\r\t\u{1}7\u{7f}",
+        "caf\u{e9} \u{2713}",
+    ];
+
+    /// The bytes of the string a Fennel expression yields, as comma-joined
+    /// decimals, so tests compare exactly, whitespace and all.
+    fn bytes_of(src: &str) -> String {
+        run_fennel(&format!("(table.concat [(string.byte {src} 1 -1)] \",\")")).unwrap()
+    }
+
+    fn byte_list(s: &str) -> String {
+        s.bytes()
+            .map(|b| b.to_string())
+            .collect::<Vec<_>>()
+            .join(",")
+    }
+
+    #[tokio::test]
+    async fn compile_string_literal_round_trips() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        for s in AWKWARD {
+            let id = db.insert_string(s).await?;
+            assert_eq!(bytes_of(&db.compile(id).await?), byte_list(s), "{s:?}");
+        }
+        let id = db.insert_string("a\"b\\c\nd").await?;
+        assert_eq!(db.compile(id).await?, r#""a\"b\\c\nd""#);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn compile_string_concatenation() -> Result<()> {
+        // (.. (.. "foo" ", ") "bar") => foo, bar
+        let db = Database::open_in_memory().await?;
+        let foo = db.insert_string("foo").await?;
+        let comma = db.insert_string(", ").await?;
+        let bar = db.insert_string("bar").await?;
+        let left = db.insert_string_operation("..", &[foo, comma]).await?;
+        let all = db.insert_string_operation("..", &[left, bar]).await?;
+        assert_eq!(db.compile(all).await?, r#"(.. (.. "foo" ", ") "bar")"#);
+        assert_eq!(run(&db, all).await, Ok("foo, bar".into()));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn compile_string_equality() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let a = db.insert_string("x\ny").await?;
+        let same = db.insert_string("x\ny").await?;
+        let other = db.insert_string("xy").await?;
+        let eq = db.insert_operation("==", &[a, same]).await?;
+        let ne = db.insert_operation("==", &[a, other]).await?;
+        let neq = db.insert_operation("!=", &[a, other]).await?;
+        assert_eq!(run(&db, eq).await, Ok("true".into()));
+        assert_eq!(run(&db, ne).await, Ok("false".into()));
+        assert_eq!(run(&db, neq).await, Ok("true".into()));
+        // Equality is on content, so a concatenation equals its literal.
+        let x = db.insert_string("x").await?;
+        let ynl = db.insert_string("\ny").await?;
+        let cat = db.insert_string_operation("..", &[x, ynl]).await?;
+        let eq = db.insert_operation("==", &[cat, a]).await?;
+        assert_eq!(run(&db, eq).await, Ok("true".into()));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn compile_int_to_string() -> Result<()> {
+        // (.. "n=" (int->string -42)) => n=-42
+        let db = Database::open_in_memory().await?;
+        let label = db.insert_string("n=").await?;
+        for (n, text) in [(-42, "-42"), (0, "0"), (i64::MAX, "9223372036854775807")] {
+            let n = db.insert_literal(n).await?;
+            let s = db.insert_string_operation("int->string", &[n]).await?;
+            let cat = db.insert_string_operation("..", &[label, s]).await?;
+            assert_eq!(run(&db, cat).await, Ok(format!("n={text}")));
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn compile_string_to_fennel_matches_literal_compilation() -> Result<()> {
+        // Running string->fennel at runtime gives the text `compile` emits
+        // for the same literal, and that text reads back as the string.
+        let db = Database::open_in_memory().await?;
+        for s in AWKWARD {
+            let lit = db.insert_string(s).await?;
+            let quoted = db.insert_string_operation("string->fennel", &[lit]).await?;
+            let src = db.compile(quoted).await?;
+            assert_eq!(bytes_of(&src), byte_list(&db.compile(lit).await?), "{s:?}");
+            let emitted = run(&db, quoted).await.unwrap();
+            assert_eq!(bytes_of(&emitted), byte_list(s), "{s:?}");
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn compile_string_function_with_user_names() -> Result<()> {
+        // Names like `s`, `c`, `r` inside string->fennel's expansion can't
+        // capture the argument's names.
+        // (let [c (fn [s] (string->fennel (.. s "\"")))] (c "r")) => "r\""
+        let db = Database::open_in_memory().await?;
+        let s = db.insert_variable("s").await?;
+        let quote = db.insert_string("\"").await?;
+        let cat = db.insert_string_operation("..", &[s, quote]).await?;
+        let body = db.insert_string_operation("string->fennel", &[cat]).await?;
+        let f = db.insert_function(&["s"], body).await?;
+        let c = db.insert_variable("c").await?;
+        let r = db.insert_string("r").await?;
+        let call = db.insert_call(c, &[r]).await?;
+        let id = db.insert_let(&[("c", f)], call).await?;
+        assert_eq!(run(&db, id).await, Ok(r#""r\"""#.into()));
         Ok(())
     }
 }

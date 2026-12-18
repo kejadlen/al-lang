@@ -3,6 +3,7 @@ use std::fmt;
 use sqlx::{SqliteConnection, SqlitePool};
 
 use crate::name::{Name, NameError};
+use crate::strings::StringOp;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Operator {
@@ -87,6 +88,14 @@ pub enum Error {
     DuplicateName(Name),
     #[error("empty let: a let must bind at least one name")]
     EmptyLet,
+    #[error("wrong arity: string operation {op} requires {expected} operands, got {actual}")]
+    WrongStringOpArity {
+        op: StringOp,
+        expected: usize,
+        actual: usize,
+    },
+    #[error("invalid string operation: {0}")]
+    InvalidStringOp(String),
     #[error("malformed node: entity {0} has the wrong number of children or names for its kind")]
     MalformedNode(i64),
 }
@@ -153,6 +162,16 @@ impl Database {
 
             CREATE TABLE IF NOT EXISTS lets (
                 entity_id INTEGER PRIMARY KEY REFERENCES entities(id)
+            );
+
+            CREATE TABLE IF NOT EXISTS strings (
+                entity_id INTEGER PRIMARY KEY REFERENCES entities(id),
+                value TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS string_ops (
+                entity_id INTEGER PRIMARY KEY REFERENCES entities(id),
+                op TEXT NOT NULL CHECK(op IN ('..', 'int->string', 'string->fennel'))
             );
 
             CREATE TABLE IF NOT EXISTS children (
@@ -273,6 +292,43 @@ impl Database {
         self.insert_marked("lets", &children, &names).await
     }
 
+    /// Inserts a string literal. Any text is allowed.
+    pub async fn insert_string(&self, value: &str) -> Result<i64> {
+        let mut tx = self.pool.begin().await?;
+        let entity_id = new_entity(&mut tx, &[], &[]).await?;
+        sqlx::query("INSERT INTO strings (entity_id, value) VALUES (?, ?)")
+            .bind(entity_id)
+            .bind(value)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(entity_id)
+    }
+
+    /// Inserts a string operation (`..`, `int->string`, or `string->fennel`)
+    /// on the given operands. See [`crate::strings`].
+    pub async fn insert_string_operation(&self, op: &str, operands: &[i64]) -> Result<i64> {
+        let op: StringOp = op
+            .parse()
+            .map_err(|_| Error::InvalidStringOp(op.to_string()))?;
+        if operands.len() != op.arity() {
+            return Err(Error::WrongStringOpArity {
+                op,
+                expected: op.arity(),
+                actual: operands.len(),
+            });
+        }
+        let mut tx = self.pool.begin().await?;
+        let entity_id = new_entity(&mut tx, operands, &[]).await?;
+        sqlx::query("INSERT INTO string_ops (entity_id, op) VALUES (?, ?)")
+            .bind(entity_id)
+            .bind(op.as_str())
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(entity_id)
+    }
+
     /// Inserts a node whose kind is a marker table with no columns of its own.
     async fn insert_marked(&self, table: &str, children: &[i64], names: &[Name]) -> Result<i64> {
         let mut tx = self.pool.begin().await?;
@@ -365,6 +421,8 @@ mod tests {
                 "literals",
                 "names",
                 "operations",
+                "string_ops",
+                "strings",
                 "variables"
             ]
         );
