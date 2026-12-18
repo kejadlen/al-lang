@@ -2,8 +2,15 @@
 //!
 //! Al adopts Lua 5.4's integer semantics, so `/` becomes Fennel's `//`
 //! (floor division, and an error on division by zero).
+//!
+//! Names compile to `al-`-prefixed symbols (see [`crate::name`]). A function
+//! is `(fn [params] body)` and a call is `(callee args...)`. A let compiles
+//! to `var` declarations for every name, then a `set` for each value in
+//! order, then the body, inside a `do`. Declaring every name first is what
+//! makes a let recursive: each value can refer to any of the let's names.
 
-use crate::db::{Database, Error, Operator, Result};
+use crate::db::{Database, Operator, Result};
+use crate::node::Node;
 
 fn fennel_operator(op: Operator) -> &'static str {
     match op {
@@ -23,64 +30,56 @@ fn fennel_operator(op: Operator) -> &'static str {
 impl Database {
     /// Returns a Fennel expression for the subtree rooted at `entity_id`.
     pub async fn compile(&self, entity_id: i64) -> Result<String> {
-        let literal: Option<i64> =
-            sqlx::query_scalar("SELECT value FROM literals WHERE entity_id = ?")
-                .bind(entity_id)
-                .fetch_optional(&self.pool)
-                .await?;
-        if let Some(value) = literal {
-            return Ok(value.to_string());
-        }
-
-        let boolean: Option<i64> =
-            sqlx::query_scalar("SELECT value FROM booleans WHERE entity_id = ?")
-                .bind(entity_id)
-                .fetch_optional(&self.pool)
-                .await?;
-        if let Some(value) = boolean {
-            return Ok(if value != 0 { "true" } else { "false" }.to_string());
-        }
-
-        let operator: Option<String> =
-            sqlx::query_scalar("SELECT operator FROM operations WHERE entity_id = ?")
-                .bind(entity_id)
-                .fetch_optional(&self.pool)
-                .await?;
-        if let Some(op_str) = operator {
-            let op: Operator = op_str.parse().map_err(|_| Error::InvalidOperator(op_str))?;
-            let children = self.compile_children(entity_id).await?;
-            return Ok(format!("({} {})", fennel_operator(op), children.join(" ")));
-        }
-
-        let is_conditional: Option<i64> =
-            sqlx::query_scalar("SELECT entity_id FROM conditionals WHERE entity_id = ?")
-                .bind(entity_id)
-                .fetch_optional(&self.pool)
-                .await?;
-        if is_conditional.is_some() {
-            let children = self.compile_children(entity_id).await?;
-            return Ok(format!("(if {})", children.join(" ")));
-        }
-
-        let exists: Option<i64> = sqlx::query_scalar("SELECT id FROM entities WHERE id = ?")
-            .bind(entity_id)
-            .fetch_optional(&self.pool)
-            .await?;
-        if exists.is_none() {
-            return Err(Error::EntityNotFound(entity_id));
-        }
-        Err(Error::NoComponent(entity_id))
+        Ok(match self.node(entity_id).await? {
+            Node::Int(value) => value.to_string(),
+            Node::Bool(value) => value.to_string(),
+            Node::Op { op, operands } => format!(
+                "({} {})",
+                fennel_operator(op),
+                self.compile_all(&operands).await?.join(" ")
+            ),
+            Node::If {
+                condition,
+                then_branch,
+                else_branch,
+            } => format!(
+                "(if {})",
+                self.compile_all(&[condition, then_branch, else_branch])
+                    .await?
+                    .join(" ")
+            ),
+            Node::Fn { params, body } => {
+                let params: Vec<String> = params.iter().map(|p| p.fennel()).collect();
+                format!(
+                    "(fn [{}] {})",
+                    params.join(" "),
+                    Box::pin(self.compile(body)).await?
+                )
+            }
+            Node::Var(name) => name.fennel(),
+            Node::Call { callee, args } => {
+                let mut parts = vec![Box::pin(self.compile(callee)).await?];
+                parts.extend(self.compile_all(&args).await?);
+                format!("({})", parts.join(" "))
+            }
+            Node::Let { bindings, body } => {
+                let mut parts = vec!["do".to_string()];
+                for (name, _) in &bindings {
+                    parts.push(format!("(var {} nil)", name.fennel()));
+                }
+                for (name, value) in &bindings {
+                    let value = Box::pin(self.compile(*value)).await?;
+                    parts.push(format!("(set {} {value})", name.fennel()));
+                }
+                parts.push(Box::pin(self.compile(body)).await?);
+                format!("({})", parts.join(" "))
+            }
+        })
     }
 
-    async fn compile_children(&self, entity_id: i64) -> Result<Vec<String>> {
-        let ids: Vec<i64> = sqlx::query_scalar(
-            "SELECT child_id FROM children WHERE parent_id = ? ORDER BY position",
-        )
-        .bind(entity_id)
-        .fetch_all(&self.pool)
-        .await?;
+    async fn compile_all(&self, ids: &[i64]) -> Result<Vec<String>> {
         let mut out = Vec::with_capacity(ids.len());
-        for id in ids {
+        for &id in ids {
             out.push(Box::pin(self.compile(id)).await?);
         }
         Ok(out)
@@ -90,6 +89,7 @@ impl Database {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::Error;
     use std::process::Command;
 
     /// Runs Fennel source through `fennel --eval`, returning trimmed stdout
@@ -281,6 +281,254 @@ mod tests {
         let id = db.insert_if(cond, then_val, else_val).await?;
         assert_eq!(db.compile(id).await?, "(if (< 3 5) (+ 10 20) 0)");
         assert_eq!(run(&db, id).await, Ok("30".into()));
+        Ok(())
+    }
+
+    /// `(fn [n] (if (< n 2) 1 (* n (fact (- n 1)))))`
+    async fn factorial(db: &Database) -> i64 {
+        let n = db.insert_variable("n").await.unwrap();
+        let two = db.insert_literal(2).await.unwrap();
+        let small = db.insert_operation("<", &[n, two]).await.unwrap();
+        let one = db.insert_literal(1).await.unwrap();
+        let fact = db.insert_variable("fact").await.unwrap();
+        let one_b = db.insert_literal(1).await.unwrap();
+        let n_minus_1 = db.insert_operation("-", &[n, one_b]).await.unwrap();
+        let rec = db.insert_call(fact, &[n_minus_1]).await.unwrap();
+        let product = db.insert_operation("*", &[n, rec]).await.unwrap();
+        let body = db.insert_if(small, one, product).await.unwrap();
+        db.insert_function(&["n"], body).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn compile_variable_is_prefixed() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let id = db.insert_variable("compile-node").await?;
+        assert_eq!(db.compile(id).await?, "al-compile-node");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn compile_unbound_variable_fails_in_fennel() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let id = db.insert_variable("nowhere").await?;
+        let err = run(&db, id).await.unwrap_err();
+        assert!(err.contains("unknown identifier: al-nowhere"), "{err}");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn compile_function_call() -> Result<()> {
+        // ((fn [x y] (- x y)) 10 3) => 7
+        let db = Database::open_in_memory().await?;
+        let x = db.insert_variable("x").await?;
+        let y = db.insert_variable("y").await?;
+        let sub = db.insert_operation("-", &[x, y]).await?;
+        let f = db.insert_function(&["x", "y"], sub).await?;
+        let ten = db.insert_literal(10).await?;
+        let three = db.insert_literal(3).await?;
+        let call = db.insert_call(f, &[ten, three]).await?;
+        assert_eq!(db.compile(f).await?, "(fn [al-x al-y] (- al-x al-y))");
+        assert_eq!(
+            db.compile(call).await?,
+            "((fn [al-x al-y] (- al-x al-y)) 10 3)"
+        );
+        assert_eq!(run(&db, call).await, Ok("7".into()));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn compile_zero_argument_function() -> Result<()> {
+        // (let [k (fn [] 42)] (k)) => 42
+        let db = Database::open_in_memory().await?;
+        let forty_two = db.insert_literal(42).await?;
+        let f = db.insert_function(&[], forty_two).await?;
+        let k = db.insert_variable("k").await?;
+        let call = db.insert_call(k, &[]).await?;
+        let id = db.insert_let(&[("k", f)], call).await?;
+        assert_eq!(
+            db.compile(id).await?,
+            "(do (var al-k nil) (set al-k (fn [] 42)) (al-k))"
+        );
+        assert_eq!(run(&db, id).await, Ok("42".into()));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn compile_callee_is_any_expression() -> Result<()> {
+        // ((if false (fn [x] x) (fn [x] (* x 2))) 21) => 42
+        let db = Database::open_in_memory().await?;
+        let cond = db.insert_bool(false).await?;
+        let x = db.insert_variable("x").await?;
+        let identity = db.insert_function(&["x"], x).await?;
+        let two = db.insert_literal(2).await?;
+        let doubled = db.insert_operation("*", &[x, two]).await?;
+        let double = db.insert_function(&["x"], doubled).await?;
+        let pick = db.insert_if(cond, identity, double).await?;
+        let arg = db.insert_literal(21).await?;
+        let call = db.insert_call(pick, &[arg]).await?;
+        assert_eq!(run(&db, call).await, Ok("42".into()));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn compile_let_name_used_twice() -> Result<()> {
+        // (let [x (+ 2 3)] (* x x)) => 25, with one variable node shared by
+        // both operands.
+        let db = Database::open_in_memory().await?;
+        let value = binop(&db, "+", 2, 3).await;
+        let x = db.insert_variable("x").await?;
+        let square = db.insert_operation("*", &[x, x]).await?;
+        let id = db.insert_let(&[("x", value)], square).await?;
+        assert_eq!(
+            db.compile(id).await?,
+            "(do (var al-x nil) (set al-x (+ 2 3)) (* al-x al-x))"
+        );
+        assert_eq!(run(&db, id).await, Ok("25".into()));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn compile_let_in_expression_position() -> Result<()> {
+        // (+ 1 (let [x 2] x)) => 3
+        let db = Database::open_in_memory().await?;
+        let one = db.insert_literal(1).await?;
+        let two = db.insert_literal(2).await?;
+        let x = db.insert_variable("x").await?;
+        let inner = db.insert_let(&[("x", two)], x).await?;
+        let sum = db.insert_operation("+", &[one, inner]).await?;
+        assert_eq!(run(&db, sum).await, Ok("3".into()));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn compile_recursive_factorial() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let f = factorial(&db).await;
+        let fact = db.insert_variable("fact").await?;
+        let ten = db.insert_literal(10).await?;
+        let call = db.insert_call(fact, &[ten]).await?;
+        let id = db.insert_let(&[("fact", f)], call).await?;
+        assert_eq!(run(&db, id).await, Ok("3628800".into()));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn compile_mutual_recursion_in_one_let() -> Result<()> {
+        // (let [even (fn [n] (if (== n 0) true (odd (- n 1))))
+        //       odd (fn [n] (if (== n 0) false (even (- n 1))))]
+        //   (even 100001))
+        // Deep enough to show the recursive calls are tail calls.
+        let db = Database::open_in_memory().await?;
+        let mut fns = Vec::new();
+        for (base, other) in [(true, "odd"), (false, "even")] {
+            let n = db.insert_variable("n").await?;
+            let zero = db.insert_literal(0).await?;
+            let is_zero = db.insert_operation("==", &[n, zero]).await?;
+            let base = db.insert_bool(base).await?;
+            let one = db.insert_literal(1).await?;
+            let pred = db.insert_operation("-", &[n, one]).await?;
+            let other = db.insert_variable(other).await?;
+            let rec = db.insert_call(other, &[pred]).await?;
+            let body = db.insert_if(is_zero, base, rec).await?;
+            fns.push(db.insert_function(&["n"], body).await?);
+        }
+        let even = db.insert_variable("even").await?;
+        let big = db.insert_literal(100_001).await?;
+        let call = db.insert_call(even, &[big]).await?;
+        let id = db
+            .insert_let(&[("even", fns[0]), ("odd", fns[1])], call)
+            .await?;
+        assert_eq!(run(&db, id).await, Ok("false".into()));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn compile_function_as_argument() -> Result<()> {
+        // (let [twice (fn [f x] (f (f x)))
+        //       inc (fn [n] (+ n 1))]
+        //   (twice inc 5)) => 7
+        let db = Database::open_in_memory().await?;
+        let f = db.insert_variable("f").await?;
+        let x = db.insert_variable("x").await?;
+        let inner = db.insert_call(f, &[x]).await?;
+        let outer = db.insert_call(f, &[inner]).await?;
+        let twice = db.insert_function(&["f", "x"], outer).await?;
+        let n = db.insert_variable("n").await?;
+        let one = db.insert_literal(1).await?;
+        let plus = db.insert_operation("+", &[n, one]).await?;
+        let inc = db.insert_function(&["n"], plus).await?;
+        let twice_ref = db.insert_variable("twice").await?;
+        let inc_ref = db.insert_variable("inc").await?;
+        let five = db.insert_literal(5).await?;
+        let call = db.insert_call(twice_ref, &[inc_ref, five]).await?;
+        let id = db
+            .insert_let(&[("twice", twice), ("inc", inc)], call)
+            .await?;
+        assert_eq!(run(&db, id).await, Ok("7".into()));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn compile_closure_captures_binding() -> Result<()> {
+        // (let [add (fn [a] (fn [b] (+ a b)))] ((add 40) 2)) => 42
+        let db = Database::open_in_memory().await?;
+        let a = db.insert_variable("a").await?;
+        let b = db.insert_variable("b").await?;
+        let sum = db.insert_operation("+", &[a, b]).await?;
+        let inner = db.insert_function(&["b"], sum).await?;
+        let add = db.insert_function(&["a"], inner).await?;
+        let add_ref = db.insert_variable("add").await?;
+        let forty = db.insert_literal(40).await?;
+        let partial = db.insert_call(add_ref, &[forty]).await?;
+        let two = db.insert_literal(2).await?;
+        let call = db.insert_call(partial, &[two]).await?;
+        let id = db.insert_let(&[("add", add)], call).await?;
+        assert_eq!(run(&db, id).await, Ok("42".into()));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn compile_inner_binding_shadows_outer() -> Result<()> {
+        // (let [x 1] ((fn [x] x) 2)) => 2
+        let db = Database::open_in_memory().await?;
+        let one = db.insert_literal(1).await?;
+        let x = db.insert_variable("x").await?;
+        let identity = db.insert_function(&["x"], x).await?;
+        let two = db.insert_literal(2).await?;
+        let call = db.insert_call(identity, &[two]).await?;
+        let id = db.insert_let(&[("x", one)], call).await?;
+        assert_eq!(run(&db, id).await, Ok("2".into()));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn compile_names_cannot_collide_with_fennel_or_lua() -> Result<()> {
+        // `length` is a Fennel special form and `string` a Lua global; the
+        // prefix keeps both usable as Al names.
+        // (let [length 3 string 4] (+ length string)) => 7
+        let db = Database::open_in_memory().await?;
+        let three = db.insert_literal(3).await?;
+        let four = db.insert_literal(4).await?;
+        let length = db.insert_variable("length").await?;
+        let string = db.insert_variable("string").await?;
+        let sum = db.insert_operation("+", &[length, string]).await?;
+        let id = db
+            .insert_let(&[("length", three), ("string", four)], sum)
+            .await?;
+        assert_eq!(run(&db, id).await, Ok("7".into()));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn compile_malformed_call_errors() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        sqlx::query("INSERT INTO entities DEFAULT VALUES")
+            .execute(&db.pool)
+            .await?;
+        sqlx::query("INSERT INTO calls (entity_id) VALUES (1)")
+            .execute(&db.pool)
+            .await?;
+        assert!(matches!(db.compile(1).await, Err(Error::MalformedNode(1))));
         Ok(())
     }
 }

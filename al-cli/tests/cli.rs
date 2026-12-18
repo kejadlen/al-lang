@@ -293,3 +293,165 @@ fn negative_literals_compile_and_run() {
     );
     assert_eq!(String::from_utf8(fennel.stdout).unwrap().trim(), "-4");
 }
+
+/// Runs one `al` command that must succeed, returning trimmed stdout (for
+/// insert commands, the new entity ID).
+fn al_ok(db_path: &str, args: &[&str]) -> String {
+    let output = al_with_db(db_path).args(args).output().unwrap();
+    assert!(
+        output.status.success(),
+        "al {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap().trim().to_string()
+}
+
+/// Inserts `(let [fact (fn [n] (if (< n 2) 1 (* n (fact (- n 1)))))] (fact 10))`
+/// and returns the let's ID.
+fn insert_factorial_program(db: &str) -> String {
+    let n = al_ok(db, &["insert-variable", "n"]);
+    let two = al_ok(db, &["insert-literal", "2"]);
+    let small = al_ok(db, &["insert-operation", "<", &n, &two]);
+    let one = al_ok(db, &["insert-literal", "1"]);
+    let n_minus_1 = al_ok(db, &["insert-operation", "-", &n, &one]);
+    let fact = al_ok(db, &["insert-variable", "fact"]);
+    let rec = al_ok(db, &["insert-call", &fact, &n_minus_1]);
+    let product = al_ok(db, &["insert-operation", "*", &n, &rec]);
+    let body = al_ok(db, &["insert-if", &small, &one, &product]);
+    let f = al_ok(db, &["insert-function", "n", "--body", &body]);
+    let ten = al_ok(db, &["insert-literal", "10"]);
+    let call = al_ok(db, &["insert-call", &fact, &ten]);
+    al_ok(db, &["insert-let", &format!("fact={f}"), "--body", &call])
+}
+
+#[test]
+fn recursive_factorial_built_with_cli() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("test.db");
+    let db = db.to_str().unwrap();
+
+    let id = insert_factorial_program(db);
+
+    assert_eq!(
+        al_ok(db, &["show", &id]),
+        "(let [fact (fn [n] (if (< n 2) 1 (* n (fact (- n 1)))))] (fact 10))"
+    );
+    let src = al_ok(db, &["compile", &id]);
+    assert_eq!(run_fennel(src.as_bytes()), "3628800");
+}
+
+#[test]
+fn function_passed_as_argument() {
+    // (let [twice (fn [f x] (f (f x))) inc (fn [n] (+ n 1))] (twice inc 5))
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("test.db");
+    let db = db.to_str().unwrap();
+
+    let f = al_ok(db, &["insert-variable", "f"]);
+    let x = al_ok(db, &["insert-variable", "x"]);
+    let inner = al_ok(db, &["insert-call", &f, &x]);
+    let outer = al_ok(db, &["insert-call", &f, &inner]);
+    let twice = al_ok(db, &["insert-function", "f", "x", "--body", &outer]);
+    let n = al_ok(db, &["insert-variable", "n"]);
+    let one = al_ok(db, &["insert-literal", "1"]);
+    let plus = al_ok(db, &["insert-operation", "+", &n, &one]);
+    let inc = al_ok(db, &["insert-function", "n", "--body", &plus]);
+    let twice_ref = al_ok(db, &["insert-variable", "twice"]);
+    let inc_ref = al_ok(db, &["insert-variable", "inc"]);
+    let five = al_ok(db, &["insert-literal", "5"]);
+    let call = al_ok(db, &["insert-call", &twice_ref, &inc_ref, &five]);
+    let id = al_ok(
+        db,
+        &[
+            "insert-let",
+            &format!("twice={twice}"),
+            &format!("inc={inc}"),
+            "--body",
+            &call,
+        ],
+    );
+
+    assert_eq!(
+        al_ok(db, &["show", &id]),
+        "(let [twice (fn [f x] (f (f x))) inc (fn [n] (+ n 1))] (twice inc 5))"
+    );
+    let src = al_ok(db, &["compile", &id]);
+    assert_eq!(run_fennel(src.as_bytes()), "7");
+}
+
+#[test]
+fn let_name_used_twice() {
+    // (let [x (+ 2 3)] (* x x)) => 25
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("test.db");
+    let db = db.to_str().unwrap();
+
+    let two = al_ok(db, &["insert-literal", "2"]);
+    let three = al_ok(db, &["insert-literal", "3"]);
+    let value = al_ok(db, &["insert-operation", "+", &two, &three]);
+    let x1 = al_ok(db, &["insert-variable", "x"]);
+    let x2 = al_ok(db, &["insert-variable", "x"]);
+    let square = al_ok(db, &["insert-operation", "*", &x1, &x2]);
+    let id = al_ok(
+        db,
+        &["insert-let", &format!("x={value}"), "--body", &square],
+    );
+
+    assert_eq!(al_ok(db, &["show", &id]), "(let [x (+ 2 3)] (* x x))");
+    let src = al_ok(db, &["compile", &id]);
+    assert_eq!(run_fennel(src.as_bytes()), "25");
+}
+
+#[test]
+fn export_function_kinds_loads_in_fennel() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("test.db");
+    let db = db.to_str().unwrap();
+
+    let id = insert_factorial_program(db);
+    let src = al_ok(db, &["export", &id]);
+
+    // let -> names and values; fn -> params and body; call -> callee and
+    // args; var -> name.
+    let expr = "(let [fact (. t.children 1)
+                      call (. t.children 2)]
+                  (print t.kind (. t.names 1) (length t.children)
+                         fact.kind (. fact.params 1) (. fact.children 1 :kind)
+                         call.kind (. call.children 1 :kind) (. call.children 1 :name)
+                         (. call.children 2 :value)))";
+    let fennel = Command::new("fennel")
+        .args(["-e", &format!("(let [t {src}] {expr})")])
+        .output()
+        .unwrap();
+    assert!(
+        fennel.status.success(),
+        "{}",
+        String::from_utf8_lossy(&fennel.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(fennel.stdout).unwrap().trim(),
+        "let\tfact\t2\tfn\tn\tif\tcall\tvar\tfact\t10"
+    );
+}
+
+#[test]
+fn insert_function_kinds_reject_bad_input() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("test.db");
+    let db = db.to_str().unwrap();
+
+    let one = al_ok(db, &["insert-literal", "1"]);
+    for args in [
+        vec!["insert-variable", "Bad_Name"],
+        vec!["insert-variable", "fn"],
+        vec!["insert-function", "x", "x", "--body", &one],
+        vec!["insert-function", "x"],
+        vec!["insert-call", "999"],
+        vec!["insert-let", "--body", &one],
+        vec!["insert-let", "x", "--body", &one],
+        vec!["insert-let", "x=999", "--body", &one],
+    ] {
+        let output = al_with_db(db).args(&args).output().unwrap();
+        assert!(!output.status.success(), "al {args:?} should fail");
+    }
+}

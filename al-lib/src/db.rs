@@ -1,6 +1,8 @@
 use std::fmt;
 
-use sqlx::SqlitePool;
+use sqlx::{SqliteConnection, SqlitePool};
+
+use crate::name::{Name, NameError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Operator {
@@ -75,8 +77,18 @@ pub enum Error {
     NonexistentChild(i64),
     #[error("entity not found: {0}")]
     EntityNotFound(i64),
-    #[error("no component: entity {0} has no literal or operation component")]
+    #[error("no component: entity {0} is not any kind of node")]
     NoComponent(i64),
+    #[error(transparent)]
+    InvalidName(#[from] NameError),
+    #[error(
+        "duplicate name {0}: each parameter of a function, and each name a let binds, must differ"
+    )]
+    DuplicateName(Name),
+    #[error("empty let: a let must bind at least one name")]
+    EmptyLet,
+    #[error("malformed node: entity {0} has the wrong number of children or names for its kind")]
+    MalformedNode(i64),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -127,11 +139,34 @@ impl Database {
                 operator TEXT NOT NULL CHECK(operator IN ('+', '-', '*', '/', '==', '!=', '<', '>', '<=', '>='))
             );
 
+            CREATE TABLE IF NOT EXISTS functions (
+                entity_id INTEGER PRIMARY KEY REFERENCES entities(id)
+            );
+
+            CREATE TABLE IF NOT EXISTS variables (
+                entity_id INTEGER PRIMARY KEY REFERENCES entities(id)
+            );
+
+            CREATE TABLE IF NOT EXISTS calls (
+                entity_id INTEGER PRIMARY KEY REFERENCES entities(id)
+            );
+
+            CREATE TABLE IF NOT EXISTS lets (
+                entity_id INTEGER PRIMARY KEY REFERENCES entities(id)
+            );
+
             CREATE TABLE IF NOT EXISTS children (
                 parent_id INTEGER NOT NULL REFERENCES entities(id),
                 child_id INTEGER NOT NULL REFERENCES entities(id),
                 position INTEGER NOT NULL,
                 UNIQUE(parent_id, position)
+            );
+
+            CREATE TABLE IF NOT EXISTS names (
+                entity_id INTEGER NOT NULL REFERENCES entities(id),
+                position INTEGER NOT NULL,
+                name TEXT NOT NULL,
+                UNIQUE(entity_id, position)
             );",
         )
         .execute(&self.pool)
@@ -141,45 +176,25 @@ impl Database {
 
     pub async fn insert_literal(&self, value: i64) -> Result<i64> {
         let mut tx = self.pool.begin().await?;
-
-        sqlx::query("INSERT INTO entities DEFAULT VALUES")
-            .execute(&mut *tx)
-            .await?;
-
-        let entity_id: i64 = sqlx::query_scalar("SELECT last_insert_rowid()")
-            .fetch_one(&mut *tx)
-            .await?;
-
+        let entity_id = new_entity(&mut tx, &[], &[]).await?;
         sqlx::query("INSERT INTO literals (entity_id, value) VALUES (?, ?)")
             .bind(entity_id)
             .bind(value)
             .execute(&mut *tx)
             .await?;
-
         tx.commit().await?;
-
         Ok(entity_id)
     }
 
     pub async fn insert_bool(&self, value: bool) -> Result<i64> {
         let mut tx = self.pool.begin().await?;
-
-        sqlx::query("INSERT INTO entities DEFAULT VALUES")
-            .execute(&mut *tx)
-            .await?;
-
-        let entity_id: i64 = sqlx::query_scalar("SELECT last_insert_rowid()")
-            .fetch_one(&mut *tx)
-            .await?;
-
+        let entity_id = new_entity(&mut tx, &[], &[]).await?;
         sqlx::query("INSERT INTO booleans (entity_id, value) VALUES (?, ?)")
             .bind(entity_id)
             .bind(value as i64)
             .execute(&mut *tx)
             .await?;
-
         tx.commit().await?;
-
         Ok(entity_id)
     }
 
@@ -189,50 +204,8 @@ impl Database {
         then_branch: i64,
         else_branch: i64,
     ) -> Result<i64> {
-        let child_ids = [condition, then_branch, else_branch];
-
-        let mut tx = self.pool.begin().await?;
-
-        // Validate all child IDs exist
-        for &child_id in &child_ids {
-            let exists: Option<i64> = sqlx::query_scalar("SELECT id FROM entities WHERE id = ?")
-                .bind(child_id)
-                .fetch_optional(&mut *tx)
-                .await?;
-
-            if exists.is_none() {
-                return Err(Error::NonexistentChild(child_id));
-            }
-        }
-
-        // Create entity
-        sqlx::query("INSERT INTO entities DEFAULT VALUES")
-            .execute(&mut *tx)
-            .await?;
-
-        let entity_id: i64 = sqlx::query_scalar("SELECT last_insert_rowid()")
-            .fetch_one(&mut *tx)
-            .await?;
-
-        // Create conditional component
-        sqlx::query("INSERT INTO conditionals (entity_id) VALUES (?)")
-            .bind(entity_id)
-            .execute(&mut *tx)
-            .await?;
-
-        // Create child relationships
-        for (position, &child_id) in child_ids.iter().enumerate() {
-            sqlx::query("INSERT INTO children (parent_id, child_id, position) VALUES (?, ?, ?)")
-                .bind(entity_id)
-                .bind(child_id)
-                .bind(position as i64)
-                .execute(&mut *tx)
-                .await?;
-        }
-
-        tx.commit().await?;
-
-        Ok(entity_id)
+        self.insert_marked("conditionals", &[condition, then_branch, else_branch], &[])
+            .await
     }
 
     pub async fn insert_operation(&self, operator: &str, children: &[i64]) -> Result<i64> {
@@ -250,136 +223,119 @@ impl Database {
         }
 
         let mut tx = self.pool.begin().await?;
-
-        // Validate all child IDs exist
-        for &child_id in children {
-            let exists: Option<i64> = sqlx::query_scalar("SELECT id FROM entities WHERE id = ?")
-                .bind(child_id)
-                .fetch_optional(&mut *tx)
-                .await?;
-
-            if exists.is_none() {
-                return Err(Error::NonexistentChild(child_id));
-            }
-        }
-
-        // Create entity
-        sqlx::query("INSERT INTO entities DEFAULT VALUES")
-            .execute(&mut *tx)
-            .await?;
-
-        let entity_id: i64 = sqlx::query_scalar("SELECT last_insert_rowid()")
-            .fetch_one(&mut *tx)
-            .await?;
-
-        // Create operation component
+        let entity_id = new_entity(&mut tx, children, &[]).await?;
         sqlx::query("INSERT INTO operations (entity_id, operator) VALUES (?, ?)")
             .bind(entity_id)
             .bind(operator)
             .execute(&mut *tx)
             .await?;
-
-        // Create child relationships
-        for (position, &child_id) in children.iter().enumerate() {
-            sqlx::query("INSERT INTO children (parent_id, child_id, position) VALUES (?, ?, ?)")
-                .bind(entity_id)
-                .bind(child_id)
-                .bind(position as i64)
-                .execute(&mut *tx)
-                .await?;
-        }
-
         tx.commit().await?;
-
         Ok(entity_id)
     }
 
-    pub async fn show(&self, entity_id: i64) -> Result<String> {
-        // Try to fetch literal value
-        let literal_value: Option<i64> =
-            sqlx::query_scalar("SELECT value FROM literals WHERE entity_id = ?")
-                .bind(entity_id)
-                .fetch_optional(&self.pool)
-                .await?;
+    /// Inserts `(fn [params...] body)`. Parameters must be distinct names.
+    pub async fn insert_function(&self, params: &[&str], body: i64) -> Result<i64> {
+        let params = distinct_names(params)?;
+        self.insert_marked("functions", &[body], &params).await
+    }
 
-        if let Some(value) = literal_value {
-            return Ok(value.to_string());
+    /// Inserts a reference to the nearest enclosing binding of `name`.
+    pub async fn insert_variable(&self, name: &str) -> Result<i64> {
+        let name: Name = name.parse()?;
+        self.insert_marked("variables", &[], &[name]).await
+    }
+
+    /// Inserts `(callee args...)`. The callee is any expression.
+    pub async fn insert_call(&self, callee: i64, args: &[i64]) -> Result<i64> {
+        let children: Vec<i64> = std::iter::once(callee)
+            .chain(args.iter().copied())
+            .collect();
+        self.insert_marked("calls", &children, &[]).await
+    }
+
+    /// Inserts `(let [name value ...] body)`.
+    ///
+    /// Every let is recursive: each bound name is in scope in every value and
+    /// in the body, so bindings can refer to themselves and to each other.
+    /// Values are evaluated in order; one that uses a name before its value
+    /// is evaluated sees `nil`, so forward references belong inside `fn`s.
+    pub async fn insert_let(&self, bindings: &[(&str, i64)], body: i64) -> Result<i64> {
+        if bindings.is_empty() {
+            return Err(Error::EmptyLet);
         }
+        let names: Vec<&str> = bindings.iter().map(|(name, _)| *name).collect();
+        let names = distinct_names(&names)?;
+        let children: Vec<i64> = bindings
+            .iter()
+            .map(|(_, value)| *value)
+            .chain(std::iter::once(body))
+            .collect();
+        self.insert_marked("lets", &children, &names).await
+    }
 
-        // Try to fetch boolean value
-        let boolean_value: Option<i64> =
-            sqlx::query_scalar("SELECT value FROM booleans WHERE entity_id = ?")
-                .bind(entity_id)
-                .fetch_optional(&self.pool)
-                .await?;
-
-        if let Some(value) = boolean_value {
-            return Ok(if value != 0 { "true" } else { "false" }.to_string());
-        }
-
-        // Try to fetch operation
-        let operator: Option<String> =
-            sqlx::query_scalar("SELECT operator FROM operations WHERE entity_id = ?")
-                .bind(entity_id)
-                .fetch_optional(&self.pool)
-                .await?;
-
-        if let Some(op) = operator {
-            // Get children ordered by position
-            let children: Vec<i64> = sqlx::query_scalar(
-                "SELECT child_id FROM children WHERE parent_id = ? ORDER BY position",
-            )
+    /// Inserts a node whose kind is a marker table with no columns of its own.
+    async fn insert_marked(&self, table: &str, children: &[i64], names: &[Name]) -> Result<i64> {
+        let mut tx = self.pool.begin().await?;
+        let entity_id = new_entity(&mut tx, children, names).await?;
+        // `table` is always one of this module's literal table names.
+        sqlx::query(&format!("INSERT INTO {table} (entity_id) VALUES (?)"))
             .bind(entity_id)
-            .fetch_all(&self.pool)
+            .execute(&mut *tx)
             .await?;
+        tx.commit().await?;
+        Ok(entity_id)
+    }
+}
 
-            // Recursively show each child
-            let mut child_strs = Vec::new();
-            for child_id in children {
-                let child_str = Box::pin(self.show(child_id)).await?;
-                child_strs.push(child_str);
-            }
-
-            // Build the operation string
-            Ok(format!("({} {})", op, child_strs.join(" ")))
-        } else {
-            // Try to fetch conditional
-            let is_conditional: Option<i64> =
-                sqlx::query_scalar("SELECT entity_id FROM conditionals WHERE entity_id = ?")
-                    .bind(entity_id)
-                    .fetch_optional(&self.pool)
-                    .await?;
-
-            if is_conditional.is_some() {
-                let children: Vec<i64> = sqlx::query_scalar(
-                    "SELECT child_id FROM children WHERE parent_id = ? ORDER BY position",
-                )
-                .bind(entity_id)
-                .fetch_all(&self.pool)
-                .await?;
-
-                let cond_str = Box::pin(self.show(children[0])).await?;
-                let then_str = Box::pin(self.show(children[1])).await?;
-                let else_str = Box::pin(self.show(children[2])).await?;
-
-                return Ok(format!("(if {} {} {})", cond_str, then_str, else_str));
-            }
-
-            // Check if entity exists
-            let entity_exists: Option<i64> =
-                sqlx::query_scalar("SELECT id FROM entities WHERE id = ?")
-                    .bind(entity_id)
-                    .fetch_optional(&self.pool)
-                    .await?;
-
-            if entity_exists.is_none() {
-                return Err(Error::EntityNotFound(entity_id));
-            }
-
-            // Entity exists but has no literal or operation component
-            Err(Error::NoComponent(entity_id))
+/// Creates an entity with the given positional children and names, after
+/// checking that every child exists.
+async fn new_entity(conn: &mut SqliteConnection, children: &[i64], names: &[Name]) -> Result<i64> {
+    for &child_id in children {
+        let exists: Option<i64> = sqlx::query_scalar("SELECT id FROM entities WHERE id = ?")
+            .bind(child_id)
+            .fetch_optional(&mut *conn)
+            .await?;
+        if exists.is_none() {
+            return Err(Error::NonexistentChild(child_id));
         }
     }
+
+    sqlx::query("INSERT INTO entities DEFAULT VALUES")
+        .execute(&mut *conn)
+        .await?;
+    let entity_id: i64 = sqlx::query_scalar("SELECT last_insert_rowid()")
+        .fetch_one(&mut *conn)
+        .await?;
+
+    for (position, &child_id) in children.iter().enumerate() {
+        sqlx::query("INSERT INTO children (parent_id, child_id, position) VALUES (?, ?, ?)")
+            .bind(entity_id)
+            .bind(child_id)
+            .bind(position as i64)
+            .execute(&mut *conn)
+            .await?;
+    }
+    for (position, name) in names.iter().enumerate() {
+        sqlx::query("INSERT INTO names (entity_id, position, name) VALUES (?, ?, ?)")
+            .bind(entity_id)
+            .bind(position as i64)
+            .bind(name.as_str())
+            .execute(&mut *conn)
+            .await?;
+    }
+    Ok(entity_id)
+}
+
+fn distinct_names(names: &[&str]) -> Result<Vec<Name>> {
+    let mut out: Vec<Name> = Vec::with_capacity(names.len());
+    for s in names {
+        let name: Name = s.parse()?;
+        if out.contains(&name) {
+            return Err(Error::DuplicateName(name));
+        }
+        out.push(name);
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -400,11 +356,16 @@ mod tests {
             tables,
             vec![
                 "booleans",
+                "calls",
                 "children",
                 "conditionals",
                 "entities",
+                "functions",
+                "lets",
                 "literals",
-                "operations"
+                "names",
+                "operations",
+                "variables"
             ]
         );
         Ok(())
@@ -627,6 +588,138 @@ mod tests {
         let else_val = db.insert_literal(0).await?;
         let if_node = db.insert_if(cond, then_val, else_val).await?;
         assert_eq!(db.show(if_node).await?, "(if (== 1 2) 42 0)");
+        Ok(())
+    }
+
+    async fn stored_names(db: &Database, id: i64) -> Vec<String> {
+        sqlx::query_scalar("SELECT name FROM names WHERE entity_id = ? ORDER BY position")
+            .bind(id)
+            .fetch_all(&db.pool)
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn insert_function_stores_params_in_order() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let body = db.insert_variable("acc").await?;
+        let f = db.insert_function(&["xs", "acc"], body).await?;
+        assert_eq!(stored_names(&db, f).await, ["xs", "acc"]);
+        assert_eq!(stored_names(&db, body).await, ["acc"]);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn insert_function_allows_no_params() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let body = db.insert_literal(1).await?;
+        let f = db.insert_function(&[], body).await?;
+        assert_eq!(stored_names(&db, f).await, Vec::<String>::new());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn insert_function_rejects_duplicate_params() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let body = db.insert_literal(1).await?;
+        let result = db.insert_function(&["x", "y", "x"], body).await;
+        assert!(matches!(result, Err(Error::DuplicateName(n)) if n.as_str() == "x"));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn insert_function_rejects_invalid_param() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let body = db.insert_literal(1).await?;
+        let result = db.insert_function(&["ok", "Not-ok"], body).await;
+        assert!(matches!(result, Err(Error::InvalidName(_))));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn insert_function_rejects_nonexistent_body() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let result = db.insert_function(&["x"], 999).await;
+        assert!(matches!(result, Err(Error::NonexistentChild(999))));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn insert_variable_rejects_reserved_and_malformed_names() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        for bad in ["let", "true", "x_y", ""] {
+            assert!(
+                matches!(db.insert_variable(bad).await, Err(Error::InvalidName(_))),
+                "{bad:?}"
+            );
+        }
+        // Nothing was inserted for the rejected names.
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM entities")
+            .fetch_one(&db.pool)
+            .await?;
+        assert_eq!(count, 0);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn insert_call_rejects_nonexistent_children() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let f = db.insert_variable("f").await?;
+        assert!(matches!(
+            db.insert_call(999, &[f]).await,
+            Err(Error::NonexistentChild(999))
+        ));
+        assert!(matches!(
+            db.insert_call(f, &[998]).await,
+            Err(Error::NonexistentChild(998))
+        ));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn insert_let_stores_values_then_body() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let a = db.insert_literal(1).await?;
+        let b = db.insert_literal(2).await?;
+        let body = db.insert_variable("a").await?;
+        let id = db.insert_let(&[("a", a), ("b", b)], body).await?;
+        assert_eq!(stored_names(&db, id).await, ["a", "b"]);
+        let children: Vec<i64> = sqlx::query_scalar(
+            "SELECT child_id FROM children WHERE parent_id = ? ORDER BY position",
+        )
+        .bind(id)
+        .fetch_all(&db.pool)
+        .await?;
+        assert_eq!(children, [a, b, body]);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn insert_let_rejects_empty_bindings() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let body = db.insert_literal(1).await?;
+        assert!(matches!(
+            db.insert_let(&[], body).await,
+            Err(Error::EmptyLet)
+        ));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn insert_let_rejects_duplicate_names() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let v = db.insert_literal(1).await?;
+        let result = db.insert_let(&[("a", v), ("a", v)], v).await;
+        assert!(matches!(result, Err(Error::DuplicateName(_))));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn insert_let_rejects_nonexistent_value() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let body = db.insert_literal(1).await?;
+        let result = db.insert_let(&[("a", 999)], body).await;
+        assert!(matches!(result, Err(Error::NonexistentChild(999))));
         Ok(())
     }
 }

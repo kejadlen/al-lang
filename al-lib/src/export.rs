@@ -2,14 +2,29 @@
 //!
 //! See "Contracts (milestone 1)" in docs/plans/2026-12-18-bootstrap-design.md.
 
-use crate::db::{Database, Error, Result};
+use crate::db::{Database, Result};
+use crate::name::Name;
+use crate::node::Node;
+
+/// `["a" "b"]`. Names are kebab-case, so they need no escaping.
+fn name_list(names: &[&Name]) -> String {
+    let quoted: Vec<String> = names.iter().map(|n| format!("\"{n}\"")).collect();
+    format!("[{}]", quoted.join(" "))
+}
 
 impl Database {
     /// Returns the subtree rooted at `entity_id` as a Fennel table literal.
     ///
-    /// Every node has `:kind` (`:int`, `:bool`, `:op`, `:if`). Leaves carry
-    /// `:value` and no `:children`; operators carry `:op`; children are
-    /// positional, in the store's `children` order.
+    /// Every node has `:kind`. Leaves (`:int`, `:bool`, `:var`) have no
+    /// `:children`; literals carry `:value` and variables carry `:name`.
+    /// The other kinds have positional `:children` in the store's order:
+    ///
+    /// - `:op` carries `:op`; its children are the operands.
+    /// - `:if` has children condition, then, else.
+    /// - `:fn` carries `:params`, a sequence of names; its child is the body.
+    /// - `:call` has the callee, then the arguments.
+    /// - `:let` carries `:names`; its children are one value per name, in
+    ///   the same order, then the body.
     pub async fn export(&self, entity_id: i64) -> Result<String> {
         let mut out = String::new();
         self.export_node(entity_id, 0, &mut out).await?;
@@ -17,62 +32,52 @@ impl Database {
     }
 
     async fn export_node(&self, entity_id: i64, indent: usize, out: &mut String) -> Result<()> {
-        let int: Option<i64> = sqlx::query_scalar("SELECT value FROM literals WHERE entity_id = ?")
-            .bind(entity_id)
-            .fetch_optional(&self.pool)
-            .await?;
-        if let Some(v) = int {
-            out.push_str(&format!("{{:kind :int :value {v}}}"));
-            return Ok(());
-        }
-
-        let boolean: Option<i64> =
-            sqlx::query_scalar("SELECT value FROM booleans WHERE entity_id = ?")
-                .bind(entity_id)
-                .fetch_optional(&self.pool)
-                .await?;
-        if let Some(v) = boolean {
-            let v = if v != 0 { "true" } else { "false" };
-            out.push_str(&format!("{{:kind :bool :value {v}}}"));
-            return Ok(());
-        }
-
-        let op: Option<String> =
-            sqlx::query_scalar("SELECT operator FROM operations WHERE entity_id = ?")
-                .bind(entity_id)
-                .fetch_optional(&self.pool)
-                .await?;
-        let head = if let Some(op) = op {
+        let (head, children) = match self.node(entity_id).await? {
+            Node::Int(v) => {
+                out.push_str(&format!("{{:kind :int :value {v}}}"));
+                return Ok(());
+            }
+            Node::Bool(v) => {
+                out.push_str(&format!("{{:kind :bool :value {v}}}"));
+                return Ok(());
+            }
+            Node::Var(name) => {
+                out.push_str(&format!("{{:kind :var :name \"{name}\"}}"));
+                return Ok(());
+            }
             // Operators are from a fixed CHECK list, so need no escaping.
-            format!("{{:kind :op :op \"{op}\"")
-        } else {
-            let cond: Option<i64> =
-                sqlx::query_scalar("SELECT entity_id FROM conditionals WHERE entity_id = ?")
-                    .bind(entity_id)
-                    .fetch_optional(&self.pool)
-                    .await?;
-            if cond.is_some() {
-                "{:kind :if".to_string()
-            } else {
-                let exists: Option<i64> =
-                    sqlx::query_scalar("SELECT id FROM entities WHERE id = ?")
-                        .bind(entity_id)
-                        .fetch_optional(&self.pool)
-                        .await?;
-                return Err(if exists.is_none() {
-                    Error::EntityNotFound(entity_id)
-                } else {
-                    Error::NoComponent(entity_id)
-                });
+            Node::Op { op, operands } => (format!("{{:kind :op :op \"{op}\""), operands),
+            Node::If {
+                condition,
+                then_branch,
+                else_branch,
+            } => (
+                "{:kind :if".to_string(),
+                vec![condition, then_branch, else_branch],
+            ),
+            Node::Fn { params, body } => {
+                let params: Vec<&Name> = params.iter().collect();
+                (
+                    format!("{{:kind :fn :params {}", name_list(&params)),
+                    vec![body],
+                )
+            }
+            Node::Call { callee, args } => (
+                "{:kind :call".to_string(),
+                std::iter::once(callee).chain(args).collect(),
+            ),
+            Node::Let { bindings, body } => {
+                let names: Vec<&Name> = bindings.iter().map(|(name, _)| name).collect();
+                (
+                    format!("{{:kind :let :names {}", name_list(&names)),
+                    bindings
+                        .iter()
+                        .map(|(_, value)| *value)
+                        .chain(std::iter::once(body))
+                        .collect(),
+                )
             }
         };
-
-        let children: Vec<i64> = sqlx::query_scalar(
-            "SELECT child_id FROM children WHERE parent_id = ? ORDER BY position",
-        )
-        .bind(entity_id)
-        .fetch_all(&self.pool)
-        .await?;
 
         out.push_str(&head);
         out.push('\n');
@@ -93,6 +98,7 @@ impl Database {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::Error;
     use std::io::Write;
     use std::process::{Command, Stdio};
 
@@ -197,6 +203,97 @@ mod tests {
             db.export(99).await,
             Err(Error::EntityNotFound(99))
         ));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn export_var() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let id = db.insert_variable("compile-node").await?;
+        let s = db.export(id).await?;
+        assert_eq!(s, r#"{:kind :var :name "compile-node"}"#);
+        assert_eq!(
+            fennel_eval(&s, "(.. t.kind \" \" t.name \" \" (tostring t.children))"),
+            "var compile-node nil"
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn export_fn() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let y = db.insert_variable("y").await?;
+        let f = db.insert_function(&["x", "y"], y).await?;
+        let s = db.export(f).await?;
+        assert_eq!(
+            s,
+            r#"{:kind :fn :params ["x" "y"]
+ :children [{:kind :var :name "y"}]}"#
+        );
+        assert_eq!(
+            fennel_eval(
+                &s,
+                "(.. t.kind (length t.params) (. t.params 1) (. t.params 2) (length t.children) (. t.children 1 :name))"
+            ),
+            "fn2xy1y"
+        );
+
+        let one = db.insert_literal(1).await?;
+        let thunk = db.insert_function(&[], one).await?;
+        let s = db.export(thunk).await?;
+        assert!(s.starts_with("{:kind :fn :params []\n"), "{s}");
+        assert_eq!(fennel_eval(&s, "(length t.params)"), "0");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn export_call() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let f = db.insert_variable("f").await?;
+        let one = db.insert_literal(1).await?;
+        let two = db.insert_literal(2).await?;
+        let call = db.insert_call(f, &[one, two]).await?;
+        let s = db.export(call).await?;
+        assert_eq!(
+            s,
+            r#"{:kind :call
+ :children [{:kind :var :name "f"}
+            {:kind :int :value 1}
+            {:kind :int :value 2}]}"#
+        );
+        assert_eq!(
+            fennel_eval(
+                &s,
+                "(.. t.kind (length t.children) (. t.children 1 :name) (. t.children 3 :value))"
+            ),
+            "call3f2"
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn export_let() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let one = db.insert_literal(1).await?;
+        let two = db.insert_literal(2).await?;
+        let a = db.insert_variable("a").await?;
+        let id = db.insert_let(&[("a", one), ("b", two)], a).await?;
+        let s = db.export(id).await?;
+        assert_eq!(
+            s,
+            r#"{:kind :let :names ["a" "b"]
+ :children [{:kind :int :value 1}
+            {:kind :int :value 2}
+            {:kind :var :name "a"}]}"#
+        );
+        // Value i pairs with name i; the body follows the last value.
+        assert_eq!(
+            fennel_eval(
+                &s,
+                "(.. (. t.names 1) (. t.children 1 :value) (. t.names 2) (. t.children 2 :value) (. t.children (+ 1 (length t.names)) :kind))"
+            ),
+            "a1b2var"
+        );
         Ok(())
     }
 }
