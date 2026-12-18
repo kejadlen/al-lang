@@ -1,0 +1,15 @@
+[package]
+name = "al-bootstrap"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "build-compiler"
+path = "src/main.rs"
+
+[dependencies]
+al-lib = { path = "../al-lib" }
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile = "*"

@@ -45,7 +45,7 @@ impl StringOp {
     }
 
     /// The Fennel expression for this operation applied to compiled `args`.
-    pub(crate) fn fennel(self, args: &[String]) -> String {
+    pub fn fennel(self, args: &[String]) -> String {
         match self {
             Self::Concat => format!("(.. {})", args.join(" ")),
             Self::IntToString => format!("(tostring {})", args[0]),
