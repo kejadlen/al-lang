@@ -36,6 +36,11 @@ enum Commands {
         /// The entity ID to export
         entity_id: i64,
     },
+    /// Compile an entity to a Fennel expression
+    Compile {
+        /// The entity ID to compile
+        entity_id: i64,
+    },
     /// Show the textual representation of an entity
     Show {
         /// The entity ID to show
@@ -85,6 +90,10 @@ async fn main() -> color_eyre::Result<()> {
         }
         Commands::Export { entity_id } => {
             let result = db.export(entity_id).await?;
+            println!("{}", result);
+        }
+        Commands::Compile { entity_id } => {
+            let result = db.compile(entity_id).await?;
             println!("{}", result);
         }
         Commands::Show { entity_id } => {
