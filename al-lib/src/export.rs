@@ -13,6 +13,17 @@ fn name_list(names: &[&Name]) -> String {
     format!("[{}]", quoted.join(" "))
 }
 
+/// How an integer is written. Lua reads `9223372036854775808` as a float
+/// before negating it, so the smallest integer is written as a subtraction,
+/// which Lua evaluates on integers. The importer reads this spelling.
+fn int_literal(v: i64) -> String {
+    if v == i64::MIN {
+        "(- -9223372036854775807 1)".to_string()
+    } else {
+        v.to_string()
+    }
+}
+
 impl Database {
     /// Returns the subtree rooted at `entity_id` as a Fennel table literal.
     ///
@@ -43,7 +54,7 @@ impl Database {
     async fn export_node(&self, entity_id: i64, indent: usize, out: &mut String) -> Result<()> {
         let (head, children) = match self.node(entity_id).await? {
             Node::Int(v) => {
-                out.push_str(&format!("{{:kind :int :value {v}}}"));
+                out.push_str(&format!("{{:kind :int :value {}}}", int_literal(v)));
                 return Ok(());
             }
             Node::Bool(v) => {
@@ -347,6 +358,18 @@ mod tests {
         Ok(())
     }
 
+    #[tokio::test]
+    async fn export_writes_the_smallest_integer_so_lua_reads_an_integer() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let id = db.insert_literal(i64::MIN).await?;
+        let out = db.export(id).await?;
+        assert_eq!(out, "{:kind :int :value (- -9223372036854775807 1)}");
+        assert_eq!(
+            fennel_eval(&out, "(.. t.value \" \" (math.type t.value))"),
+            "-9223372036854775808 integer"
+        );
+        Ok(())
+    }
     #[tokio::test]
     async fn export_string_round_trips() -> Result<()> {
         let db = Database::open_in_memory().await?;

@@ -766,3 +766,28 @@ fn strings_and_lists_in_one_program() {
     let src = al_ok(db, &["compile", &root]);
     assert_eq!(run_fennel(src.as_bytes()), r#""a\", 3""#);
 }
+
+#[test]
+fn smallest_integer_stays_an_integer_through_export_show_and_import() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("test.db");
+    let db = db.to_str().unwrap();
+    let min = i64::MIN.to_string();
+
+    let id = al_ok(db, &["insert-literal", &min]);
+
+    // show
+    assert_eq!(al_ok(db, &["show", &id]), min);
+
+    // export: loads as an integer.
+    let table = al_ok(db, &["export", &id]);
+    let loaded = format!("(let [t {table}] (print t.value (math.type t.value)))");
+    assert_eq!(run_fennel(loaded.as_bytes()), format!("{min}\tinteger"));
+
+    // import: the same text comes back byte for byte, holding the same integer.
+    let file = dir.path().join("min.fnl");
+    std::fs::write(&file, &table).unwrap();
+    let again = al_ok(db, &["import", file.to_str().unwrap()]);
+    assert_eq!(al_ok(db, &["export", &again]), table);
+    assert_eq!(al_ok(db, &["show", &again]), min);
+}
