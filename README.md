@@ -24,9 +24,10 @@ Inspired by Unison's content-addressed code storage.
 - Compiles to Fennel, which runs on Lua 5.4; there is no interpreter in Rust
 - Self-hosting: the compiler is an Al program, and `just bootstrap` checks that
   it compiles itself to a fixed point
-- Toolchain written in Rust
+- Toolchain written in Rust, which stores and edits the AST but does not
+  compile it
 - A Rust library owns the SQLite schema and exposes the API for AST
-  manipulation, querying, and compilation; tools depend on the library, not the
+  manipulation, querying, and export; tools depend on the library, not the
   database directly
 - The web-based visualizer lets a human search the codebase, select nodes, and
   build a subgraph view on the fly — a custom code map, not a file browser
@@ -52,24 +53,50 @@ shape.
 
 ## Bootstrap
 
-The Al-to-Fennel compiler is itself an Al program. The pieces are:
+The Al-to-Fennel compiler is itself an Al program. Stage 0 is not Rust: it is
+`al-bootstrap/seed.fnl`, a checked-in copy of that compiler, compiled to Fennel
+by itself. The pieces are:
 
-- `al-lib` holds the stage-0 compiler (`al compile`), written in Rust.
+- `al-bootstrap/seed.fnl` is the seed. `al compile` embeds it, exports the
+  subtree, and runs the seed on the export under `fennel`. `fennel` is
+  therefore required at runtime; without it, `al compile` fails and says so.
 - The `al-bootstrap` crate holds the compiler as an Al program. Its
   `build-compiler DB-PATH` binary inserts the program through the `al-lib` API
   and prints the root entity ID. The program is a function from an exported
   tree to Fennel source.
 - `al-bootstrap/driver.fnl` loads a compiled compiler and an exported tree,
   calls one on the other, and prints the result.
-- `just bootstrap` builds the compiler into `target/bootstrap` and compiles it
-  twice with itself. It exits nonzero unless `stage2.fnl` and `stage3.fnl` are
-  byte-identical.
+- `al-bootstrap/bootstrap.sh` runs the stages. `just bootstrap` and
+  `just reseed` build and export the compiler, then call it.
 
-That equality is the fixed point: a compiler compiled by itself produces the
-same compiler again, so the Rust emitter is no longer needed to get a working
-one. The Al compiler emits exactly the text that `al compile` emits, so
-`stage1.fnl` and `stage2.fnl` are identical too, and a test compares the two
-compilers' output on example programs that cover the language.
+`just bootstrap` compiles the compiler with the seed (stage 1), compiles it
+again with that result (stage 2), and once more (stage 3). It writes the stages
+to `target/bootstrap` and exits nonzero unless `stage2.fnl` and `stage3.fnl`
+are byte-identical and equal to the seed. The first equality is the fixed
+point: a compiler compiled by itself produces the same compiler again. The
+second means the seed is current. Comparisons ignore the seed's `;;` header.
+
+### Changing the compiler
+
+The seed is generated, so a change to the compiler's source
+(`al-bootstrap/src/compiler.rs`) leaves it stale, and `just bootstrap` fails
+and tells you to reseed:
+
+1. Edit the compiler.
+2. Run `just reseed`. It compiles the compiler with the seed, then with each
+   result, until a compiler compiles itself to itself, and writes that to
+   `al-bootstrap/seed.fnl`. It gives up after five rounds.
+3. Run `just bootstrap` to confirm, and commit the new seed with the change.
+
+If the change uses something the seed can't compile, such as a new node kind
+in the compiler's own source, `just reseed` fails because the old seed's output
+doesn't load. Land the change in two steps. First teach the compiler the new
+feature without using it in its own source, and run `just reseed`, so the seed
+learns the feature. Then use the feature and run `just reseed` again. To start
+from a compiler other than the seed, pass its path:
+`just reseed path/to/compiler.fnl`. The full text is in the "When the seed
+can't compile the compiler" section of
+[al-bootstrap/bootstrap.sh](al-bootstrap/bootstrap.sh).
 
 ## Getting started
 

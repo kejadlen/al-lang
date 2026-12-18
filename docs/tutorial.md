@@ -5,7 +5,9 @@ compute `(+ (* 2 3) 1)`, a factorial, a greeting, and a list, and each time
 you will see the result by compiling the program to Fennel and running it. At
 the end you will run the compiler that Al wrote for itself.
 
-You need `cargo`, `just`, `fennel`, and `lua` 5.4 on your PATH.
+You need `cargo`, `just`, `fennel`, and `lua` 5.4 on your PATH. `al compile`
+runs Al's own compiler under `fennel`, so `fennel` is required whenever you
+compile, not only when you run the result.
 
 ## Build the CLI
 
@@ -82,7 +84,8 @@ $ al --db hello.db show 3
 
 ## Run the program
 
-The `compile` command turns a subtree into a Fennel expression and prints it:
+The `compile` command turns a subtree into a Fennel expression and prints it.
+It runs the compiler that Al wrote for itself, under `fennel`:
 
 ```
 $ al --db hello.db compile 5
@@ -282,17 +285,20 @@ This table is what Al's own compiler reads, as the next section shows.
 
 ## Run the compiler that Al wrote
 
-Al's compiler is itself an Al program. The recipe `just bootstrap` inserts it
-into a database, compiles it with `al compile`, and then uses the result to
-compile itself twice:
+Al's compiler is itself an Al program, and `al compile` runs a checked-in copy
+of it, compiled to Fennel: the seed, `al-bootstrap/seed.fnl`. The recipe
+`just bootstrap` inserts the compiler into a database and exports it. Then it
+uses the seed to compile the compiler (stage 1), uses that result to compile it
+again (stage 2), and once more (stage 3):
 
 ```
 $ just bootstrap
-bootstrap: stage2.fnl and stage3.fnl are identical (target/bootstrap)
+al-bootstrap/bootstrap.sh check al-bootstrap/seed.fnl target/bootstrap/compiler.fnl target/bootstrap
+bootstrap: the seed, stage2.fnl, and stage3.fnl are identical (target/bootstrap)
 ```
 
-The two outputs match byte for byte, so the compiler reproduces itself. The
-stages are files in `target/bootstrap`.
+The outputs match byte for byte, so the compiler reproduces itself, and the
+seed is current. The stages are files in `target/bootstrap`.
 
 Use the compiler on your factorial. Export the program, then run
 `stage2.fnl`, the compiler, on the export through `driver.fnl`:
@@ -304,7 +310,17 @@ $ fennel al-bootstrap/driver.fnl target/bootstrap/stage2.fnl fact.fnl
 ```
 
 Compare this with the output of `al compile 16` above. It is the same text,
-produced this time by a program in your database rather than by Rust.
+because `al compile` runs the same compiler, but here you ran the compiler
+built from your database instead of the checked-in seed.
+
+## Change the compiler
+
+When you change the compiler's source, `al-bootstrap/seed.fnl` goes stale, and
+`just bootstrap` fails and tells you to run `just reseed`. That recipe compiles
+the compiler until it reaches a fixed point and rewrites the seed; commit the
+new seed with your change. A change the old seed can't compile needs two
+reseeds. The Bootstrap section of the [README](../README.md#changing-the-compiler)
+describes both cases.
 
 ## Clean up
 

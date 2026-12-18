@@ -4,13 +4,13 @@
 
 Make Al self-hosting: the Al-to-Fennel compiler is itself an Al program, and it
 compiles itself. Fennel is the intermediate language and Lua 5.4 is the runtime.
-The Rust tree-walking interpreter goes away; Rust stays as the stage-0 compiler
-and as the tooling that edits the AST store.
+The Rust tree-walking interpreter goes away; Rust stays as the tooling that
+edits the AST store. Stage 0 is a checked-in seed; see [Seed](#seed).
 
 ## Capabilities
 
-1. Stage 0, in `al-lib`, compiles an AST subtree to Fennel source, and `fennel`
-   runs the result on Lua.
+1. Stage 0, the checked-in seed, compiles an AST subtree to Fennel source, and
+   `fennel` runs the result on Lua.
 2. The language grows until a compiler can be written in it: named functions,
    recursion, let bindings, strings, a list or table type, and string building.
 3. The compiler is an Al program, inserted node by node through the AST API like
@@ -25,8 +25,9 @@ Al needs no I/O primitives; see [Interactions](#interactions).
 
 - The `al-lib` store stays SQLite and stays the source of truth. It gains node
   kinds as features land.
-- `compile` in `al-lib` is the stage-0 emitter: Rust that turns a subtree into
-  Fennel source.
+- `al-bootstrap/seed.fnl` is stage 0: the self-hosted compiler, compiled by
+  itself. `al compile` runs it under `fennel`; no Rust code emits Fennel for
+  AST nodes. See [Seed](#seed).
 - `export` in `al-lib` serializes a subtree as a Fennel table literal. That
   format is the self-hosted compiler's input contract.
 - The runtime is Fennel on Lua 5.4, provided by the flake. Al primitives map
@@ -45,15 +46,16 @@ value. For the compiler, that value is its compile function.
 The following commands build and check the bootstrap:
 
 ```sh
-al compile <compiler-id> > stage1.fnl                    # stage 0, Rust
 al export <compiler-id> > compiler.fnl
-fennel driver.fnl stage1.fnl compiler.fnl > stage2.fnl   # stage 1, Lua
-fennel driver.fnl stage2.fnl compiler.fnl > stage3.fnl   # stage 2, Lua
+fennel driver.fnl seed.fnl compiler.fnl > stage1.fnl     # stage 0 compiles
+fennel driver.fnl stage1.fnl compiler.fnl > stage2.fnl   # stage 1 compiles
+fennel driver.fnl stage2.fnl compiler.fnl > stage3.fnl   # stage 2 compiles
 diff stage2.fnl stage3.fnl                               # the fixed point
+diff stage2.fnl seed.fnl                                 # the seed is current
 ```
 
-`stage1.fnl` comes from the Rust emitter and may differ textually from
-`stage2.fnl`; only stage 2 and stage 3 must match.
+`just bootstrap` runs these through `al-bootstrap/bootstrap.sh`. The seed
+should equal `stage2.fnl` and `stage3.fnl`, ignoring its `;;` header.
 
 The driver keeps parsing out of Al. Reading the export from stdin as text would
 mean writing a parser in Al, which is the step Al exists to skip:
@@ -159,10 +161,14 @@ from a table, and a missing key gives `nil`. The key is a name, so it covers
 every key of the export format: `kind`, `op`, `value`, `name`, `params`,
 `names`, and `children`.
 
-### `compile(entity_id: i64) -> Result<String>`
+### `al_bootstrap::compile::compile(db, entity_id) -> Result<String>`
 
-Returns a Fennel expression for the subtree, as the node-kinds table lists.
-Loaded with `fennel`, the expression's value is the value of the root node.
+Exports the subtree and runs the seed on it under `fennel`, which must be on
+`PATH`. Returns a Fennel expression for the subtree, as the node-kinds table
+lists. Loaded with `fennel`, the expression's value is the value of the root
+node. It lives in `al-bootstrap`, not `al-lib`, so that the dependency graph
+is `al-cli` to `al-bootstrap` to `al-lib`, and `al-lib` never depends on a file
+that tooling built on `al-lib` generates.
 
 ### `export(entity_id: i64) -> Result<String>`
 
@@ -208,7 +214,8 @@ For example, `(let [double (fn [n] (* n 2))] (double 21))` exports as:
 
 ### CLI
 
-- `al compile <entity-id>` prints Fennel source.
+- `al compile <entity-id>` prints Fennel source. It runs the seed, so it needs
+  `fennel` on `PATH`.
 - `al export <entity-id>` prints the table literal.
 - `al eval` is removed.
 - `al insert-*` has one command per node kind; `al --help` lists them.
@@ -220,13 +227,38 @@ Lua 5.4. nixpkgs has no top-level `fennel`.
 
 ## Testing
 
-Each existing `eval` test becomes a compile test: compile the program, run it
+Each existing `eval` test became a compile test: compile the program, run it
 through `fennel`, and assert on the module's value. Cases involving negative
 division or division by zero change to Lua semantics.
 
-Once compile tests cover everything the `eval` tests did, delete `eval`,
-`Value`, and `Error::DivisionByZero`, and update `docs/tutorial.md` and the
-README's design decisions.
+The compile tests live in `al-bootstrap/tests/compile.rs` and go through the
+seed. `al-bootstrap/tests/bootstrap.rs` checks the fixed point, that a stale
+seed fails `just bootstrap` until `just reseed` runs, and that the in-binary
+runner prints the seed for the compiler.
+
+## Seed
+
+Stage 0 is `al-bootstrap/seed.fnl`, a file in the repository, so no other
+compiler is needed to build the first stage.
+
+`just reseed` compiles the compiler with the seed, then with each result,
+until a compiler compiles itself to itself, and writes that file to
+`al-bootstrap/seed.fnl` under a generated-file header. It gives up after five
+rounds, because a seed one change behind needs three. After any change to the
+compiler, run `just reseed` and commit the new seed with the change.
+`just bootstrap` fails with a "stale" message when you forget.
+
+A compiler change the old seed can't compile, such as one using a new node kind
+in the compiler's own source, can't be reseeded in one step, because the old
+seed's output fails to load. There is no fallback compiler. Instead, land such
+a change in two steps: teach the compiler the feature without using it in its
+own source and run `just reseed`; then use the feature and run `just reseed`
+again. `just reseed path/to/compiler.fnl` starts from another compiler.
+
+`al compile` pipes one Fennel program to `fennel -` on stdin: the embedded
+seed, bound to `compile`, applied to the exported tree. Stdin avoids temp
+files, avoids resolving paths against the working directory, and avoids
+Linux's 128 KB per-argument limit that `--eval` would hit on a large tree.
 
 ## What came next
 
