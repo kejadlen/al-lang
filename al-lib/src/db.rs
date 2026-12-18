@@ -174,6 +174,26 @@ impl Database {
                 op TEXT NOT NULL CHECK(op IN ('..', 'int->string', 'string->fennel'))
             );
 
+            CREATE TABLE IF NOT EXISTS lists (
+                entity_id INTEGER PRIMARY KEY REFERENCES entities(id)
+            );
+
+            CREATE TABLE IF NOT EXISTS indexes (
+                entity_id INTEGER PRIMARY KEY REFERENCES entities(id)
+            );
+
+            CREATE TABLE IF NOT EXISTS lengths (
+                entity_id INTEGER PRIMARY KEY REFERENCES entities(id)
+            );
+
+            CREATE TABLE IF NOT EXISTS concats (
+                entity_id INTEGER PRIMARY KEY REFERENCES entities(id)
+            );
+
+            CREATE TABLE IF NOT EXISTS fields (
+                entity_id INTEGER PRIMARY KEY REFERENCES entities(id)
+            );
+
             CREATE TABLE IF NOT EXISTS children (
                 parent_id INTEGER NOT NULL REFERENCES entities(id),
                 child_id INTEGER NOT NULL REFERENCES entities(id),
@@ -329,6 +349,37 @@ impl Database {
         Ok(entity_id)
     }
 
+    /// Inserts a list of `elements`, in order. The list may be empty.
+    pub async fn insert_list(&self, elements: &[i64]) -> Result<i64> {
+        self.insert_marked("lists", elements, &[]).await
+    }
+
+    /// Inserts the element of `list` at `index`. Indexes start at 1, as in
+    /// Lua; an index outside the list yields `nil`.
+    pub async fn insert_index(&self, list: i64, index: i64) -> Result<i64> {
+        self.insert_marked("indexes", &[list, index], &[]).await
+    }
+
+    /// Inserts the number of elements in `list`.
+    pub async fn insert_length(&self, list: i64) -> Result<i64> {
+        self.insert_marked("lengths", &[list], &[]).await
+    }
+
+    /// Inserts a new list holding `left`'s elements, then `right`'s.
+    /// Neither input changes, so appending one element is a concat with a
+    /// one-element list.
+    pub async fn insert_concat(&self, left: i64, right: i64) -> Result<i64> {
+        self.insert_marked("concats", &[left, right], &[]).await
+    }
+
+    /// Inserts a read of the value stored under the string key `name` in
+    /// `table`, such as `kind` in a tree loaded from `al export`. The key is
+    /// a name, so it is lowercase kebab-case.
+    pub async fn insert_field(&self, table: i64, name: &str) -> Result<i64> {
+        let name: Name = name.parse()?;
+        self.insert_marked("fields", &[table], &[name]).await
+    }
+
     /// Inserts a node whose kind is a marker table with no columns of its own.
     async fn insert_marked(&self, table: &str, children: &[i64], names: &[Name]) -> Result<i64> {
         let mut tx = self.pool.begin().await?;
@@ -414,10 +465,15 @@ mod tests {
                 "booleans",
                 "calls",
                 "children",
+                "concats",
                 "conditionals",
                 "entities",
+                "fields",
                 "functions",
+                "indexes",
+                "lengths",
                 "lets",
+                "lists",
                 "literals",
                 "names",
                 "operations",
@@ -778,6 +834,37 @@ mod tests {
         let body = db.insert_literal(1).await?;
         let result = db.insert_let(&[("a", 999)], body).await;
         assert!(matches!(result, Err(Error::NonexistentChild(999))));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn insert_list_kinds_reject_bad_input() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let one = db.insert_literal(1).await?;
+        assert!(matches!(
+            db.insert_list(&[one, 999]).await,
+            Err(Error::NonexistentChild(999))
+        ));
+        assert!(matches!(
+            db.insert_index(one, 999).await,
+            Err(Error::NonexistentChild(999))
+        ));
+        assert!(matches!(
+            db.insert_length(999).await,
+            Err(Error::NonexistentChild(999))
+        ));
+        assert!(matches!(
+            db.insert_concat(one, 999).await,
+            Err(Error::NonexistentChild(999))
+        ));
+        assert!(matches!(
+            db.insert_field(999, "kind").await,
+            Err(Error::NonexistentChild(999))
+        ));
+        assert!(matches!(
+            db.insert_field(one, "Bad_Key").await,
+            Err(Error::InvalidName(_))
+        ));
         Ok(())
     }
 }

@@ -77,6 +77,24 @@ impl Database {
             }
             Node::Str(value) => fennel_string(&value),
             Node::StrOp { op, operands } => op.fennel(&self.compile_all(&operands).await?),
+            Node::List(elements) => format!("[{}]", self.compile_all(&elements).await?.join(" ")),
+            Node::Index { list, index } => {
+                format!("(. {})", self.compile_all(&[list, index]).await?.join(" "))
+            }
+            Node::Length(list) => format!("(length {})", Box::pin(self.compile(list)).await?),
+            Node::Concat { left, right } => {
+                // The locals `r`, `_`, and `v` cannot capture anything: user
+                // names all carry the `al-` prefix.
+                let left = Box::pin(self.compile(left)).await?;
+                let right = Box::pin(self.compile(right)).await?;
+                format!(
+                    "(let [r []] (each [_ v (ipairs {left})] (table.insert r v)) \
+                     (each [_ v (ipairs {right})] (table.insert r v)) r)"
+                )
+            }
+            Node::Field { table, name } => {
+                format!("(. {} \"{name}\")", Box::pin(self.compile(table)).await?)
+            }
         })
     }
 
@@ -653,6 +671,85 @@ mod tests {
         let call = db.insert_call(c, &[r]).await?;
         let id = db.insert_let(&[("c", f)], call).await?;
         assert_eq!(run(&db, id).await, Ok(r#""r\"""#.into()));
+        Ok(())
+    }
+
+    async fn list_of(db: &Database, values: &[i64]) -> i64 {
+        let mut ids = Vec::new();
+        for &v in values {
+            ids.push(db.insert_literal(v).await.unwrap());
+        }
+        db.insert_list(&ids).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn compile_list_index_and_length() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let list = list_of(&db, &[10, 20, 30]).await;
+        assert_eq!(db.compile(list).await?, "[10 20 30]");
+        let two = db.insert_literal(2).await?;
+        let index = db.insert_index(list, two).await?;
+        assert_eq!(db.compile(index).await?, "(. [10 20 30] 2)");
+        assert_eq!(run(&db, index).await, Ok("20".into()));
+        let length = db.insert_length(list).await?;
+        assert_eq!(run(&db, length).await, Ok("3".into()));
+        let empty = db.insert_list(&[]).await?;
+        let length = db.insert_length(empty).await?;
+        assert_eq!(run(&db, length).await, Ok("0".into()));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn compile_concat_builds_a_new_list() -> Result<()> {
+        // (let [a [1 2] b (++ a [3])] (+ (# a) (# b))) => 5, so a is intact.
+        let db = Database::open_in_memory().await?;
+        let a_list = list_of(&db, &[1, 2]).await;
+        let three = list_of(&db, &[3]).await;
+        let a = db.insert_variable("a").await?;
+        let b_value = db.insert_concat(a, three).await?;
+        let a_len = db.insert_length(a).await?;
+        let b = db.insert_variable("b").await?;
+        let b_len = db.insert_length(b).await?;
+        let sum = db.insert_operation("+", &[a_len, b_len]).await?;
+        let id = db.insert_let(&[("a", a_list), ("b", b_value)], sum).await?;
+        assert_eq!(run(&db, id).await, Ok("5".into()));
+
+        // Nested concats keep their order: [1] ++ ([2] ++ [3]) at index 3.
+        let (x, y, z) = (
+            list_of(&db, &[1]).await,
+            list_of(&db, &[2]).await,
+            list_of(&db, &[3]).await,
+        );
+        let inner = db.insert_concat(y, z).await?;
+        let outer = db.insert_concat(x, inner).await?;
+        let three = db.insert_literal(3).await?;
+        let index = db.insert_index(outer, three).await?;
+        assert_eq!(run(&db, index).await, Ok("3".into()));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn compile_field_reads_a_table_by_name() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let t = db.insert_variable("t").await?;
+        let field = db.insert_field(t, "kind").await?;
+        let f = db.insert_function(&["t"], field).await?;
+        assert_eq!(db.compile(f).await?, "(fn [al-t] (. al-t \"kind\"))");
+        let source = format!("({} {{:kind :int}})", db.compile(f).await?);
+        assert_eq!(run_fennel(&source), Ok("int".into()));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn compile_malformed_list_nodes_error() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        sqlx::query("INSERT INTO entities DEFAULT VALUES")
+            .execute(&db.pool)
+            .await?;
+        sqlx::query("INSERT INTO fields (entity_id) VALUES (1)")
+            .execute(&db.pool)
+            .await?;
+        assert!(matches!(db.compile(1).await, Err(Error::MalformedNode(1))));
         Ok(())
     }
 }

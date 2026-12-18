@@ -115,6 +115,52 @@ enum Commands {
         #[arg(allow_negative_numbers = true)]
         child_ids: Vec<i64>,
     },
+    /// Insert a list and return the entity ID: [elements...]
+    InsertList {
+        /// Element entity IDs, in order (none makes an empty list)
+        #[arg(allow_negative_numbers = true)]
+        elements: Vec<i64>,
+    },
+    /// Insert a list element read and return the entity ID: (. list index)
+    ///
+    /// Indexes start at 1; an index outside the list gives nil.
+    InsertIndex {
+        /// The entity ID of the list
+        #[arg(allow_negative_numbers = true)]
+        list: i64,
+        /// The entity ID of the 1-based index
+        #[arg(allow_negative_numbers = true)]
+        index: i64,
+    },
+    /// Insert a list length and return the entity ID: (# list)
+    InsertLength {
+        /// The entity ID of the list
+        #[arg(allow_negative_numbers = true)]
+        list: i64,
+    },
+    /// Insert a list concatenation and return the entity ID: (++ left right)
+    ///
+    /// The result is a new list; to append one element, concat a
+    /// one-element list.
+    InsertConcat {
+        /// The entity ID of the first list
+        #[arg(allow_negative_numbers = true)]
+        left: i64,
+        /// The entity ID of the list to add after it
+        #[arg(allow_negative_numbers = true)]
+        right: i64,
+    },
+    /// Insert a table field read and return the entity ID: (. table :name)
+    ///
+    /// Reads the value under a string key, such as `kind` in a tree loaded
+    /// from `al export` output.
+    InsertField {
+        /// The entity ID of the table
+        #[arg(allow_negative_numbers = true)]
+        table: i64,
+        /// The field name (lowercase kebab-case, such as `kind` or `children`)
+        name: String,
+    },
 }
 
 fn parse_binding(s: &str) -> Result<(String, i64), String> {
@@ -204,6 +250,26 @@ async fn main() -> color_eyre::Result<()> {
             child_ids,
         } => {
             let id = db.insert_string_operation(&operator, &child_ids).await?;
+            println!("{}", id);
+        }
+        Commands::InsertList { elements } => {
+            let id = db.insert_list(&elements).await?;
+            println!("{}", id);
+        }
+        Commands::InsertIndex { list, index } => {
+            let id = db.insert_index(list, index).await?;
+            println!("{}", id);
+        }
+        Commands::InsertLength { list } => {
+            let id = db.insert_length(list).await?;
+            println!("{}", id);
+        }
+        Commands::InsertConcat { left, right } => {
+            let id = db.insert_concat(left, right).await?;
+            println!("{}", id);
+        }
+        Commands::InsertField { table, name } => {
+            let id = db.insert_field(table, &name).await?;
             println!("{}", id);
         }
     }

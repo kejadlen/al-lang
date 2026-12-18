@@ -2,7 +2,9 @@
 //!
 //! `(+ 1 2)`, `(if c t e)`, `(fn [n] body)`, `(let [name value ...] body)`, a
 //! variable as its bare name, a call as `(callee args...)`, a string as its
-//! quoted text, and a string operation as `(.. a b)`.
+//! quoted text, a string operation as `(.. a b)`, a list as `[a b]`, and the
+//! list kinds as `(. list i)`, `(# list)`, `(++ a b)`, and `(. table :name)`.
+//! List concat is `++` so it never reads as string concat `..`.
 
 use crate::db::{Database, Result};
 use crate::node::Node;
@@ -54,6 +56,17 @@ impl Database {
             Node::Str(value) => fennel_string(&value),
             Node::StrOp { op, operands } => {
                 format!("({op} {})", self.show_all(&operands).await?.join(" "))
+            }
+            Node::List(elements) => format!("[{}]", self.show_all(&elements).await?.join(" ")),
+            Node::Index { list, index } => {
+                format!("(. {})", self.show_all(&[list, index]).await?.join(" "))
+            }
+            Node::Length(list) => format!("(# {})", Box::pin(self.show(list)).await?),
+            Node::Concat { left, right } => {
+                format!("(++ {})", self.show_all(&[left, right]).await?.join(" "))
+            }
+            Node::Field { table, name } => {
+                format!("(. {} :{name})", Box::pin(self.show(table)).await?)
             }
         })
     }
@@ -130,6 +143,29 @@ mod tests {
         assert_eq!(db.show(cat).await?, r#"(.. "a\"b\\c\nd" (int->string 7))"#);
         let q = db.insert_string_operation("string->fennel", &[a]).await?;
         assert_eq!(db.show(q).await?, r#"(string->fennel "a\"b\\c\nd")"#);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn show_list_kinds() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let one = db.insert_literal(1).await?;
+        let two = db.insert_literal(2).await?;
+        let list = db.insert_list(&[one, two]).await?;
+        assert_eq!(db.show(list).await?, "[1 2]");
+        assert_eq!(db.show(db.insert_list(&[]).await?).await?, "[]");
+        assert_eq!(
+            db.show(db.insert_index(list, one).await?).await?,
+            "(. [1 2] 1)"
+        );
+        assert_eq!(db.show(db.insert_length(list).await?).await?, "(# [1 2])");
+        assert_eq!(
+            db.show(db.insert_concat(list, list).await?).await?,
+            "(++ [1 2] [1 2])"
+        );
+        let t = db.insert_variable("t").await?;
+        let field = db.insert_field(t, "kind").await?;
+        assert_eq!(db.show(field).await?, "(. t :kind)");
         Ok(())
     }
 }
