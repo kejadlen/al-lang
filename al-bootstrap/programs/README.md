@@ -24,25 +24,51 @@ the edit.
 
 Edit a program in the store with the `al` editing commands, not by hand,
 then export it back over its file. Each command changes nodes in place, so
-the program's root ID stays the same through any number of edits. To
-change the compiler's name prefix from `al-` to `al_`:
+the program's root ID stays the same through any number of edits.
+
+Every block below is a whole command: paste it into any shell, started from
+any directory. Each block's first line finds the repository, so nothing
+carries over from one block to the next, and there is no shell function or
+`cd` to redo. From inside the repository it asks git. From anywhere else,
+set `AL_REPO` to the repository's absolute path first. The blocks use the
+default `target` directory, so leave `CARGO_TARGET_DIR` unset.
+
+To change the compiler's name prefix from `al-` to `al_`:
 
 ```sh
-cargo build
-al() { target/debug/al --db target/edit.db "$@"; }
-rm -f target/edit.db
-root=$(al import al-bootstrap/programs/compiler.al.fnl)
-al tree "$root" | grep -F '"al-"'     #  70       1: str "al-"
-al set-value 70 al_
-al export "$root" > al-bootstrap/programs/compiler.al.fnl
-just reseed
-just bootstrap
+R=${AL_REPO:-$(git rev-parse --show-toplevel)}
+cargo build --manifest-path "$R/Cargo.toml"
+
+R=${AL_REPO:-$(git rev-parse --show-toplevel)}
+rm -f "$R/target/edit.db"
+"$R/target/debug/al" --db "$R/target/edit.db" import "$R/al-bootstrap/programs/compiler.al.fnl"
+#  prints the root ID: 420
+
+R=${AL_REPO:-$(git rev-parse --show-toplevel)}
+"$R/target/debug/al" --db "$R/target/edit.db" tree 420 | grep -F '"al-"'
+#  70       1: str "al-"
+
+R=${AL_REPO:-$(git rev-parse --show-toplevel)}
+"$R/target/debug/al" --db "$R/target/edit.db" set-value 70 al_
+
+R=${AL_REPO:-$(git rev-parse --show-toplevel)}
+"$R/target/debug/al" --db "$R/target/edit.db" export 420 > "$R/al-bootstrap/programs/compiler.al.fnl"
+
+R=${AL_REPO:-$(git rev-parse --show-toplevel)}
+just --justfile "$R/justfile" --working-directory "$R" reseed
+
+R=${AL_REPO:-$(git rev-parse --show-toplevel)}
+just --justfile "$R/justfile" --working-directory "$R" bootstrap
 ```
 
-The IDs come from `al tree`, which prints one node per line: its ID, its
+Keep `target/edit.db` from the `import` until the `export`. The `420` and
+`70` above are this edit's root ID and node ID; a program's IDs come from
+its import.
+
+IDs come from `al tree`, which prints one node per line: its ID, its
 1-based position in its parent, the name a let binds to it, and its kind and
-fields. They are only valid in the database you imported into, so keep that
-database for the whole edit, and look IDs up again after a fresh import.
+fields. They are only valid in the database you imported into, so look them
+up again after a fresh import.
 `al tree ID --depth N` prints the top of a large subtree, and `al parents
 ID` shows where a node is used.
 
@@ -61,14 +87,14 @@ Pick the command by what the change is:
 
 `al help <command>` describes each one.
 
-Then regenerate and check:
+The last two blocks regenerate and check:
 
 1. `just reseed` compiles the changed compiler until it reaches a fixed
    point and writes `../seed.fnl`, then compiles the show program with the
    new seed into `../show.fnl`. If the seed can't compile the change, see
    "When the seed can't compile the compiler" in `../bootstrap.sh`.
 2. `just bootstrap` checks the result from a fresh database.
-3. `just test`. A change to what the compiler or the show program prints
+3. `just test`, from the repository root. A change to what the compiler or the show program prints
    also changes the exact text that `../tests/compile.rs` and
    `../tests/show.rs` expect.
 
