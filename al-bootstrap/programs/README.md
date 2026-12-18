@@ -1,0 +1,134 @@
+# Al programs
+
+The Al programs that Al's tools run. Each file is the program's source, in
+the form `al export` prints: one Fennel table literal per node, which
+`al import` loads into a database.
+
+- `compiler.al.fnl` is the compiler. `../seed.fnl` is this program compiled
+  by itself, and `al compile` runs it.
+- `show.al.fnl` is the show program. `../show.fnl` is this program compiled
+  by the seed, and `al show` runs it.
+
+`just bootstrap` imports both files into a fresh database, exports them, and
+checks that the seed and `show.fnl` are what they compile to. Both generated
+files are checked in, so edit a program, then regenerate them with
+`just reseed`.
+
+The files hold no comments, because `al export` writes none and an edit
+ends by exporting over the file. What would be comments is here instead.
+Keep each file exactly as `al export` prints it: a test imports and exports
+each one and fails if the text changes, so that an edit's diff shows only
+the edit.
+
+## Editing a program
+
+Edit a program in the store with the `al` editing commands, not by hand,
+then export it back over its file. Each command changes nodes in place, so
+the program's root ID stays the same through any number of edits. To
+change the compiler's name prefix from `al-` to `al_`:
+
+```sh
+cargo build
+al() { target/debug/al --db target/edit.db "$@"; }
+rm -f target/edit.db
+root=$(al import al-bootstrap/programs/compiler.al.fnl)
+al tree "$root" | grep -F '"al-"'     #  70       1: str "al-"
+al set-value 70 al_
+al export "$root" > al-bootstrap/programs/compiler.al.fnl
+just reseed
+just bootstrap
+```
+
+The IDs come from `al tree`, which prints one node per line: its ID, its
+1-based position in its parent, the name a let binds to it, and its kind and
+fields. They are only valid in the database you imported into, so keep that
+database for the whole edit, and look IDs up again after a fresh import.
+`al tree ID --depth N` prints the top of a large subtree, and `al parents
+ID` shows where a node is used.
+
+Pick the command by what the change is:
+
+- A value, name, operator, or parameter list: `set-value`, `set-name`,
+  `set-op`, `set-params`, or `set-names` (a let's names, all at once).
+- A child of a list, a call, or a let's bindings added or removed:
+  `insert-child` and `remove-child`. A new top-level helper is one
+  `insert-child LET POSITION CHILD --name NAME` on the program's root let.
+- A subtree swapped for another: `set-child PARENT POSITION CHILD` or
+  `replace OLD NEW`. Build the new subtree first with the `insert-*`
+  commands, or write it in export form and load it with `al import FILE`
+  (`-` reads stdin). This is also how to change a node's kind or rewrite a
+  whole function.
+
+`al help <command>` describes each one.
+
+Then regenerate and check:
+
+1. `just reseed` compiles the changed compiler until it reaches a fixed
+   point and writes `../seed.fnl`, then compiles the show program with the
+   new seed into `../show.fnl`. If the seed can't compile the change, see
+   "When the seed can't compile the compiler" in `../bootstrap.sh`.
+2. `just bootstrap` checks the result from a fresh database.
+3. `just test`. A change to what the compiler or the show program prints
+   also changes the exact text that `../tests/compile.rs` and
+   `../tests/show.rs` expect.
+
+Commit the source with the regenerated `seed.fnl` and `show.fnl`.
+`al-cli/tests/edit_programs.rs` runs this procedure on a copy.
+
+## The compiler
+
+The program's value is its `compile-node` function. Given a tree in the
+shape `al export` prints, it returns Fennel source for the tree, with the
+`al-` prefix on every name, so no Al name can capture a local of the Fennel
+it emits (the `r`, `_`, and `v` of a list concat, or the `s`, `r`, and `c`
+of `string->fennel`). `/` compiles to `//`, `==` to `=`, and `!=` to
+`not=`. A let compiles to `(do (var al-a nil) ... (set al-a value) ...
+body)`, so every name is in scope in every value, which makes every let
+recursive. `string->fennel` compiles to an inline function that escapes a
+string as `al_lib::strings::fennel_string` does.
+
+An unknown `:kind`, or an unknown `:strop` operator, compiles to a call to
+`unknown-node-kind`, a symbol that no Al name compiles to and Fennel doesn't
+define, so loading the output fails with Fennel's "unknown identifier"
+error naming it. Al has no way to raise an error itself.
+
+Its bindings, after the shared helpers: `fennel-name` and `fennel-op` spell
+a name and an operator in Fennel, `unknown` emits the call above,
+`compile-child` compiles a node's ith child, `spaced` compiles every child
+and joins them with spaces, `compile-let` and `compile-strop` handle those
+two kinds, and `compile-node` dispatches on `:kind`, one arm per node kind.
+
+## The show program
+
+The program's value is its `show-node` function. Given a tree in the shape
+`al export` prints, it returns read-only, Lisp-style text for humans:
+`(+ 1 2)`, `(if c t e)`, `(fn [n] body)`, `(let [name value ...] body)`, a
+variable as its bare name, a call as `(callee args...)`, a string as its
+quoted text, a string operation as `(.. a b)`, a list as `[a b]`, and the
+list kinds as `(. list i)`, `(# list)`, `(++ a b)`, and `(. table :name)`.
+List concat is `++` so it never reads as string concat `..`. Names and
+operators print as stored, without the compiler's `al-` prefix or Fennel
+spellings.
+
+An unknown `:kind` shows as `(unknown-node-kind "kind")`, the same text the
+compiler emits for one, in place of that node, and the rest of the tree
+shows as usual. `al show` can't reach this case: it exports from the store,
+and export fails on a node it can't read before the show program runs.
+
+Its bindings, after the shared helpers: `show-child` shows a node's ith
+child, `spaced` shows every child and joins them with spaces, `show-let`
+handles lets, and `show-node` dispatches on `:kind`.
+
+## The shared helpers
+
+Al has no library, so each program binds the same five helpers first in its
+top-level let:
+
+- `(range-map f i n)` is `[(f i) (f (+ i 1)) ... (f n)]`.
+- `(map f xs)` is `f` applied to each element of `xs`.
+- `(join-from xs sep i)` joins elements `i` through the last with `sep`.
+- `(join xs sep)` joins all of `xs` with `sep`, or is `""` for none.
+- `(cat parts)` is the strings in the list `parts` concatenated.
+
+A test checks that the two programs bind them identically, so change both
+when you change one.

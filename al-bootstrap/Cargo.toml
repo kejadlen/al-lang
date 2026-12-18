@@ -3,14 +3,10 @@ name = "al-bootstrap"
 version.workspace = true
 edition.workspace = true
 
-[[bin]]
-name = "build-program"
-path = "src/main.rs"
-
 [dependencies]
 al-lib = { path = "../al-lib" }
 thiserror = "*"
-tokio.workspace = true
 
 [dev-dependencies]
 tempfile = "*"
+tokio.workspace = true

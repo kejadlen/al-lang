@@ -1,8 +1,9 @@
 //! `al show`: render a subtree as text by running the show program.
 //!
 //! `show.fnl`, embedded here with `include_str!`, is the show program
-//! ([`crate::printer`]) compiled by the seed. [`show`] exports the subtree
-//! and runs it with [`crate::fennel::apply`], as `al compile` runs the seed.
+//! (`programs/show.al.fnl`) compiled by the seed. [`show`] exports the
+//! subtree and runs it with [`crate::fennel::apply`], as `al compile` runs
+//! the seed.
 
 use al_lib::db::Database;
 

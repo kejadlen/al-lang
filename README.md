@@ -60,14 +60,16 @@ by itself. The pieces are:
 - `al-bootstrap/seed.fnl` is the seed. `al compile` embeds it, exports the
   subtree, and runs the seed on the export under `fennel`. `fennel` is
   therefore required at runtime; without it, `al compile` fails and says so.
-- The `al-bootstrap` crate holds the compiler as an Al program. Its
-  `build-program compiler DB-PATH` binary inserts the program through the
-  `al-lib` API and prints the root entity ID. The program is a function from an
-  exported tree to Fennel source.
+- `al-bootstrap/programs/compiler.al.fnl` is the compiler's source, an Al
+  program kept in the form `al export` prints. It is a function from an
+  exported tree to Fennel source. `al import` loads it into a database, and
+  [al-bootstrap/programs/README.md](al-bootstrap/programs/README.md) says how
+  to edit it.
 - `al-bootstrap/driver.fnl` loads a compiled compiler and an exported tree,
   calls one on the other, and prints the result.
 - `al-bootstrap/bootstrap.sh` runs the stages. `just bootstrap` and
-  `just reseed` build and export the compiler, then call it.
+  `just reseed` build `al` and call it, and it imports the compiler into a
+  fresh database and exports it before compiling it.
 
 `just bootstrap` compiles the compiler with the seed (stage 1), compiles it
 again with that result (stage 2), and once more (stage 3). It writes the stages
@@ -79,10 +81,12 @@ second means the seed is current. Comparisons ignore the seed's `;;` header.
 ### Changing the compiler
 
 The seed is generated, so a change to the compiler's source
-(`al-bootstrap/src/compiler.rs`) leaves it stale, and `just bootstrap` fails
-and tells you to reseed:
+(`al-bootstrap/programs/compiler.al.fnl`) leaves it stale, and
+`just bootstrap` fails and tells you to reseed:
 
-1. Edit the compiler.
+1. Edit the compiler through the store, as
+   [al-bootstrap/programs/README.md](al-bootstrap/programs/README.md)
+   describes.
 2. Run `just reseed`. It compiles the compiler with the seed, then with each
    result, until a compiler compiles itself to itself, and writes that to
    `al-bootstrap/seed.fnl`. It gives up after five rounds.
