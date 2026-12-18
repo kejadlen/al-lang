@@ -25,6 +25,11 @@ impl Database {
     /// - `:call` has the callee, then the arguments.
     /// - `:let` carries `:names`; its children are one value per name, in
     ///   the same order, then the body.
+    /// - `:list` has the elements as children.
+    /// - `:index` has children list, index (1-based).
+    /// - `:length` has the list as its one child.
+    /// - `:concat` has children left, right.
+    /// - `:field` carries `:name`, the key; its child is the table.
     pub async fn export(&self, entity_id: i64) -> Result<String> {
         let mut out = String::new();
         self.export_node(entity_id, 0, &mut out).await?;
@@ -76,6 +81,13 @@ impl Database {
                         .chain(std::iter::once(body))
                         .collect(),
                 )
+            }
+            Node::List(elements) => ("{:kind :list".to_string(), elements),
+            Node::Index { list, index } => ("{:kind :index".to_string(), vec![list, index]),
+            Node::Length(list) => ("{:kind :length".to_string(), vec![list]),
+            Node::Concat { left, right } => ("{:kind :concat".to_string(), vec![left, right]),
+            Node::Field { table, name } => {
+                (format!("{{:kind :field :name \"{name}\""), vec![table])
             }
         };
 
@@ -293,6 +305,53 @@ mod tests {
                 "(.. (. t.names 1) (. t.children 1 :value) (. t.names 2) (. t.children 2 :value) (. t.children (+ 1 (length t.names)) :kind))"
             ),
             "a1b2var"
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn export_list_kinds() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let one = db.insert_literal(1).await?;
+        let two = db.insert_literal(2).await?;
+        let list = db.insert_list(&[one, two]).await?;
+        let s = db.export(list).await?;
+        assert_eq!(
+            s,
+            "{:kind :list\n :children [{:kind :int :value 1}\n            {:kind :int :value 2}]}"
+        );
+        assert_eq!(fennel_eval(&s, "(length t.children)"), "2");
+        let empty = db.insert_list(&[]).await?;
+        let s = db.export(empty).await?;
+        assert_eq!(fennel_eval(&s, "(.. t.kind (length t.children))"), "list0");
+
+        let index = db.insert_index(list, one).await?;
+        let s = db.export(index).await?;
+        assert_eq!(
+            fennel_eval(
+                &s,
+                "(.. t.kind (. t.children 1 :kind) (. t.children 2 :value))"
+            ),
+            "indexlist1"
+        );
+        let length = db.insert_length(list).await?;
+        let s = db.export(length).await?;
+        assert_eq!(
+            fennel_eval(&s, "(.. t.kind (length t.children))"),
+            "length1"
+        );
+        let concat = db.insert_concat(list, empty).await?;
+        let s = db.export(concat).await?;
+        assert_eq!(
+            fennel_eval(&s, "(.. t.kind (. t.children 2 :kind))"),
+            "concatlist"
+        );
+        let t = db.insert_variable("t").await?;
+        let field = db.insert_field(t, "children").await?;
+        let s = db.export(field).await?;
+        assert_eq!(
+            fennel_eval(&s, "(.. t.kind t.name (. t.children 1 :name))"),
+            "fieldchildrent"
         );
         Ok(())
     }

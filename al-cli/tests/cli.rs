@@ -455,3 +455,138 @@ fn insert_function_kinds_reject_bad_input() {
         assert!(!output.status.success(), "al {args:?} should fail");
     }
 }
+
+#[test]
+fn list_build_index_length_and_concat() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("test.db");
+    let db = db.to_str().unwrap();
+
+    let ten = al_ok(db, &["insert-literal", "10"]);
+    let twenty = al_ok(db, &["insert-literal", "20"]);
+    let thirty = al_ok(db, &["insert-literal", "30"]);
+    let list = al_ok(db, &["insert-list", &ten, &twenty]);
+    assert_eq!(al_ok(db, &["show", &list]), "[10 20]");
+
+    // Read an element: (. [10 20] 2)
+    let two = al_ok(db, &["insert-literal", "2"]);
+    let index = al_ok(db, &["insert-index", &list, &two]);
+    assert_eq!(al_ok(db, &["show", &index]), "(. [10 20] 2)");
+    assert_eq!(run_fennel(al_ok(db, &["compile", &index]).as_bytes()), "20");
+
+    // Length: (# [10 20])
+    let length = al_ok(db, &["insert-length", &list]);
+    assert_eq!(run_fennel(al_ok(db, &["compile", &length]).as_bytes()), "2");
+
+    // Append 30 and read it back: (. (++ [10 20] [30]) 3), and the length.
+    let tail = al_ok(db, &["insert-list", &thirty]);
+    let appended = al_ok(db, &["insert-concat", &list, &tail]);
+    let three = al_ok(db, &["insert-literal", "3"]);
+    let last = al_ok(db, &["insert-index", &appended, &three]);
+    assert_eq!(run_fennel(al_ok(db, &["compile", &last]).as_bytes()), "30");
+    let new_length = al_ok(db, &["insert-length", &appended]);
+    assert_eq!(
+        run_fennel(al_ok(db, &["compile", &new_length]).as_bytes()),
+        "3"
+    );
+
+    // An empty list.
+    let empty = al_ok(db, &["insert-list"]);
+    let empty_length = al_ok(db, &["insert-length", &empty]);
+    assert_eq!(
+        run_fennel(al_ok(db, &["compile", &empty_length]).as_bytes()),
+        "0"
+    );
+}
+
+#[test]
+fn list_walked_by_recursion_over_indices() {
+    // (let [sum (fn [l i] (if (> i (# l)) 0 (+ (. l i) (sum l (+ i 1)))))]
+    //   (sum [1 2 3 4] 1)) => 10
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("test.db");
+    let db = db.to_str().unwrap();
+
+    let l = al_ok(db, &["insert-variable", "l"]);
+    let i = al_ok(db, &["insert-variable", "i"]);
+    let len = al_ok(db, &["insert-length", &l]);
+    let done = al_ok(db, &["insert-operation", ">", &i, &len]);
+    let zero = al_ok(db, &["insert-literal", "0"]);
+    let element = al_ok(db, &["insert-index", &l, &i]);
+    let one = al_ok(db, &["insert-literal", "1"]);
+    let next = al_ok(db, &["insert-operation", "+", &i, &one]);
+    let sum_var = al_ok(db, &["insert-variable", "sum"]);
+    let rest = al_ok(db, &["insert-call", &sum_var, &l, &next]);
+    let total = al_ok(db, &["insert-operation", "+", &element, &rest]);
+    let body = al_ok(db, &["insert-if", &done, &zero, &total]);
+    let sum = al_ok(db, &["insert-function", "l", "i", "--body", &body]);
+    let elements: Vec<String> = ["1", "2", "3", "4"]
+        .iter()
+        .map(|v| al_ok(db, &["insert-literal", v]))
+        .collect();
+    let mut args = vec!["insert-list"];
+    args.extend(elements.iter().map(String::as_str));
+    let list = al_ok(db, &args);
+    let start = al_ok(db, &["insert-literal", "1"]);
+    let call_sum = al_ok(db, &["insert-variable", "sum"]);
+    let call = al_ok(db, &["insert-call", &call_sum, &list, &start]);
+    let program = al_ok(db, &["insert-let", &format!("sum={sum}"), "--body", &call]);
+
+    let src = al_ok(db, &["compile", &program]);
+    assert_eq!(run_fennel(src.as_bytes()), "10");
+}
+
+#[test]
+fn field_reads_kind_from_exported_table() {
+    // (fn [t] (. t :kind)) applied to the table `al export` prints.
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("test.db");
+    let db = db.to_str().unwrap();
+
+    // The tree to export: (let [fact ...] (fact 10)).
+    let tree = insert_factorial_program(db);
+    let exported = al_ok(db, &["export", &tree]);
+
+    let t = al_ok(db, &["insert-variable", "t"]);
+    let kind = al_ok(db, &["insert-field", &t, "kind"]);
+    let reader = al_ok(db, &["insert-function", "t", "--body", &kind]);
+    assert_eq!(al_ok(db, &["show", &reader]), "(fn [t] (. t :kind))");
+    let compiled = al_ok(db, &["compile", &reader]);
+    assert_eq!(
+        run_fennel(format!("({compiled} {exported})").as_bytes()),
+        "let"
+    );
+
+    // Chain: the first child's :kind, with children indexed from 1.
+    let t = al_ok(db, &["insert-variable", "t"]);
+    let children = al_ok(db, &["insert-field", &t, "children"]);
+    let one = al_ok(db, &["insert-literal", "1"]);
+    let first = al_ok(db, &["insert-index", &children, &one]);
+    let first_kind = al_ok(db, &["insert-field", &first, "kind"]);
+    let reader = al_ok(db, &["insert-function", "t", "--body", &first_kind]);
+    let compiled = al_ok(db, &["compile", &reader]);
+    assert_eq!(
+        run_fennel(format!("({compiled} {exported})").as_bytes()),
+        "fn"
+    );
+}
+
+#[test]
+fn insert_list_kinds_reject_bad_input() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("test.db");
+    let db = db.to_str().unwrap();
+
+    let one = al_ok(db, &["insert-literal", "1"]);
+    for args in [
+        vec!["insert-list", "999"],
+        vec!["insert-index", &one],
+        vec!["insert-length", "999"],
+        vec!["insert-concat", &one],
+        vec!["insert-field", &one, "Bad_Key"],
+        vec!["insert-field", "999", "kind"],
+    ] {
+        let output = al_with_db(db).args(&args).output().unwrap();
+        assert!(!output.status.success(), "al {args:?} should fail");
+    }
+}

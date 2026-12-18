@@ -33,6 +33,25 @@ pub enum Node {
         bindings: Vec<(Name, i64)>,
         body: i64,
     },
+    /// `[a b c]`: the elements, in order.
+    List(Vec<i64>),
+    /// `(. list index)`: 1-based, like Lua and Fennel.
+    Index {
+        list: i64,
+        index: i64,
+    },
+    /// `(# list)`.
+    Length(i64),
+    /// `(++ a b)`: a new list of `a`'s elements then `b`'s.
+    Concat {
+        left: i64,
+        right: i64,
+    },
+    /// `(. table :name)`: the value stored under a string key.
+    Field {
+        table: i64,
+        name: Name,
+    },
 }
 
 impl Database {
@@ -122,6 +141,51 @@ impl Database {
                 bindings: names.into_iter().zip(values).collect(),
                 body,
             });
+        }
+
+        if self.has_marker("lists", entity_id).await? {
+            return Ok(Node::List(self.children(entity_id).await?));
+        }
+
+        if self.has_marker("indexes", entity_id).await? {
+            let [list, index] = self
+                .children(entity_id)
+                .await?
+                .try_into()
+                .map_err(|_| malformed())?;
+            return Ok(Node::Index { list, index });
+        }
+
+        if self.has_marker("lengths", entity_id).await? {
+            let [list] = self
+                .children(entity_id)
+                .await?
+                .try_into()
+                .map_err(|_| malformed())?;
+            return Ok(Node::Length(list));
+        }
+
+        if self.has_marker("concats", entity_id).await? {
+            let [left, right] = self
+                .children(entity_id)
+                .await?
+                .try_into()
+                .map_err(|_| malformed())?;
+            return Ok(Node::Concat { left, right });
+        }
+
+        if self.has_marker("fields", entity_id).await? {
+            let [table] = self
+                .children(entity_id)
+                .await?
+                .try_into()
+                .map_err(|_| malformed())?;
+            let [name] = self
+                .names(entity_id)
+                .await?
+                .try_into()
+                .map_err(|_| malformed())?;
+            return Ok(Node::Field { table, name });
         }
 
         let exists: Option<i64> = sqlx::query_scalar("SELECT id FROM entities WHERE id = ?")

@@ -49,6 +49,17 @@ impl Database {
                     Box::pin(self.show(body)).await?
                 )
             }
+            Node::List(elements) => format!("[{}]", self.show_all(&elements).await?.join(" ")),
+            Node::Index { list, index } => {
+                format!("(. {})", self.show_all(&[list, index]).await?.join(" "))
+            }
+            Node::Length(list) => format!("(# {})", Box::pin(self.show(list)).await?),
+            Node::Concat { left, right } => {
+                format!("(++ {})", self.show_all(&[left, right]).await?.join(" "))
+            }
+            Node::Field { table, name } => {
+                format!("(. {} :{name})", Box::pin(self.show(table)).await?)
+            }
         })
     }
 
@@ -110,6 +121,29 @@ mod tests {
         let call = db.insert_call(b, &[]).await?;
         let id = db.insert_let(&[("a", one), ("b", f)], call).await?;
         assert_eq!(db.show(id).await?, "(let [a 1 b (fn [] a)] (b))");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn show_list_kinds() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        let one = db.insert_literal(1).await?;
+        let two = db.insert_literal(2).await?;
+        let list = db.insert_list(&[one, two]).await?;
+        assert_eq!(db.show(list).await?, "[1 2]");
+        assert_eq!(db.show(db.insert_list(&[]).await?).await?, "[]");
+        assert_eq!(
+            db.show(db.insert_index(list, one).await?).await?,
+            "(. [1 2] 1)"
+        );
+        assert_eq!(db.show(db.insert_length(list).await?).await?, "(# [1 2])");
+        assert_eq!(
+            db.show(db.insert_concat(list, list).await?).await?,
+            "(++ [1 2] [1 2])"
+        );
+        let t = db.insert_variable("t").await?;
+        let field = db.insert_field(t, "kind").await?;
+        assert_eq!(db.show(field).await?, "(. t :kind)");
         Ok(())
     }
 }
