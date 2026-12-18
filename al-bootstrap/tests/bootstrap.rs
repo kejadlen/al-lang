@@ -189,27 +189,44 @@ async fn a_seed_that_miscompiles_a_change_fails_the_examples() {
     // stage 1 never recognizes i64::MIN, compiles the compiler as the old
     // seed does, and is a fixed point. (== value MIN) escaped this only
     // because Lua compares an integer and a float exactly.
-    let tree = b.read("compiler.fnl");
-    assert_eq!(tree.matches(MIN_LITERAL).count(), 1);
-    let min = tree.find(MIN_LITERAL).unwrap();
-    let start = tree[..min].rfind(r#"{:kind :op :op "==""#).unwrap();
-    let end = min + MIN_LITERAL.len() + "]}".len();
-    let comparison: String = tree[start..end].split_whitespace().collect();
+    //
+    // The change is made as al-bootstrap/programs/README.md edits a program:
+    // import the source, find the node with `al tree` and `al parents`,
+    // import the new subtree, `al replace` the old one, and export the
+    // root. Nothing here reads the export's layout, so a layout change
+    // can't break it.
+    let root = import(&b.db, COMPILER_SOURCE).await;
+    let outline = b.db.outline(root, None).await.unwrap();
+    let mins: Vec<i64> = outline
+        .lines()
+        .filter(|line| line.ends_with(": int -9223372036854775808"))
+        .map(|line| line.split_whitespace().next().unwrap().parse().unwrap())
+        .collect();
+    assert_eq!(mins.len(), 1, "{outline}");
+    let [(comparison, 2)] = b.db.parents(mins[0]).await.unwrap()[..] else {
+        panic!("i64::MIN should be the second operand of one node");
+    };
+    let expected = b
+        .db
+        .import(&format!(
+            r#"{{:kind :op :op "==" :children [{{:kind :field :name "value" :children [{{:kind :var :name "node"}}]}} {MIN_LITERAL}]}}"#
+        ))
+        .await
+        .unwrap();
     assert_eq!(
-        comparison,
-        format!(
-            r#"{{:kind:op:op"==":children[{{:kind:field:name"value":children[{{:kind:var:name"node"}}]}}{}]}}"#,
-            MIN_LITERAL.replace(' ', "")
-        )
+        b.db.export(comparison).await.unwrap(),
+        b.db.export(expected).await.unwrap()
     );
-    let changed_tree = format!(
-        r#"{}{{:kind :op :op "==" :children [{{:kind :strop :op "int->string" :children [{{:kind :field :name "value" :children [{{:kind :var :name "node"}}]}}]}} {{:kind :strop :op "int->string" :children [{MIN_LITERAL}]}}]}}{}"#,
-        &tree[..start],
-        &tree[end..]
-    );
-    let id = b.db.import(&changed_tree).await.unwrap();
+    let new_comparison = b
+        .db
+        .import(&format!(
+            r#"{{:kind :op :op "==" :children [{{:kind :strop :op "int->string" :children [{{:kind :field :name "value" :children [{{:kind :var :name "node"}}]}}]}} {{:kind :strop :op "int->string" :children [{MIN_LITERAL}]}}]}}"#
+        ))
+        .await
+        .unwrap();
+    assert_eq!(b.db.replace(comparison, new_comparison).await.unwrap(), 1);
     let changed = b.path("changed.fnl");
-    std::fs::write(&changed, b.db.export(id).await.unwrap()).unwrap();
+    std::fs::write(&changed, b.db.export(root).await.unwrap()).unwrap();
 
     // Reseeding from the old seed reaches a fixed point in two rounds, but
     // the examples fail on it, so the seed isn't written.
