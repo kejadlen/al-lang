@@ -10,7 +10,8 @@
 //! The reader accepts the subset of Fennel that the format needs, in any
 //! layout: `{}` tables with string keys (`:kind` or `"kind"`), `[]`
 //! sequences, double-quoted strings with Lua's escapes, `:keyword` strings,
-//! decimal integers, `true`, `false`, and `;` comments. Fennel itself would
+//! decimal integers (and `(- -9223372036854775807 1)` for the smallest),
+//! `true`, `false`, and `;` comments. Fennel itself would
 //! read the same text to the same value.
 
 use crate::db::{self, Database, Operator};
@@ -276,7 +277,8 @@ impl Reader<'_> {
                 Datum::Seq(items)
             }
             Some('"') => Datum::Str(self.string()?),
-            Some(c @ (']' | '}' | ')' | '(')) => {
+            Some('(') => self.min_int()?,
+            Some(c @ (']' | '}' | ')')) => {
                 return Located::error(at, format!("unexpected `{c}`"));
             }
             Some(_) => self.atom()?,
@@ -385,6 +387,39 @@ impl Reader<'_> {
         String::from_utf8(bytes).or_else(|_| {
             Located::error(start, "this string's escapes don't spell valid UTF-8 text")
         })
+    }
+
+    /// Reads `(- -9223372036854775807 1)`, how export spells the smallest
+    /// integer, which Lua would otherwise read as a float. No other list is
+    /// accepted. Running out of input inside it reports the `(` as never
+    /// closed, as for `{` and `[`.
+    fn min_int(&mut self) -> Parsed<Datum> {
+        const MESSAGE: &str =
+            "the only list accepted is (- -9223372036854775807 1), the smallest integer";
+        const UNCLOSED: &str = "this `(` is never closed";
+        let at = self.pos;
+        self.bump();
+        for word in ["-", "-9223372036854775807", "1"] {
+            self.skip_space();
+            if self.peek().is_none() {
+                return Located::error(at, UNCLOSED);
+            }
+            let start = self.pos;
+            while self.peek().is_some_and(|c| !is_delimiter(c)) {
+                self.bump();
+            }
+            if &self.src[start..self.pos] != word {
+                return Located::error(at, MESSAGE);
+            }
+        }
+        self.skip_space();
+        match self.peek() {
+            None => return Located::error(at, UNCLOSED),
+            Some(')') => {}
+            Some(_) => return Located::error(at, MESSAGE),
+        }
+        self.bump();
+        Ok(Datum::Int(i64::MIN))
     }
 
     /// Reads a `:keyword`, `true`, `false`, or a decimal integer.
@@ -801,6 +836,31 @@ mod tests {
     }
 
     #[test]
+    fn reads_the_smallest_integer_spelling_and_no_other_list() {
+        let min = |src: &str| parse(&format!("{{:kind :int :value {src}}}"));
+        for src in [
+            "(- -9223372036854775807 1)",
+            "( -  -9223372036854775807\n1 )",
+        ] {
+            assert!(matches!(
+                min(src),
+                Ok(Tree {
+                    kind: Kind::Int(i64::MIN),
+                    ..
+                })
+            ));
+        }
+        for src in [
+            "(- -9223372036854775807 2)",
+            "(- 1 1)",
+            "(- -9223372036854775807 1 1)",
+            "(- -9223372036854775807",
+        ] {
+            assert!(min(src).is_err(), "{src}");
+        }
+    }
+
+    #[test]
     fn reads_any_layout_comments_and_key_order() {
         let tidy =
             parse(r#"{:kind :fn :params ["n"] :children [{:kind :var :name "n"}]}"#).unwrap();
@@ -859,7 +919,23 @@ mod tests {
             ),
             ("{:kind :int :value}", (1, 13), "has no value after it"),
             ("{:kind :int 1 2}", (1, 13), "table keys must be strings"),
-            ("(+ 1 2)", (1, 1), "unexpected `(`"),
+            (
+                "(+ 1 2)",
+                (1, 1),
+                "the only list accepted is (- -9223372036854775807 1)",
+            ),
+            ("(", (1, 1), "this `(` is never closed"),
+            (
+                "{:kind :int :value (- -9223372036854775807 1",
+                (1, 20),
+                "this `(` is never closed",
+            ),
+            (
+                "{:kind :int :value (- -9223372036854775807 2)}",
+                (1, 20),
+                "the only list accepted",
+            ),
+            ("{:kind :int :value )}", (1, 20), "unexpected `)`"),
             ("{:kind :int :value 1.5}", (1, 20), "unexpected `1.5`"),
             ("{:kind :int :value nil}", (1, 20), "unexpected `nil`"),
             ("{:kind : :value 1}", (1, 8), "needs a word after it"),

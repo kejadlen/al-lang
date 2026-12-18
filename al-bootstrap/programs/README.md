@@ -81,7 +81,9 @@ The program's value is its `compile-node` function. Given a tree in the
 shape `al export` prints, it returns Fennel source for the tree, with the
 `al-` prefix on every name, so no Al name can capture a local of the Fennel
 it emits (the `r`, `_`, and `v` of a list concat, or the `s`, `r`, and `c`
-of `string->fennel`). `/` compiles to `//`, `==` to `=`, and `!=` to
+of `string->fennel`). An int compiles to its digits, except the smallest
+integer, which compiles to `(- -9223372036854775807 1)` as export writes
+it, because Lua reads `-9223372036854775808` as a float. `/` compiles to `//`, `==` to `=`, and `!=` to
 `not=`. A let compiles to `(do (var al-a nil) ... (set al-a value) ...
 body)`, so every name is in scope in every value, which makes every let
 recursive. `string->fennel` compiles to an inline function that escapes a

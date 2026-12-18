@@ -233,9 +233,15 @@
                                      :children [{:kind :op :op "=="
                                                  :children [{:kind :var :name "kind"}
                                                             {:kind :str :value "int"}]}
-                                                {:kind :strop :op "int->string"
-                                                 :children [{:kind :field :name "value"
-                                                             :children [{:kind :var :name "node"}]}]}
+                                                {:kind :if
+                                                 :children [{:kind :op :op "=="
+                                                             :children [{:kind :field :name "value"
+                                                                         :children [{:kind :var :name "node"}]}
+                                                                        {:kind :int :value (- -9223372036854775807 1)}]}
+                                                            {:kind :str :value "(- -9223372036854775807 1)"}
+                                                            {:kind :strop :op "int->string"
+                                                             :children [{:kind :field :name "value"
+                                                                         :children [{:kind :var :name "node"}]}]}]}
                                                 {:kind :if
                                                  :children [{:kind :op :op "=="
                                                              :children [{:kind :var :name "kind"}
