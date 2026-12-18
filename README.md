@@ -76,6 +76,8 @@ compiled to Fennel by itself. The pieces are:
   same way.
 - `al-bootstrap/driver.fnl` loads a compiled compiler and an exported tree,
   calls one on the other, and prints the result.
+- `al-bootstrap/examples.fnl` holds example Al programs and their values,
+  which `al-bootstrap/run-examples.fnl` checks a compiled compiler against.
 - `al-bootstrap/bootstrap.sh` runs the stages. `just bootstrap` and
   `just reseed` build `al` and call it. It imports both programs into a fresh
   database and exports them before compiling them.
@@ -85,9 +87,11 @@ again with that result (stage 2), and once more (stage 3). It writes the stages
 to `target/bootstrap` and exits nonzero unless `stage2.fnl` and `stage3.fnl`
 are byte-identical and equal to the seed. The first equality is the fixed
 point: a compiler compiled by itself produces the same compiler again. The
-second means the seed is current. It then compiles the show program with the
-seed and fails unless the result equals `al-bootstrap/show.fnl`. Comparisons
-ignore the generated files' `;;` header.
+second means the seed is current. Both compare the compiler only with itself,
+so it also compiles and runs the examples with stage 2 and fails unless each
+gives its expected value. It then compiles the show program with the seed and
+fails unless the result equals `al-bootstrap/show.fnl`. Comparisons ignore the
+generated files' `;;` header.
 
 ### Changing the compiler or the show program
 
@@ -101,8 +105,9 @@ and `just bootstrap` fails and tells you to reseed:
    describes.
 2. Run `just reseed`. It compiles the compiler with the seed, then with each
    result, until a compiler compiles itself to itself, and writes that to
-   `al-bootstrap/seed.fnl`. It gives up after five rounds. Then it compiles
-   the show program with the new seed into `al-bootstrap/show.fnl`.
+   `al-bootstrap/seed.fnl`, unless that compiler gets an example wrong. It
+   gives up after five rounds. Then it compiles the show program with the new
+   seed into `al-bootstrap/show.fnl`.
 3. Run `just bootstrap` to confirm, and commit the source with the new seed
    and `show.fnl`. A change to what the compiler or show prints also changes
    the text that the tests expect, so run `just test` too.
@@ -113,7 +118,11 @@ doesn't load. Land the change in two steps. First teach the compiler the new
 feature without using it in its own source, and run `just reseed`, so the seed
 learns the feature. Then use the feature and run `just reseed` again. To start
 from a compiler other than the seed, pass its path:
-`just reseed path/to/compiler.fnl`. The full text is in the "When the seed
+`just reseed path/to/compiler.fnl`. The old seed can also compile a change
+wrong in a way that carries over to the fixed point. Then the examples fail,
+and the same two steps apply. A new compiler feature or edge case needs a new
+example in `al-bootstrap/examples.fnl` for that check to cover it. The full
+text is in the "When the seed
 can't compile the compiler" section of
 [al-bootstrap/bootstrap.sh](al-bootstrap/bootstrap.sh).
 

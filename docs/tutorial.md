@@ -347,7 +347,8 @@ source is a file of the same kind as `fact.fnl`,
 `al-bootstrap/programs/compiler.al.fnl`. The recipe `just bootstrap` imports
 it into a fresh database and exports it. Then it uses the seed to compile the
 compiler (stage 1), uses that result to compile it again (stage 2), and once
-more (stage 3). It also checks that `al-bootstrap/show.fnl`, the compiled
+more (stage 3). It runs the example programs in `al-bootstrap/examples.fnl`
+through stage 2, and it checks that `al-bootstrap/show.fnl`, the compiled
 show program, is current:
 
 ```
@@ -355,11 +356,14 @@ $ just bootstrap
 cargo build -q --bin al
 al-bootstrap/bootstrap.sh bootstrap 'target/debug/al' al-bootstrap target/bootstrap
 bootstrap: the seed, stage2.fnl, and stage3.fnl are identical (target/bootstrap)
+examples: target/bootstrap/stage2.fnl compiles all 19 examples to the right values
 bootstrap: al-bootstrap/show.fnl is current (target/bootstrap/show.fnl)
 ```
 
 The outputs match byte for byte, so the compiler reproduces itself, and the
-seed is current. The stages are files in `target/bootstrap`.
+seed is current. A compiler can reproduce itself and still be wrong, so the
+examples check its output against values worked out by hand. The stages are
+files in `target/bootstrap`.
 
 Use the compiler on your factorial. Run `stage2.fnl`, the compiler, on the
 export you made earlier, `fact.fnl`, through `driver.fnl`:
