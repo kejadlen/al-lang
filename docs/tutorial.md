@@ -2,12 +2,14 @@
 
 This tutorial walks you through four small programs in Al Lang. You will
 compute `(+ (* 2 3) 1)`, a factorial, a greeting, and a list, and each time
-you will see the result by compiling the program to Fennel and running it. At
-the end you will run the compiler that Al wrote for itself.
+you will see the result by compiling the program to Fennel and running it. You
+will also edit a stored program in place. At the end you will run the compiler
+that Al wrote for itself.
 
-You need `cargo`, `just`, `fennel`, and `lua` 5.4 on your PATH. `al compile`
-runs Al's own compiler under `fennel`, so `fennel` is required whenever you
-compile, not only when you run the result.
+You need `cargo`, `just`, `fennel`, and `lua` 5.4 on your PATH. Al's compiler
+and its `show` command are Al programs, and `al compile` and `al show` run
+them under `fennel`, so `fennel` is required whenever you compile or show a
+program, not only when you run the result.
 
 ## Build the CLI
 
@@ -68,7 +70,9 @@ Entity 5 is the root of the program: `(+ (* 2 3) 1)`.
 
 ## View the program
 
-The `show` command prints a read-only textual representation of any subtree:
+The `show` command prints a read-only textual representation of any subtree.
+The text comes from the show program, an Al program that `al show` runs under
+`fennel`:
 
 ```
 $ al --db hello.db show 5
@@ -281,30 +285,86 @@ $ al --db lists.db export 10
              :children [{:kind :int :value 40}]}]}
 ```
 
-This table is what Al's own compiler reads, as the next section shows.
+This table is what Al's own compiler reads, as a later section shows.
+
+## Edit a program
+
+An export is also a way back in. `import` reads an export file into a
+database and prints the root's ID. Export the factorial, import it into a new
+database, and print its tree. `tree` prints one node per line: the entity ID,
+the node's position in its parent, the name a `let` binds to it, and its kind
+and fields:
+
+```
+$ al --db fact.db export 16 > fact.fnl
+$ al --db edit.db import fact.fnl
+17
+$ al --db edit.db tree 17
+17 let [fact]
+13   1 fact: fn [n]
+12     1: if
+ 3       1: op <=
+ 1         1: var n
+ 2         2: int 1
+ 4       2: int 1
+11       3: op *
+ 5         1: var n
+10         2: call
+ 6           1: var fact
+ 9           2: op -
+ 7             1: var n
+ 8             2: int 1
+16   2 body: call
+14     1: var fact
+15     2: int 10
+```
+
+The import made new entities, so the IDs differ from `fact.db`. Entity 15 is
+the 10. Change it to 5 where it stands, with `set-value`:
+
+```
+$ al --db edit.db set-value 15 5
+$ al --db edit.db show 17
+(let [fact (fn [n] (if (<= n 1) 1 (* n (fact (- n 1)))))] (fact 5))
+$ fennel --eval "$(al --db edit.db compile 17)"
+120
+```
+
+Edits change nodes in place, so the root is still entity 17 and every command
+you ran before still applies to it. Other commands swap a child (`set-child`),
+insert or remove list elements, call arguments, and `let` bindings
+(`insert-child`, `remove-child`), and rename things (`set-name`, `set-op`,
+`set-params`, `set-names`). `al --help` lists them all. This is how the
+compiler itself is edited, as
+[al-bootstrap/programs/README.md](../al-bootstrap/programs/README.md)
+describes.
 
 ## Run the compiler that Al wrote
 
 Al's compiler is itself an Al program, and `al compile` runs a checked-in copy
-of it, compiled to Fennel: the seed, `al-bootstrap/seed.fnl`. The recipe
-`just bootstrap` inserts the compiler into a database and exports it. Then it
-uses the seed to compile the compiler (stage 1), uses that result to compile it
-again (stage 2), and once more (stage 3):
+of it, compiled to Fennel: the seed, `al-bootstrap/seed.fnl`. The compiler's
+source is a file of the same kind as `fact.fnl`,
+`al-bootstrap/programs/compiler.al.fnl`. The recipe `just bootstrap` imports
+it into a fresh database and exports it. Then it uses the seed to compile the
+compiler (stage 1), uses that result to compile it again (stage 2), and once
+more (stage 3). It also checks that `al-bootstrap/show.fnl`, the compiled
+show program, is current:
 
 ```
 $ just bootstrap
-al-bootstrap/bootstrap.sh check al-bootstrap/seed.fnl target/bootstrap/compiler.fnl target/bootstrap
+cargo build -q --bin al
+al-bootstrap/bootstrap.sh bootstrap 'target/debug/al' al-bootstrap target/bootstrap
 bootstrap: the seed, stage2.fnl, and stage3.fnl are identical (target/bootstrap)
+bootstrap: al-bootstrap/show.fnl is current (target/bootstrap/show.fnl)
 ```
 
 The outputs match byte for byte, so the compiler reproduces itself, and the
 seed is current. The stages are files in `target/bootstrap`.
 
-Use the compiler on your factorial. Export the program, then run
-`stage2.fnl`, the compiler, on the export through `driver.fnl`:
+Use the compiler on your factorial. Run `stage2.fnl`, the compiler, on the
+export you made earlier, `fact.fnl`, through `driver.fnl`:
 
 ```
-$ al --db fact.db export 16 > fact.fnl
 $ fennel al-bootstrap/driver.fnl target/bootstrap/stage2.fnl fact.fnl
 (do (var al-fact nil) (set al-fact (fn [al-n] (if (<= al-n 1) 1 (* al-n (al-fact (- al-n 1)))))) (al-fact 10))
 ```
@@ -315,19 +375,24 @@ built from your database instead of the checked-in seed.
 
 ## Change the compiler
 
-When you change the compiler's source, `al-bootstrap/seed.fnl` goes stale, and
-`just bootstrap` fails and tells you to run `just reseed`. That recipe compiles
-the compiler until it reaches a fixed point and rewrites the seed; commit the
-new seed with your change. A change the old seed can't compile needs two
-reseeds. The Bootstrap section of the [README](../README.md#changing-the-compiler)
-describes both cases.
+The compiler and the show program are stored as export files in
+`al-bootstrap/programs`. You change one the way you changed the factorial:
+import it, edit it with the commands above, and export it back over its file.
+Then the generated files go stale: `just bootstrap` fails and tells you to run
+`just reseed`. That recipe compiles the compiler until it reaches a fixed
+point, rewrites `al-bootstrap/seed.fnl`, and recompiles the show program into
+`al-bootstrap/show.fnl`. Commit the source with both generated files. A change
+the old seed can't compile needs two reseeds. The
+[programs README](../al-bootstrap/programs/README.md) walks through an edit
+from start to finish, and the Bootstrap section of the
+[README](../README.md#changing-the-compiler) describes both cases.
 
 ## Clean up
 
 Delete the databases and the exported file to start fresh:
 
 ```
-rm hello.db fact.db text.db lists.db fact.fnl
+rm hello.db fact.db edit.db text.db lists.db fact.fnl
 ```
 
 ## Where to go next
@@ -336,3 +401,5 @@ rm hello.db fact.db text.db lists.db fact.fnl
   lists every node kind.
 - [Bootstrap design](plans/2026-12-18-bootstrap-design.md) explains how the
   stages fit together.
+- [Al programs](../al-bootstrap/programs/README.md) says what the compiler and
+  show programs output and how to edit them.
