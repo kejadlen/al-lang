@@ -31,6 +31,11 @@ enum Commands {
         /// The entity ID to evaluate
         entity_id: i64,
     },
+    /// Print an entity's subtree as a Fennel table literal
+    Export {
+        /// The entity ID to export
+        entity_id: i64,
+    },
     /// Show the textual representation of an entity
     Show {
         /// The entity ID to show
@@ -76,6 +81,10 @@ async fn main() -> color_eyre::Result<()> {
         }
         Commands::Eval { entity_id } => {
             let result = db.eval(entity_id).await?;
+            println!("{}", result);
+        }
+        Commands::Export { entity_id } => {
+            let result = db.export(entity_id).await?;
             println!("{}", result);
         }
         Commands::Show { entity_id } => {

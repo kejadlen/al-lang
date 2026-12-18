@@ -170,3 +170,44 @@ fn insert_if_and_eval() {
         "(if (< 3 5) 42 0)"
     );
 }
+
+#[test]
+fn export_prints_loadable_fennel_table() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("test.db");
+    let db_path = db.to_str().unwrap();
+
+    for args in [
+        vec!["insert-literal", "3"],
+        vec!["insert-literal", "4"],
+        vec!["insert-operation", "+", "1", "2"],
+    ] {
+        assert!(
+            al_with_db(db_path)
+                .args(args)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+    }
+
+    let output = al_with_db(db_path).args(["export", "3"]).output().unwrap();
+    assert!(output.status.success());
+    let src = String::from_utf8(output.stdout).unwrap();
+    assert!(src.contains(":kind :op :op \"+\""));
+
+    let fennel = Command::new("fennel")
+        .args([
+            "-e",
+            &format!("(let [t {}] (print (. t.children 2 :value)))", src.trim()),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        fennel.status.success(),
+        "{}",
+        String::from_utf8_lossy(&fennel.stderr)
+    );
+    assert_eq!(String::from_utf8(fennel.stdout).unwrap().trim(), "4");
+}
