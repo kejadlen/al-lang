@@ -125,28 +125,16 @@ fn the_smallest_integer_shows_as_fennel_reads_it() {
     assert_eq!(show_tree(tree).unwrap(), "(- -9223372036854775807 1)");
 }
 
-/// The examples in examples.fnl for the Fennel-form kinds, which `just
-/// bootstrap` runs compiled, give the same values when their shown text is
-/// run instead.
+/// Every example in examples.fnl, which `just bootstrap` runs compiled,
+/// gives the same value or error when its shown text is run instead:
+/// run-examples.fnl takes show.fnl as the compiler.
 #[test]
 fn shown_examples_give_their_values() {
     let dir = env!("CARGO_MANIFEST_DIR");
-    let source = format!(
-        r#"(local fennel (require :fennel))
-(local show (fennel.dofile "{dir}/show.fnl"))
-(var count 0)
-(each [_ example (ipairs (fennel.dofile "{dir}/examples.fnl"))]
-  (when (example.name:find "^Fennel forms: ")
-    (set count (+ count 1))
-    (let [shown (show example.program)
-          (ok value) (pcall fennel.eval shown)]
-      (when (or (not ok) (not= (tostring value) example.value))
-        (print (.. example.name ": " shown " gives " (tostring value)
-                   ", not " example.value))))))
-(print count)"#
-    );
     let output = Command::new("fennel")
-        .args(["--eval", &source])
+        .arg(format!("{dir}/run-examples.fnl"))
+        .arg(format!("{dir}/show.fnl"))
+        .arg(format!("{dir}/examples.fnl"))
         .output()
         .expect("fennel must be on PATH (provided by the dev shell)");
     assert!(
@@ -155,8 +143,5 @@ fn shown_examples_give_their_values() {
         String::from_utf8_lossy(&output.stderr)
     );
     let stdout = String::from_utf8(output.stdout).unwrap();
-    let lines: Vec<&str> = stdout.lines().filter(|l| !l.is_empty()).collect();
-    let (count, wrong) = lines.split_last().unwrap();
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-    assert_eq!(*count, "11");
+    assert!(stdout.contains("to the right values"), "{stdout}");
 }

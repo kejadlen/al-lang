@@ -35,7 +35,8 @@ carries over from one block to the next, and there is no shell function or
 set `AL_REPO` to the repository's absolute path first. The blocks use the
 default `target` directory, so leave `CARGO_TARGET_DIR` unset.
 
-To change the compiler's name prefix from `al-` to `al_`:
+To make the compiler print the `length` kind as `(# x)`, as the show program
+prints it, instead of `(length x)`:
 
 ```sh
 R=${AL_REPO:-$(git rev-parse --show-toplevel)}
@@ -47,12 +48,12 @@ rm -f "$R/target/edit.db"
 #  prints the root ID, and keeps it in target/edit.root
 
 R=${AL_REPO:-$(git rev-parse --show-toplevel)}
-"$R/target/debug/al" --db "$R/target/edit.db" tree "$(cat "$R/target/edit.root")" | grep -F '"al-"'
+"$R/target/debug/al" --db "$R/target/edit.db" tree "$(cat "$R/target/edit.root")" | grep -F '"(length "'
 #  prints the node's line, which starts with its ID
 
 R=${AL_REPO:-$(git rev-parse --show-toplevel)}
-ID=$("$R/target/debug/al" --db "$R/target/edit.db" tree "$(cat "$R/target/edit.root")" | grep -F '"al-"' | awk '{print $1}')
-"$R/target/debug/al" --db "$R/target/edit.db" set-value "$ID" al_
+ID=$("$R/target/debug/al" --db "$R/target/edit.db" tree "$(cat "$R/target/edit.root")" | grep -F '"(length "' | awk '{print $1}')
+"$R/target/debug/al" --db "$R/target/edit.db" set-value "$ID" '(# '
 
 R=${AL_REPO:-$(git rev-parse --show-toplevel)}
 "$R/target/debug/al" --db "$R/target/edit.db" export "$(cat "$R/target/edit.root")" > "$R/al-bootstrap/programs/compiler.al.fnl"
@@ -118,7 +119,7 @@ The last two blocks regenerate and check:
    compiled to:
 
    ```text
-   examples: reseed2.fnl compiles 1 of the 19 examples wrong:
+   examples: reseed2.fnl compiles 1 of the 26 examples wrong:
      smallest integer: expected "-9223372036854775808", got "-9.2233720368548e+18"
        compiled to: ...
    ```
@@ -139,12 +140,12 @@ Commit the source with the regenerated `seed.fnl` and `show.fnl`.
 ## How the programs are written
 
 Both programs are written in the Fennel-form kinds and the kinds both
-families share, with none of Al's original kinds (a test checks), so
-`al show` prints each as the Fennel it compiles to. Each is one top-level
-`do`: a definition per form, `(fn name [params] ...)` or `(local name
-value)`, and the program's function as the last expression. A named
-`fennel-fn` binds its name for the forms after it, as Fennel's `fn` does.
-The node functions and their helpers call each other, so the node
+families share, and neither handles Al's original kinds (a test checks
+both), so `al show` prints each as the Fennel it compiles to. Each is one
+top-level `do`: a definition per form, `(fn name [params] ...)` or
+`(local name value)`, and the program's function as the last expression. A
+named `fennel-fn` binds its name for the forms after it, as Fennel's `fn`
+does. The node functions and their helpers call each other, so the node
 function is declared first with `(var compile-node nil)` (or `show-node`)
 and set with `(set compile-node (fn [node] ...))` once the helpers it calls
 are defined. They use Lua's library by name: `table.concat`,
@@ -153,81 +154,58 @@ are defined. They use Lua's library by name: `table.concat`,
 ## The compiler
 
 The program's value is its `compile-node` function. Given a tree in the
-shape `al export` prints, it returns Fennel source for the tree. Al's
-original kinds put the `al-` prefix on every name, so no Al name can
-capture a local of the Fennel they emit (the `r`, `_`, and `v` of a list
-concat, or the `s`, `r`, and `c` of `string->fennel`). An int compiles to
-its digits, except the smallest integer, which compiles to
-`(- -9223372036854775807 1)` as export writes it, because Lua reads
-`-9223372036854775808` as a float. `/` compiles to `//`, `==` to `=`, and
-`!=` to `not=`. A let compiles to `(do (var al-a nil) ... (set al-a value)
-... body)`, so every name is in scope in every value, which makes every let
-recursive. The `string->fennel` string operation compiles to an inline
-function that escapes a string as `al_lib::strings::fennel_string` does.
+shape `al export` prints, it returns Fennel source for the tree. Each kind
+compiles to the Fennel form it names, with Fennel's semantics, and its
+symbols and names as written, so `tostring` and `table.insert` reach Lua's
+library. `fennel-fn` compiles to `(fn name [params] body...)`, without the
+name when it has none, `fennel-let` to `(let [name value ...] body...)`,
+`fennel-var` to `(var name value)`, `local`, `each`, and `for` to their
+forms (`for` always with its step), a `table` to `{"key" value ...}`, its
+keys quoted as `string->fennel` quotes them, `length` to `(length x)`, a
+`list` to `[a b]`, and a `call` to `(callee args...)`. `nil` is `nil`, a
+`sym` its name, a `bool` `true` or `false`, a `str` its text quoted by
+`string->fennel`, and the rest (`do`, `set`, `.`, and the operators) are
+`(kind children...)`. An int compiles to its digits, except the smallest
+integer, which compiles to `(- -9223372036854775807 1)` as export writes
+it, because Lua reads `-9223372036854775808` as a float. Nothing the
+compiler emits binds a name, so a user symbol can't be captured.
 
-The Fennel-form kinds compile to the Fennel form each one names, with
-Fennel's semantics, and their symbols and names as written, with no
-prefix, so `tostring` and `table.insert` reach Lua's library. `fennel-fn`
-compiles to `(fn name [params] body...)`, without the name when it has
-none, `fennel-let` to `(let [name value ...] body...)`, `fennel-var` to
-`(var name value)`, `local`, `each`, and `for` to their forms (`for`
-always with its step), and a `table` to `{"key" value ...}`, its keys
-quoted as `string->fennel` quotes them. `nil` is `nil`, a `sym` its name,
-and the rest (`do`, `set`, `.`, and the operators) are `(kind
-children...)`. The shared kinds compile as before. Nothing the compiler
-emits for these kinds binds a name, so a user symbol can't be captured. A
-tree that mixes the two families gets prefixed names from the old kinds
-and bare ones from the new, so names don't cross from one family to the
-other.
+An unknown `:kind` compiles to a call to `unknown-node-kind`, a symbol that
+Fennel doesn't define, so loading the output fails with Fennel's "unknown
+identifier" error naming it. Al has no way to raise an error itself. Al's
+original kinds, which the store still holds until they are removed from
+it, are unknown kinds here.
 
-An unknown `:kind`, or an unknown `:strop` operator, compiles to a call to
-`unknown-node-kind`, a symbol that no Al name compiles to and Fennel doesn't
-define, so loading the output fails with Fennel's "unknown identifier"
-error naming it. Al has no way to raise an error itself.
-
-Its definitions, after the shared helpers: `fennel-name` and `fennel-op`
-spell an old-kind name and operator in Fennel, `unknown` emits the call
-above, `compile-child` compiles a node's ith child, `spaced` compiles every
-child and joins them with spaces, `spaced-from` does the same from the ith
-child on, `bindings` compiles the `name value` pairs of a let or a table,
-`compile-fennel-fn`, `compile-fennel-let`, `compile-table`, `compile-let`,
-and `compile-strop` handle those kinds, and `compile-node` dispatches on
-`:kind`. The dispatch is one multi-branch if, with one condition and
-branch per kind: the shared and Fennel-form kinds first, then Al's
-original kinds, then `unknown` as the else. The kinds that compile to
-`(kind children...)` share one arm, which looks the kind up in
-`plain-forms`. Adding a kind is two `insert-child`s on that if, a condition
-and its branch.
+Its definitions, after the shared helpers: `unknown` emits the call above,
+`compile-child` compiles a node's ith child, `spaced` compiles every child
+and joins them with spaces, `spaced-from` does the same from the ith child
+on, `bindings` compiles the `name value` pairs of a let or a table,
+`compile-fennel-fn`, `compile-fennel-let`, and `compile-table` handle those
+kinds, and `compile-node` dispatches on `:kind`. The dispatch is one
+multi-branch if, with one condition and branch per kind, and `unknown` as
+the else. The kinds that compile to `(kind children...)` share one arm,
+which looks the kind up in `plain-forms`. Adding a kind is two
+`insert-child`s on that if, a condition and its branch.
 
 ## The show program
 
 The program's value is its `show-node` function. Given a tree in the shape
-`al export` prints, it returns read-only, Lisp-style text for humans:
-`(+ 1 2)`, `(if c t e)`, `(fn [n] body)`, `(let [name value ...] body)`, a
-variable as its bare name, a call as `(callee args...)`, a string as its
-quoted text, a string operation as `(.. a b)`, a list as `[a b]`, and the
-list kinds as `(. list i)`, `(# list)`, `(++ a b)`, and `(. table :name)`.
-List concat is `++` so it never reads as string concat `..`. Names and
-operators print as stored, without the compiler's `al-` prefix or Fennel
-spellings.
-
-The Fennel-form kinds show as the Fennel they compile to, so `al show`
-prints a program in them as Fennel that runs to the same value; the only
-difference is that `length` shows as `(# x)`, which Fennel also reads. An
-int shows as its digits, except the smallest, which shows as
-`(- -9223372036854775807 1)` as the compiler emits it.
+`al export` prints, it returns the tree as Fennel for humans to read. Each
+kind shows as the Fennel it compiles to, so `al show` prints a program as
+Fennel that runs to the same value. The only difference is that `length`
+shows as `(# x)`, which Fennel also reads. The smallest int shows as
+`(- -9223372036854775807 1)`, as the compiler emits it.
 
 An unknown `:kind` shows as `(unknown-node-kind "kind")`, the same text the
 compiler emits for one, in place of that node, and the rest of the tree
-shows as usual. `al show` can't reach this case: it exports from the store,
-and export fails on a node it can't read before the show program runs.
+shows as usual. That includes Al's original kinds.
 
 Its definitions, after the shared helpers: `show-child` shows a node's ith
 child, `spaced` shows every child and joins them with spaces, `spaced-from`
 does the same from the ith child on, `bindings` shows the `name value`
-pairs of a let or a table, `show-fennel-fn`, `show-fennel-let`,
-`show-table`, and `show-let` handle those kinds, and `show-node`
-dispatches on `:kind`, laid out as the compiler's dispatch is.
+pairs of a let or a table, `show-fennel-fn`, `show-fennel-let`, and
+`show-table` handle those kinds, and `show-node` dispatches on `:kind`,
+laid out as the compiler's dispatch is.
 
 ## The shared helpers
 

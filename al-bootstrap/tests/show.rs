@@ -1,9 +1,9 @@
 //! `show`, which runs the show program: the exact text it prints for each
 //! node kind.
 //!
-//! These were al-lib's tests of the Rust `Database::show`. The show program
-//! matched that code on the compiler and itself when it was deleted, and the
-//! expected text here is unchanged.
+//! These began as al-lib's tests of the Rust `Database::show`, in Al's
+//! original kinds. They now build the same trees from the Fennel-form
+//! kinds, which show as the Fennel they compile to.
 
 use al_bootstrap::show::{Error, Result, show, show_tree};
 use al_lib::db::{Database, Error as DbError};
@@ -23,7 +23,7 @@ async fn show_operation() -> Result<()> {
     let db = Database::open_in_memory().await?;
     let a = db.insert_literal(1).await?;
     let b = db.insert_literal(2).await?;
-    let op = db.insert_operation("+", &[a, b]).await?;
+    let op = db.insert_fennel_op("+", &[a, b]).await?;
     assert_eq!(show(&db, op).await?, "(+ 1 2)");
     Ok(())
 }
@@ -34,9 +34,9 @@ async fn show_nested() -> Result<()> {
     let db = Database::open_in_memory().await?;
     let two = db.insert_literal(2).await?;
     let three = db.insert_literal(3).await?;
-    let mul = db.insert_operation("*", &[two, three]).await?;
+    let mul = db.insert_fennel_op("*", &[two, three]).await?;
     let one = db.insert_literal(1).await?;
-    let add = db.insert_operation("+", &[mul, one]).await?;
+    let add = db.insert_fennel_op("+", &[mul, one]).await?;
     assert_eq!(show(&db, add).await?, "(+ (* 2 3) 1)");
     Ok(())
 }
@@ -65,12 +65,12 @@ async fn show_bool() -> Result<()> {
 
 #[tokio::test]
 async fn show_comparison() -> Result<()> {
-    // Operators show as stored, not as their Fennel spellings.
+    // Operators show as Fennel spells them, which is how they are stored.
     let db = Database::open_in_memory().await?;
     let a = db.insert_literal(1).await?;
     let b = db.insert_literal(2).await?;
-    for op in ["<", "==", "!=", "/"] {
-        let id = db.insert_operation(op, &[a, b]).await?;
+    for op in ["<", "=", "not=", "/", "//"] {
+        let id = db.insert_fennel_op(op, &[a, b]).await?;
         assert_eq!(show(&db, id).await?, format!("({op} 1 2)"));
     }
     Ok(())
@@ -81,40 +81,44 @@ async fn show_if() -> Result<()> {
     let db = Database::open_in_memory().await?;
     let a = db.insert_literal(1).await?;
     let b = db.insert_literal(2).await?;
-    let cond = db.insert_operation("==", &[a, b]).await?;
+    let cond = db.insert_fennel_op("=", &[a, b]).await?;
     let then_val = db.insert_literal(42).await?;
     let else_val = db.insert_literal(0).await?;
     let if_node = db.insert_if(cond, then_val, else_val).await?;
-    assert_eq!(show(&db, if_node).await?, "(if (== 1 2) 42 0)");
+    assert_eq!(show(&db, if_node).await?, "(if (= 1 2) 42 0)");
     Ok(())
 }
 
 #[tokio::test]
-async fn show_variable() -> Result<()> {
+async fn show_symbol() -> Result<()> {
     let db = Database::open_in_memory().await?;
-    let id = db.insert_variable("compile-node").await?;
+    let id = db.insert_sym("compile-node").await?;
     assert_eq!(show(&db, id).await?, "compile-node");
+    let id = db.insert_sym("table.insert").await?;
+    assert_eq!(show(&db, id).await?, "table.insert");
     Ok(())
 }
 
 #[tokio::test]
 async fn show_function() -> Result<()> {
     let db = Database::open_in_memory().await?;
-    let x = db.insert_variable("x").await?;
-    let y = db.insert_variable("y").await?;
-    let sum = db.insert_operation("+", &[x, y]).await?;
-    let f = db.insert_function(&["x", "y"], sum).await?;
+    let x = db.insert_sym("x").await?;
+    let y = db.insert_sym("y").await?;
+    let sum = db.insert_fennel_op("+", &[x, y]).await?;
+    let f = db.insert_fennel_fn(None, &["x", "y"], &[sum]).await?;
     assert_eq!(show(&db, f).await?, "(fn [x y] (+ x y))");
     let one = db.insert_literal(1).await?;
-    let thunk = db.insert_function(&[], one).await?;
+    let thunk = db.insert_fennel_fn(None, &[], &[one]).await?;
     assert_eq!(show(&db, thunk).await?, "(fn [] 1)");
+    let named = db.insert_fennel_fn(Some("k"), &[], &[one]).await?;
+    assert_eq!(show(&db, named).await?, "(fn k [] 1)");
     Ok(())
 }
 
 #[tokio::test]
 async fn show_call() -> Result<()> {
     let db = Database::open_in_memory().await?;
-    let f = db.insert_variable("f").await?;
+    let f = db.insert_sym("f").await?;
     let one = db.insert_literal(1).await?;
     let t = db.insert_bool(true).await?;
     let call = db.insert_call(f, &[one, t]).await?;
@@ -128,11 +132,13 @@ async fn show_call() -> Result<()> {
 async fn show_let() -> Result<()> {
     let db = Database::open_in_memory().await?;
     let one = db.insert_literal(1).await?;
-    let a = db.insert_variable("a").await?;
-    let f = db.insert_function(&[], a).await?;
-    let b = db.insert_variable("b").await?;
+    let a = db.insert_sym("a").await?;
+    let f = db.insert_fennel_fn(None, &[], &[a]).await?;
+    let b = db.insert_sym("b").await?;
     let call = db.insert_call(b, &[]).await?;
-    let id = db.insert_let(&[("a", one), ("b", f)], call).await?;
+    let id = db
+        .insert_fennel_let(&[("a", one), ("b", f)], &[call])
+        .await?;
     assert_eq!(show(&db, id).await?, "(let [a 1 b (fn [] a)] (b))");
     Ok(())
 }
@@ -143,14 +149,10 @@ async fn show_strings() -> Result<()> {
     let a = db.insert_string("a\"b\\c\nd").await?;
     assert_eq!(show(&db, a).await?, r#""a\"b\\c\nd""#);
     let n = db.insert_literal(7).await?;
-    let s = db.insert_string_operation("int->string", &[n]).await?;
-    let cat = db.insert_string_operation("..", &[a, s]).await?;
-    assert_eq!(
-        show(&db, cat).await?,
-        r#"(.. "a\"b\\c\nd" (int->string 7))"#
-    );
-    let q = db.insert_string_operation("string->fennel", &[a]).await?;
-    assert_eq!(show(&db, q).await?, r#"(string->fennel "a\"b\\c\nd")"#);
+    let tostring = db.insert_sym("tostring").await?;
+    let s = db.insert_call(tostring, &[n]).await?;
+    let cat = db.insert_fennel_op("..", &[a, s]).await?;
+    assert_eq!(show(&db, cat).await?, r#"(.. "a\"b\\c\nd" (tostring 7))"#);
     Ok(())
 }
 
@@ -179,17 +181,14 @@ async fn show_list_kinds() -> Result<()> {
     assert_eq!(show(&db, list).await?, "[1 2]");
     assert_eq!(show(&db, db.insert_list(&[]).await?).await?, "[]");
     assert_eq!(
-        show(&db, db.insert_index(list, one).await?).await?,
+        show(&db, db.insert_dot(list, &[one]).await?).await?,
         "(. [1 2] 1)"
     );
     assert_eq!(show(&db, db.insert_length(list).await?).await?, "(# [1 2])");
-    assert_eq!(
-        show(&db, db.insert_concat(list, list).await?).await?,
-        "(++ [1 2] [1 2])"
-    );
-    let t = db.insert_variable("t").await?;
-    let field = db.insert_field(t, "kind").await?;
-    assert_eq!(show(&db, field).await?, "(. t :kind)");
+    let t = db.insert_sym("t").await?;
+    let key = db.insert_string("kind").await?;
+    let field = db.insert_dot(t, &[key]).await?;
+    assert_eq!(show(&db, field).await?, r#"(. t "kind")"#);
     Ok(())
 }
 

@@ -254,29 +254,6 @@
 {:kind :str :value "}"}
 ]}
 ]}
-{:kind :fennel-fn :name "show-let" :params ["node"] :children [
-{:kind ".." :children [
-{:kind :str :value "(let ["}
-{:kind :call :children [
-{:kind :sym :name "bindings"}
-{:kind :sym :name "node"}
-{:kind :sym :name "node.names"}
-{:kind :sym :name "as-written"}
-]}
-{:kind :str :value "] "}
-{:kind :call :children [
-{:kind :sym :name "show-child"}
-{:kind :sym :name "node"}
-{:kind "+" :children [
-{:kind :length :children [
-{:kind :sym :name "node.names"}
-]}
-{:kind :int :value 1}
-]}
-]}
-{:kind :str :value ")"}
-]}
-]}
 {:kind :set :children [
 {:kind :sym :name "show-node"}
 {:kind :fennel-fn :params ["node"] :children [
@@ -500,105 +477,6 @@
 {:kind :sym :name "spaced"}
 {:kind :sym :name "node"}
 ]}
-{:kind :str :value ")"}
-]}
-{:kind "=" :children [
-{:kind :sym :name "kind"}
-{:kind :str :value "op"}
-]}
-{:kind ".." :children [
-{:kind :str :value "("}
-{:kind :sym :name "node.op"}
-{:kind :str :value " "}
-{:kind :call :children [
-{:kind :sym :name "spaced"}
-{:kind :sym :name "node"}
-]}
-{:kind :str :value ")"}
-]}
-{:kind "=" :children [
-{:kind :sym :name "kind"}
-{:kind :str :value "fn"}
-]}
-{:kind ".." :children [
-{:kind :str :value "(fn ["}
-{:kind :call :children [
-{:kind :sym :name "table.concat"}
-{:kind :sym :name "node.params"}
-{:kind :str :value " "}
-]}
-{:kind :str :value "] "}
-{:kind :call :children [
-{:kind :sym :name "show-child"}
-{:kind :sym :name "node"}
-{:kind :int :value 1}
-]}
-{:kind :str :value ")"}
-]}
-{:kind "=" :children [
-{:kind :sym :name "kind"}
-{:kind :str :value "var"}
-]}
-{:kind :sym :name "node.name"}
-{:kind "=" :children [
-{:kind :sym :name "kind"}
-{:kind :str :value "let"}
-]}
-{:kind :call :children [
-{:kind :sym :name "show-let"}
-{:kind :sym :name "node"}
-]}
-{:kind "=" :children [
-{:kind :sym :name "kind"}
-{:kind :str :value "strop"}
-]}
-{:kind ".." :children [
-{:kind :str :value "("}
-{:kind :sym :name "node.op"}
-{:kind :str :value " "}
-{:kind :call :children [
-{:kind :sym :name "spaced"}
-{:kind :sym :name "node"}
-]}
-{:kind :str :value ")"}
-]}
-{:kind "=" :children [
-{:kind :sym :name "kind"}
-{:kind :str :value "index"}
-]}
-{:kind ".." :children [
-{:kind :str :value "(. "}
-{:kind :call :children [
-{:kind :sym :name "spaced"}
-{:kind :sym :name "node"}
-]}
-{:kind :str :value ")"}
-]}
-{:kind "=" :children [
-{:kind :sym :name "kind"}
-{:kind :str :value "concat"}
-]}
-{:kind ".." :children [
-{:kind :str :value "(++ "}
-{:kind :call :children [
-{:kind :sym :name "spaced"}
-{:kind :sym :name "node"}
-]}
-{:kind :str :value ")"}
-]}
-{:kind "=" :children [
-{:kind :sym :name "kind"}
-{:kind :str :value "field"}
-]}
-{:kind ".." :children [
-{:kind :str :value "(. "}
-{:kind :call :children [
-{:kind :sym :name "show-child"}
-{:kind :sym :name "node"}
-{:kind :int :value 1}
-]}
-{:kind :str :value " :"}
-{:kind :sym :name "node.name"}
 {:kind :str :value ")"}
 ]}
 {:kind ".." :children [

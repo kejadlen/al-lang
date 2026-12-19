@@ -46,22 +46,28 @@ fn run(db: &str, id: &str) -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_string()
 }
 
-/// Inserts `(let [fact (fn [n] (if (< n 2) 1 (* n (fact (- n 1)))))] (fact 10))`
+/// Inserts `(let [fact (fn fact [n] (if (< n 2) 1 (* n (fact (- n 1)))))] (fact 10))`
 /// with the insert commands and returns the let's ID.
 fn insert_factorial_program(db: &str) -> String {
-    let n = al_ok(db, &["insert-variable", "n"]);
+    let n = al_ok(db, &["insert-sym", "n"]);
     let two = al_ok(db, &["insert-literal", "2"]);
-    let small = al_ok(db, &["insert-operation", "<", &n, &two]);
+    let small = al_ok(db, &["insert-op", "<", &n, &two]);
     let one = al_ok(db, &["insert-literal", "1"]);
-    let n_minus_1 = al_ok(db, &["insert-operation", "-", &n, &one]);
-    let fact = al_ok(db, &["insert-variable", "fact"]);
+    let n_minus_1 = al_ok(db, &["insert-op", "-", &n, &one]);
+    let fact = al_ok(db, &["insert-sym", "fact"]);
     let rec = al_ok(db, &["insert-call", &fact, &n_minus_1]);
-    let product = al_ok(db, &["insert-operation", "*", &n, &rec]);
+    let product = al_ok(db, &["insert-op", "*", &n, &rec]);
     let body = al_ok(db, &["insert-if", &small, &one, &product]);
-    let f = al_ok(db, &["insert-function", "n", "--body", &body]);
+    let f = al_ok(
+        db,
+        &["insert-fennel-fn", "--name", "fact", "n", "--body", &body],
+    );
     let ten = al_ok(db, &["insert-literal", "10"]);
     let call = al_ok(db, &["insert-call", &fact, &ten]);
-    al_ok(db, &["insert-let", &format!("fact={f}"), "--body", &call])
+    al_ok(
+        db,
+        &["insert-fennel-let", &format!("fact={f}"), "--body", &call],
+    )
 }
 
 /// The ID on the one line of `al tree` output that ends with `suffix`.
@@ -117,27 +123,27 @@ fn tree_shows_ids_positions_and_binding_names() {
     assert_eq!(
         al_ok(&db, &["tree", &root]),
         "\
-13 let [fact]
-10   1 fact: fn [n]
+13 fennel-let [fact]
+10   1 fact: fennel-fn fact [n]
  9     1: if
- 3       1: op <
- 1         1: var n
+ 3       1: <
+ 1         1: sym n
  2         2: int 2
  4       2: int 1
- 8       3: op *
- 1         1: var n
+ 8       3: *
+ 1         1: sym n
  7         2: call
- 6           1: var fact
- 5           2: op -
- 1             1: var n
+ 6           1: sym fact
+ 5           2: -
+ 1             1: sym n
  4             2: int 1
 12   2 body: call
- 6     1: var fact
+ 6     1: sym fact
 11     2: int 10"
     );
     assert_eq!(
         al_ok(&db, &["tree", &root, "--depth", "1"]),
-        "13 let [fact]\n10   1 fact: fn [n] ...\n12   2 body: call ..."
+        "13 fennel-let [fact]\n10   1 fact: fennel-fn fact [n] ...\n12   2 body: call ..."
     );
 }
 
@@ -210,23 +216,23 @@ fn edit_commands_change_fields_and_children() {
     // (let [add (fn [a b] (+ a b)) xs [1 2]] (add (. xs 1) (# xs)))
     let root = import(
         &db,
-        r#"{:kind :let :names ["add" "xs"]
-            :children [{:kind :fn :params ["a" "b"]
-                        :children [{:kind :op :op "+"
-                                    :children [{:kind :var :name "a"} {:kind :var :name "b"}]}]}
+        r#"{:kind :fennel-let :names ["add" "xs"]
+            :children [{:kind :fennel-fn :params ["a" "b"]
+                        :children [{:kind "+"
+                                    :children [{:kind :sym :name "a"} {:kind :sym :name "b"}]}]}
                        {:kind :list :children [{:kind :int :value 1} {:kind :int :value 2}]}
                        {:kind :call
-                        :children [{:kind :var :name "add"}
-                                   {:kind :index
-                                    :children [{:kind :var :name "xs"} {:kind :int :value 1}]}
-                                   {:kind :length :children [{:kind :var :name "xs"}]}]}]}"#,
+                        :children [{:kind :sym :name "add"}
+                                   {:kind "."
+                                    :children [{:kind :sym :name "xs"} {:kind :int :value 1}]}
+                                   {:kind :length :children [{:kind :sym :name "xs"}]}]}]}"#,
     );
     assert_eq!(run(&db, &root), "3");
     let tree = al_ok(&db, &["tree", &root]);
-    let plus = find(&tree, ": op +");
+    let plus = find(&tree, ": +");
     let list = find(&tree, "xs: list");
-    let func = find(&tree, "add: fn [a b]");
-    let first = find(&tree, "2: index");
+    let func = find(&tree, "add: fennel-fn [a b]");
+    let first = find(&tree, "2: .");
 
     al_ok(&db, &["set-op", &plus, "*"]);
     assert_eq!(run(&db, &root), "2"); // 1 * 2
@@ -238,10 +244,10 @@ fn edit_commands_change_fields_and_children() {
     al_ok(&db, &["remove-child", &list, "1"]);
     assert_eq!(run(&db, &root), "4"); // 2 * 2
 
-    // Rename the parameters and the variables that use them.
+    // Rename the parameters and the symbols that use them.
     al_ok(&db, &["set-params", &func, "x", "y"]);
     for (old, new) in [("a", "x"), ("b", "y")] {
-        let var = find(&al_ok(&db, &["tree", &root]), &format!(": var {old}"));
+        let var = find(&al_ok(&db, &["tree", &root]), &format!(": sym {old}"));
         al_ok(&db, &["set-name", &var, new]);
     }
     assert_eq!(run(&db, &root), "4");
@@ -250,19 +256,19 @@ fn edit_commands_change_fields_and_children() {
     let ten = al_ok(&db, &["insert-literal", "10"]);
     al_ok(&db, &["insert-child", &root, "3", &ten, "--name", "k"]);
     al_ok(&db, &["set-value", &ten, "-10"]);
-    let k = al_ok(&db, &["insert-variable", "k"]);
+    let k = al_ok(&db, &["insert-sym", "k"]);
     al_ok(&db, &["replace", &first, &k]);
     assert_eq!(run(&db, &root), "-20");
 
     al_ok(&db, &["set-names", &root, "mul", "xs", "k"]);
-    let callee = find(&al_ok(&db, &["tree", &root]), "1: var add");
+    let callee = find(&al_ok(&db, &["tree", &root]), "1: sym add");
     al_ok(&db, &["set-name", &callee, "mul"]);
     assert_eq!(run(&db, &root), "-20");
 
     assert_eq!(
         al_ok(&db, &["tree", &root, "--depth", "1"]),
         format!(
-            "{root} let [mul xs k]\n {func}   1 mul: fn [x y] ...\n {list}   2 xs: list ...\n{ten}   3 k: int -10\n{}   4 body: call ...",
+            "{root} fennel-let [mul xs k]\n {func}   1 mul: fennel-fn [x y] ...\n {list}   2 xs: list ...\n{ten}   3 k: int -10\n{}   4 body: call ...",
             al_ok(&db, &["parents", &k]).split(' ').next().unwrap()
         )
     );
@@ -281,18 +287,21 @@ fn edit_errors_explain_what_went_wrong() {
     let root = insert_factorial_program(&db);
     let err = al_err(&db, &["set-value", "1", "5"]);
     assert!(
-        err.contains("entity 1 is a `var` node; set-value works on int, bool, and str nodes"),
+        err.contains("entity 1 is a `sym` node; set-value works on int, bool, and str nodes"),
         "{err}"
     );
     let err = al_err(&db, &["set-child", "3", "3", "2"]);
     assert!(
-        err.contains("entity 3 (an `op` node) has no position 3 for set-child: its children are at positions 1 to 2"),
+        err.contains("entity 3 (a `<` node) has no position 3 for set-child: its children are at positions 1 to 2"),
         "{err}"
     );
     let err = al_err(&db, &["set-child", "3", "1", &root]);
     assert!(err.contains("the tree would contain itself"), "{err}");
     let err = al_err(&db, &["insert-child", &root, "1", "2"]);
-    assert!(err.contains("needs a name (--name)"), "{err}");
+    assert!(
+        err.contains("(a `fennel-let` node) has no position 1 for insert-child: use 2 to 3"),
+        "{err}"
+    );
     let err = al_err(&db, &["replace", &root, "2"]);
     assert!(err.contains("has no parent"), "{err}");
     assert_eq!(run(&db, &root), "3628800");
@@ -342,7 +351,7 @@ fn path_of_a_nested_node_feeds_set_child() {
     assert_eq!(ids[0], root);
     assert_eq!(ids[2], ten);
     let lines: Vec<&str> = path.lines().collect();
-    assert!(lines[0].ends_with("let [fact]"), "{path}");
+    assert!(lines[0].ends_with("fennel-let [fact]"), "{path}");
     assert!(lines[1].ends_with("2 body: call"), "{path}");
     assert!(lines[2].ends_with("2: int 10"), "{path}");
     let five = al_ok(&db, &["insert-literal", "5"]);
@@ -359,7 +368,10 @@ fn path_of_a_nested_node_feeds_set_child() {
 fn path_of_a_root_is_its_own_line() {
     let (_dir, db) = temp_db();
     let root = insert_factorial_program(&db);
-    assert_eq!(al_ok(&db, &["path", &root]), format!("{root} let [fact]"));
+    assert_eq!(
+        al_ok(&db, &["path", &root]),
+        format!("{root} fennel-let [fact]")
+    );
 }
 
 #[test]
@@ -370,7 +382,7 @@ fn path_of_a_shared_node_shows_every_path() {
     // `fact` the call's callee is the same entity inside the function.
     let fact = tree
         .lines()
-        .find(|l| l.ends_with("1: var fact"))
+        .find(|l| l.ends_with("1: sym fact"))
         .and_then(|l| l.split_whitespace().next())
         .unwrap()
         .to_string();
@@ -388,7 +400,7 @@ fn path_of_a_shared_node_shows_every_path() {
             "{block}"
         );
     }
-    assert!(path.contains("1 fact: fn [n]"), "{path}");
+    assert!(path.contains("1 fact: fennel-fn fact [n]"), "{path}");
     assert!(path.contains("2 body: call"), "{path}");
 }
 

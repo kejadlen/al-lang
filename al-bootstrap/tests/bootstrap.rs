@@ -417,7 +417,7 @@ async fn a_stale_show_program_fails_until_regenerated() {
     let sum = b.path("sum.fnl");
     std::fs::write(
         &sum,
-        "{:kind :op :op \"+\" :children [{:kind :int :value 1} {:kind :int :value 2}]}",
+        "{:kind \"+\" :children [{:kind :int :value 1} {:kind :int :value 2}]}",
     )
     .unwrap();
     assert_eq!(drive(&generated, &sum), "(+ 1 2)\n");
@@ -426,16 +426,17 @@ async fn a_stale_show_program_fails_until_regenerated() {
 #[tokio::test]
 async fn unknown_kinds_fail_when_loaded() {
     let b = Bootstrap::run().await;
-    for (tree, symbol_arg) in [
-        ("{:kind :bogus}", "\"bogus\""),
+    // Alone, and nested in a known kind, whose other children still compile.
+    for (tree, expected) in [
+        ("{:kind :bogus}", "(unknown-node-kind \"bogus\")"),
         (
-            "{:kind :strop :op \"upcase\" :children [{:kind :str :value \"a\"}]}",
-            "\"strop upcase\"",
+            "{:kind :call :children [{:kind :sym :name \"print\"} {:kind :frob}]}",
+            "(print (unknown-node-kind \"frob\"))",
         ),
     ] {
         let source = b.stage2(tree);
         assert_eq!(compile_tree(tree).unwrap() + "\n", source);
-        assert_eq!(source, format!("(unknown-node-kind {symbol_arg})\n"));
+        assert_eq!(source, format!("{expected}\n"));
         let err = eval(&source).unwrap_err();
         assert!(err.contains("unknown-node-kind"), "{err}");
     }

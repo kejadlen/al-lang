@@ -97,18 +97,27 @@ fn run_blocks(cwd: &Path, bin: &Path, env: &[(&str, &Path)]) -> Vec<String> {
     outputs
 }
 
-/// Checks that the blocks edited the `"al-"` string, wherever the import put
-/// it: the root ID the import printed is the one `tree` was run on, and the
-/// line it found is the string node.
+/// Checks that the blocks edited the length arm's `"(length "` string,
+/// wherever the import put it: the root ID the import printed is the one
+/// `tree` was run on, and the line it found is the string node. The
+/// reseeded compiler is the edited one compiled by itself, so it spells its
+/// own length reads `(# ...)` too.
 fn assert_edit_took_effect(repo: &Path, outputs: &[String]) {
     assert!(outputs[1].trim().parse::<u64>().is_ok(), "{}", outputs[1]);
-    assert!(outputs[2].contains(r#" 1: str "al-""#), "{}", outputs[2]);
+    assert!(
+        outputs[2].contains(r#" 1: str "(length ""#),
+        "{}",
+        outputs[2]
+    );
     assert_eq!(outputs[2].trim().lines().count(), 1, "{}", outputs[2]);
     let compiler =
         std::fs::read_to_string(repo.join("al-bootstrap/programs/compiler.al.fnl")).unwrap();
-    assert!(compiler.contains(r#""al_""#));
+    assert!(compiler.contains(r#"{:kind :str :value "(# "}"#));
+    assert!(!compiler.contains(r#""(length ""#));
     let seed = std::fs::read_to_string(repo.join("al-bootstrap/seed.fnl")).unwrap();
-    assert!(seed.contains(r#"(.. "al_" name)"#), "{seed}");
+    assert!(seed.contains(r#""(# ""#), "{seed}");
+    assert!(seed.contains("(# node.children)"), "{seed}");
+    assert!(!seed.contains("(length "), "{seed}");
     assert!(outputs.last().unwrap().contains("is current"));
 }
 
@@ -187,5 +196,5 @@ fn the_procedure_edits_the_same_node_after_a_node_is_added_to_the_compiler() {
     assert_edit_took_effect(&repo, &outputs);
     let edited = std::fs::read_to_string(&compiler).unwrap();
     assert!(edited.contains("unused"), "the added node is still there");
-    assert!(!edited.contains(r#""al-""#));
+    assert!(!edited.contains(r#""(length ""#));
 }

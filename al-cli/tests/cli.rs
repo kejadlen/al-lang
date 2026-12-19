@@ -30,7 +30,7 @@ fn insert_literal_and_run() {
 }
 
 #[test]
-fn insert_operation_and_run() {
+fn insert_op_and_run() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("test.db");
     let db_path = db.to_str().unwrap();
@@ -45,7 +45,7 @@ fn insert_operation_and_run() {
         .unwrap();
 
     let output = al_with_db(db_path)
-        .args(["insert-operation", "+", "1", "2"])
+        .args(["insert-op", "+", "1", "2"])
         .output()
         .unwrap();
     assert!(output.status.success());
@@ -70,7 +70,7 @@ fn show_nested_expression() {
         .output()
         .unwrap();
     al_with_db(db_path)
-        .args(["insert-operation", "*", "1", "2"])
+        .args(["insert-op", "*", "1", "2"])
         .output()
         .unwrap();
     al_with_db(db_path)
@@ -78,7 +78,7 @@ fn show_nested_expression() {
         .output()
         .unwrap();
     al_with_db(db_path)
-        .args(["insert-operation", "+", "3", "4"])
+        .args(["insert-op", "+", "3", "4"])
         .output()
         .unwrap();
 
@@ -143,7 +143,7 @@ fn insert_if_and_run() {
         .output()
         .unwrap();
     al_with_db(db_path)
-        .args(["insert-operation", "<", "1", "2"])
+        .args(["insert-op", "<", "1", "2"])
         .output()
         .unwrap();
     al_with_db(db_path)
@@ -225,7 +225,7 @@ fn compile_prints_fennel() {
     };
     let a = insert(&["insert-literal", "7"]);
     let b = insert(&["insert-literal", "2"]);
-    let op = insert(&["insert-operation", "/", &a, &b]);
+    let op = insert(&["insert-op", "//", &a, &b]);
 
     let output = al_with_db(db_path).args(["compile", &op]).output().unwrap();
     assert!(output.status.success());
@@ -321,7 +321,7 @@ fn negative_literals_compile_and_run() {
     };
     let a = insert(&["insert-literal", "-7"]);
     let b = insert(&["insert-literal", "2"]);
-    let op = insert(&["insert-operation", "/", &a, &b]);
+    let op = insert(&["insert-op", "//", &a, &b]);
 
     let output = al_with_db(db_path).args(["compile", &op]).output().unwrap();
     assert!(output.status.success());
@@ -351,22 +351,28 @@ fn al_ok(db_path: &str, args: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_string()
 }
 
-/// Inserts `(let [fact (fn [n] (if (< n 2) 1 (* n (fact (- n 1)))))] (fact 10))`
+/// Inserts `(let [fact (fn fact [n] (if (< n 2) 1 (* n (fact (- n 1)))))] (fact 10))`
 /// and returns the let's ID.
 fn insert_factorial_program(db: &str) -> String {
-    let n = al_ok(db, &["insert-variable", "n"]);
+    let n = al_ok(db, &["insert-sym", "n"]);
     let two = al_ok(db, &["insert-literal", "2"]);
-    let small = al_ok(db, &["insert-operation", "<", &n, &two]);
+    let small = al_ok(db, &["insert-op", "<", &n, &two]);
     let one = al_ok(db, &["insert-literal", "1"]);
-    let n_minus_1 = al_ok(db, &["insert-operation", "-", &n, &one]);
-    let fact = al_ok(db, &["insert-variable", "fact"]);
+    let n_minus_1 = al_ok(db, &["insert-op", "-", &n, &one]);
+    let fact = al_ok(db, &["insert-sym", "fact"]);
     let rec = al_ok(db, &["insert-call", &fact, &n_minus_1]);
-    let product = al_ok(db, &["insert-operation", "*", &n, &rec]);
+    let product = al_ok(db, &["insert-op", "*", &n, &rec]);
     let body = al_ok(db, &["insert-if", &small, &one, &product]);
-    let f = al_ok(db, &["insert-function", "n", "--body", &body]);
+    let f = al_ok(
+        db,
+        &["insert-fennel-fn", "--name", "fact", "n", "--body", &body],
+    );
     let ten = al_ok(db, &["insert-literal", "10"]);
     let call = al_ok(db, &["insert-call", &fact, &ten]);
-    al_ok(db, &["insert-let", &format!("fact={f}"), "--body", &call])
+    al_ok(
+        db,
+        &["insert-fennel-let", &format!("fact={f}"), "--body", &call],
+    )
 }
 
 #[test]
@@ -379,7 +385,7 @@ fn recursive_factorial_built_with_cli() {
 
     assert_eq!(
         al_ok(db, &["show", &id]),
-        "(let [fact (fn [n] (if (< n 2) 1 (* n (fact (- n 1)))))] (fact 10))"
+        "(let [fact (fn fact [n] (if (< n 2) 1 (* n (fact (- n 1)))))] (fact 10))"
     );
     let src = al_ok(db, &["compile", &id]);
     assert_eq!(run_fennel(src.as_bytes()), "3628800");
@@ -392,23 +398,23 @@ fn function_passed_as_argument() {
     let db = dir.path().join("test.db");
     let db = db.to_str().unwrap();
 
-    let f = al_ok(db, &["insert-variable", "f"]);
-    let x = al_ok(db, &["insert-variable", "x"]);
+    let f = al_ok(db, &["insert-sym", "f"]);
+    let x = al_ok(db, &["insert-sym", "x"]);
     let inner = al_ok(db, &["insert-call", &f, &x]);
     let outer = al_ok(db, &["insert-call", &f, &inner]);
-    let twice = al_ok(db, &["insert-function", "f", "x", "--body", &outer]);
-    let n = al_ok(db, &["insert-variable", "n"]);
+    let twice = al_ok(db, &["insert-fennel-fn", "f", "x", "--body", &outer]);
+    let n = al_ok(db, &["insert-sym", "n"]);
     let one = al_ok(db, &["insert-literal", "1"]);
-    let plus = al_ok(db, &["insert-operation", "+", &n, &one]);
-    let inc = al_ok(db, &["insert-function", "n", "--body", &plus]);
-    let twice_ref = al_ok(db, &["insert-variable", "twice"]);
-    let inc_ref = al_ok(db, &["insert-variable", "inc"]);
+    let plus = al_ok(db, &["insert-op", "+", &n, &one]);
+    let inc = al_ok(db, &["insert-fennel-fn", "n", "--body", &plus]);
+    let twice_ref = al_ok(db, &["insert-sym", "twice"]);
+    let inc_ref = al_ok(db, &["insert-sym", "inc"]);
     let five = al_ok(db, &["insert-literal", "5"]);
     let call = al_ok(db, &["insert-call", &twice_ref, &inc_ref, &five]);
     let id = al_ok(
         db,
         &[
-            "insert-let",
+            "insert-fennel-let",
             &format!("twice={twice}"),
             &format!("inc={inc}"),
             "--body",
@@ -433,13 +439,18 @@ fn let_name_used_twice() {
 
     let two = al_ok(db, &["insert-literal", "2"]);
     let three = al_ok(db, &["insert-literal", "3"]);
-    let value = al_ok(db, &["insert-operation", "+", &two, &three]);
-    let x1 = al_ok(db, &["insert-variable", "x"]);
-    let x2 = al_ok(db, &["insert-variable", "x"]);
-    let square = al_ok(db, &["insert-operation", "*", &x1, &x2]);
+    let value = al_ok(db, &["insert-op", "+", &two, &three]);
+    let x1 = al_ok(db, &["insert-sym", "x"]);
+    let x2 = al_ok(db, &["insert-sym", "x"]);
+    let square = al_ok(db, &["insert-op", "*", &x1, &x2]);
     let id = al_ok(
         db,
-        &["insert-let", &format!("x={value}"), "--body", &square],
+        &[
+            "insert-fennel-let",
+            &format!("x={value}"),
+            "--body",
+            &square,
+        ],
     );
 
     assert_eq!(al_ok(db, &["show", &id]), "(let [x (+ 2 3)] (* x x))");
@@ -456,12 +467,12 @@ fn export_function_kinds_loads_in_fennel() {
     let id = insert_factorial_program(db);
     let src = al_ok(db, &["export", &id]);
 
-    // let -> names and values; fn -> params and body; call -> callee and
-    // args; var -> name.
+    // fennel-let -> names, values, and body; fennel-fn -> name, params, and
+    // body; call -> callee and args; sym -> name.
     let expr = "(let [fact (. t.children 1)
                       call (. t.children 2)]
                   (print t.kind (. t.names 1) (length t.children)
-                         fact.kind (. fact.params 1) (. fact.children 1 :kind)
+                         fact.kind fact.name (. fact.params 1) (. fact.children 1 :kind)
                          call.kind (. call.children 1 :kind) (. call.children 1 :name)
                          (. call.children 2 :value)))";
     let fennel = Command::new("fennel")
@@ -475,7 +486,7 @@ fn export_function_kinds_loads_in_fennel() {
     );
     assert_eq!(
         String::from_utf8(fennel.stdout).unwrap().trim(),
-        "let\tfact\t2\tfn\tn\tif\tcall\tvar\tfact\t10"
+        "fennel-let\tfact\t2\tfennel-fn\tfact\tn\tif\tcall\tsym\tfact\t10"
     );
 }
 
@@ -510,8 +521,8 @@ fn string_concatenation_built_with_cli() {
     let hello = al_ok(db, &["insert-string", "hello"]);
     let sep = al_ok(db, &["insert-string", ", "]);
     let world = al_ok(db, &["insert-string", "world"]);
-    let left = al_ok(db, &["insert-string-operation", "..", &hello, &sep]);
-    let all = al_ok(db, &["insert-string-operation", "..", &left, &world]);
+    let left = al_ok(db, &["insert-op", "..", &hello, &sep]);
+    let all = al_ok(db, &["insert-op", "..", &left, &world]);
 
     assert_eq!(
         al_ok(db, &["show", &all]),
@@ -522,17 +533,18 @@ fn string_concatenation_built_with_cli() {
 }
 
 #[test]
-fn string_equality_and_int_to_string_via_cli() {
+fn string_equality_and_tostring_via_cli() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("test.db");
     let db = db.to_str().unwrap();
 
     let seven = al_ok(db, &["insert-literal", "-7"]);
-    let text = al_ok(db, &["insert-string-operation", "int->string", &seven]);
+    let tostring = al_ok(db, &["insert-sym", "tostring"]);
+    let text = al_ok(db, &["insert-call", &tostring, &seven]);
     let expected = al_ok(db, &["insert-string", "-7"]);
-    let eq = al_ok(db, &["insert-operation", "==", &text, &expected]);
+    let eq = al_ok(db, &["insert-op", "=", &text, &expected]);
     let other = al_ok(db, &["insert-string", "7"]);
-    let ne = al_ok(db, &["insert-operation", "==", &text, &other]);
+    let ne = al_ok(db, &["insert-op", "=", &text, &other]);
 
     // A leading hyphen is a value, not a flag.
     assert_eq!(al_ok(db, &["show", &expected]), r#""-7""#);
@@ -585,7 +597,7 @@ fn string_operations_reject_bad_input() {
 }
 
 #[test]
-fn list_build_index_length_and_concat() {
+fn list_build_index_and_length() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("test.db");
     let db = db.to_str().unwrap();
@@ -598,7 +610,7 @@ fn list_build_index_length_and_concat() {
 
     // Read an element: (. [10 20] 2)
     let two = al_ok(db, &["insert-literal", "2"]);
-    let index = al_ok(db, &["insert-index", &list, &two]);
+    let index = al_ok(db, &["insert-dot", &list, &two]);
     assert_eq!(al_ok(db, &["show", &index]), "(. [10 20] 2)");
     assert_eq!(run_fennel(al_ok(db, &["compile", &index]).as_bytes()), "20");
 
@@ -606,16 +618,18 @@ fn list_build_index_length_and_concat() {
     let length = al_ok(db, &["insert-length", &list]);
     assert_eq!(run_fennel(al_ok(db, &["compile", &length]).as_bytes()), "2");
 
-    // Append 30 and read it back: (. (++ [10 20] [30]) 3), and the length.
+    // Read through a nested list with two keys: (. [[10 20] [30]] 2 1),
+    // and the outer length.
     let tail = al_ok(db, &["insert-list", &thirty]);
-    let appended = al_ok(db, &["insert-concat", &list, &tail]);
-    let three = al_ok(db, &["insert-literal", "3"]);
-    let last = al_ok(db, &["insert-index", &appended, &three]);
+    let nested = al_ok(db, &["insert-list", &list, &tail]);
+    let one = al_ok(db, &["insert-literal", "1"]);
+    let last = al_ok(db, &["insert-dot", &nested, &two, &one]);
+    assert_eq!(al_ok(db, &["show", &last]), "(. [[10 20] [30]] 2 1)");
     assert_eq!(run_fennel(al_ok(db, &["compile", &last]).as_bytes()), "30");
-    let new_length = al_ok(db, &["insert-length", &appended]);
+    let outer_length = al_ok(db, &["insert-length", &nested]);
     assert_eq!(
-        run_fennel(al_ok(db, &["compile", &new_length]).as_bytes()),
-        "3"
+        run_fennel(al_ok(db, &["compile", &outer_length]).as_bytes()),
+        "2"
     );
 
     // An empty list.
@@ -629,25 +643,36 @@ fn list_build_index_length_and_concat() {
 
 #[test]
 fn list_walked_by_recursion_over_indices() {
-    // (let [sum (fn [l i] (if (> i (# l)) 0 (+ (. l i) (sum l (+ i 1)))))]
+    // (let [sum (fn sum [l i] (if (> i (# l)) 0 (+ (. l i) (sum l (+ i 1)))))]
     //   (sum [1 2 3 4] 1)) => 10
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("test.db");
     let db = db.to_str().unwrap();
 
-    let l = al_ok(db, &["insert-variable", "l"]);
-    let i = al_ok(db, &["insert-variable", "i"]);
+    let l = al_ok(db, &["insert-sym", "l"]);
+    let i = al_ok(db, &["insert-sym", "i"]);
     let len = al_ok(db, &["insert-length", &l]);
-    let done = al_ok(db, &["insert-operation", ">", &i, &len]);
+    let done = al_ok(db, &["insert-op", ">", &i, &len]);
     let zero = al_ok(db, &["insert-literal", "0"]);
-    let element = al_ok(db, &["insert-index", &l, &i]);
+    let element = al_ok(db, &["insert-dot", &l, &i]);
     let one = al_ok(db, &["insert-literal", "1"]);
-    let next = al_ok(db, &["insert-operation", "+", &i, &one]);
-    let sum_var = al_ok(db, &["insert-variable", "sum"]);
+    let next = al_ok(db, &["insert-op", "+", &i, &one]);
+    let sum_var = al_ok(db, &["insert-sym", "sum"]);
     let rest = al_ok(db, &["insert-call", &sum_var, &l, &next]);
-    let total = al_ok(db, &["insert-operation", "+", &element, &rest]);
+    let total = al_ok(db, &["insert-op", "+", &element, &rest]);
     let body = al_ok(db, &["insert-if", &done, &zero, &total]);
-    let sum = al_ok(db, &["insert-function", "l", "i", "--body", &body]);
+    let sum = al_ok(
+        db,
+        &[
+            "insert-fennel-fn",
+            "--name",
+            "sum",
+            "l",
+            "i",
+            "--body",
+            &body,
+        ],
+    );
     let elements: Vec<String> = ["1", "2", "3", "4"]
         .iter()
         .map(|v| al_ok(db, &["insert-literal", v]))
@@ -656,9 +681,12 @@ fn list_walked_by_recursion_over_indices() {
     args.extend(elements.iter().map(String::as_str));
     let list = al_ok(db, &args);
     let start = al_ok(db, &["insert-literal", "1"]);
-    let call_sum = al_ok(db, &["insert-variable", "sum"]);
+    let call_sum = al_ok(db, &["insert-sym", "sum"]);
     let call = al_ok(db, &["insert-call", &call_sum, &list, &start]);
-    let program = al_ok(db, &["insert-let", &format!("sum={sum}"), "--body", &call]);
+    let program = al_ok(
+        db,
+        &["insert-fennel-let", &format!("sum={sum}"), "--body", &call],
+    );
 
     let src = al_ok(db, &["compile", &program]);
     assert_eq!(run_fennel(src.as_bytes()), "10");
@@ -666,7 +694,7 @@ fn list_walked_by_recursion_over_indices() {
 
 #[test]
 fn field_reads_kind_from_exported_table() {
-    // (fn [t] (. t :kind)) applied to the table `al export` prints.
+    // (fn [t] (. t "kind")) applied to the table `al export` prints.
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("test.db");
     let db = db.to_str().unwrap();
@@ -675,27 +703,27 @@ fn field_reads_kind_from_exported_table() {
     let tree = insert_factorial_program(db);
     let exported = al_ok(db, &["export", &tree]);
 
-    let t = al_ok(db, &["insert-variable", "t"]);
-    let kind = al_ok(db, &["insert-field", &t, "kind"]);
-    let reader = al_ok(db, &["insert-function", "t", "--body", &kind]);
-    assert_eq!(al_ok(db, &["show", &reader]), "(fn [t] (. t :kind))");
+    let t = al_ok(db, &["insert-sym", "t"]);
+    let kind_key = al_ok(db, &["insert-string", "kind"]);
+    let kind = al_ok(db, &["insert-dot", &t, &kind_key]);
+    let reader = al_ok(db, &["insert-fennel-fn", "t", "--body", &kind]);
+    assert_eq!(al_ok(db, &["show", &reader]), r#"(fn [t] (. t "kind"))"#);
     let compiled = al_ok(db, &["compile", &reader]);
     assert_eq!(
         run_fennel(format!("({compiled} {exported})").as_bytes()),
-        "let"
+        "fennel-let"
     );
 
-    // Chain: the first child's :kind, with children indexed from 1.
-    let t = al_ok(db, &["insert-variable", "t"]);
-    let children = al_ok(db, &["insert-field", &t, "children"]);
+    // Chain: the first child's :kind, with children indexed from 1, as
+    // (. t "children" 1 "kind").
+    let children_key = al_ok(db, &["insert-string", "children"]);
     let one = al_ok(db, &["insert-literal", "1"]);
-    let first = al_ok(db, &["insert-index", &children, &one]);
-    let first_kind = al_ok(db, &["insert-field", &first, "kind"]);
-    let reader = al_ok(db, &["insert-function", "t", "--body", &first_kind]);
+    let first_kind = al_ok(db, &["insert-dot", &t, &children_key, &one, &kind_key]);
+    let reader = al_ok(db, &["insert-fennel-fn", "t", "--body", &first_kind]);
     let compiled = al_ok(db, &["compile", &reader]);
     assert_eq!(
         run_fennel(format!("({compiled} {exported})").as_bytes()),
-        "fn"
+        "fennel-fn"
     );
 }
 
@@ -721,50 +749,62 @@ fn insert_list_kinds_reject_bad_input() {
 
 #[test]
 fn strings_and_lists_in_one_program() {
-    // (string->fennel
-    //   (let [join (fn [l i] (if (> i (# l)) "" (.. (. l i) (join l (+ i 1)))))]
-    //     (join (++ ["a\"" ", "] [(int->string 3)]) 1)))
+    // (let [join (fn join [l i] (if (> i (# l)) "" (.. (. l i) (join l (+ i 1)))))]
+    //   (join ["a\"" ", " (tostring 3)] 1))
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("test.db");
     let db = db.to_str().unwrap();
 
-    let l = al_ok(db, &["insert-variable", "l"]);
-    let i = al_ok(db, &["insert-variable", "i"]);
+    let l = al_ok(db, &["insert-sym", "l"]);
+    let i = al_ok(db, &["insert-sym", "i"]);
     let len = al_ok(db, &["insert-length", &l]);
-    let done = al_ok(db, &["insert-operation", ">", &i, &len]);
+    let done = al_ok(db, &["insert-op", ">", &i, &len]);
     let empty = al_ok(db, &["insert-string", ""]);
-    let element = al_ok(db, &["insert-index", &l, &i]);
+    let element = al_ok(db, &["insert-dot", &l, &i]);
     let one = al_ok(db, &["insert-literal", "1"]);
-    let next = al_ok(db, &["insert-operation", "+", &i, &one]);
-    let join_var = al_ok(db, &["insert-variable", "join"]);
+    let next = al_ok(db, &["insert-op", "+", &i, &one]);
+    let join_var = al_ok(db, &["insert-sym", "join"]);
     let rest = al_ok(db, &["insert-call", &join_var, &l, &next]);
-    let joined = al_ok(db, &["insert-string-operation", "..", &element, &rest]);
+    let joined = al_ok(db, &["insert-op", "..", &element, &rest]);
     let body = al_ok(db, &["insert-if", &done, &empty, &joined]);
-    let join = al_ok(db, &["insert-function", "l", "i", "--body", &body]);
+    let join = al_ok(
+        db,
+        &[
+            "insert-fennel-fn",
+            "--name",
+            "join",
+            "l",
+            "i",
+            "--body",
+            &body,
+        ],
+    );
 
     let quoted = al_ok(db, &["insert-string", "a\""]);
     let sep = al_ok(db, &["insert-string", ", "]);
-    let head = al_ok(db, &["insert-list", &quoted, &sep]);
     let three = al_ok(db, &["insert-literal", "3"]);
-    let three_str = al_ok(db, &["insert-string-operation", "int->string", &three]);
-    let tail = al_ok(db, &["insert-list", &three_str]);
-    let list = al_ok(db, &["insert-concat", &head, &tail]);
+    let tostring = al_ok(db, &["insert-sym", "tostring"]);
+    let three_str = al_ok(db, &["insert-call", &tostring, &three]);
+    let list = al_ok(db, &["insert-list", &quoted, &sep, &three_str]);
     let start = al_ok(db, &["insert-literal", "1"]);
-    let call_join = al_ok(db, &["insert-variable", "join"]);
-    let call = al_ok(db, &["insert-call", &call_join, &list, &start]);
+    let call = al_ok(db, &["insert-call", &join_var, &list, &start]);
     let program = al_ok(
         db,
-        &["insert-let", &format!("join={join}"), "--body", &call],
+        &[
+            "insert-fennel-let",
+            &format!("join={join}"),
+            "--body",
+            &call,
+        ],
     );
-    let root = al_ok(db, &["insert-string-operation", "string->fennel", &program]);
 
-    // `show` spells list concat `++` and string concat `..`.
+    // `show` spells the string `a"` escaped, inside a list, as Fennel does.
     assert_eq!(
-        al_ok(db, &["show", &root]),
-        r#"(string->fennel (let [join (fn [l i] (if (> i (# l)) "" (.. (. l i) (join l (+ i 1)))))] (join (++ ["a\"" ", "] [(int->string 3)]) 1)))"#
+        al_ok(db, &["show", &program]),
+        r#"(let [join (fn join [l i] (if (> i (# l)) "" (.. (. l i) (join l (+ i 1)))))] (join ["a\"" ", " (tostring 3)] 1))"#
     );
-    let src = al_ok(db, &["compile", &root]);
-    assert_eq!(run_fennel(src.as_bytes()), r#""a\", 3""#);
+    let src = al_ok(db, &["compile", &program]);
+    assert_eq!(run_fennel(src.as_bytes()), r#"a", 3"#);
 }
 
 #[test]
@@ -791,7 +831,7 @@ fn smallest_integer_stays_an_integer_through_export_compile_show_and_import() {
     let typed = format!("(let [v {src}] (print v (math.type v)))");
     assert_eq!(run_fennel(typed.as_bytes()), format!("{min}\tinteger"));
     let one = al_ok(db, &["insert-literal", "1"]);
-    let sum = al_ok(db, &["insert-operation", "+", &id, &one]);
+    let sum = al_ok(db, &["insert-op", "+", &id, &one]);
     let src = al_ok(db, &["compile", &sum]);
     assert_eq!(run_fennel(src.as_bytes()), (i64::MIN + 1).to_string());
 

@@ -149,30 +149,31 @@ fn edit_programs_through_the_store_then_reseed() {
     let compiler_before = copy.read("programs/compiler.al.fnl");
     let show_before = copy.read("programs/show.al.fnl");
 
-    // The compiler: change the name prefix from al- to al_ with set-value.
+    // The compiler: print length as (# x), as show does, with set-value.
     let compiler = copy.al(&[
         "import",
         copy.path("programs/compiler.al.fnl").to_str().unwrap(),
     ]);
-    let prefix = copy.find(&compiler, r#"str "al-""#);
-    copy.al(&["set-value", &prefix, "al_"]);
+    let length = copy.find(&compiler, r#"str "(length ""#);
+    copy.al(&["set-value", &length, "(# "]);
     let exported = copy.al(&["export", &compiler]) + "\n";
     std::fs::write(copy.path("programs/compiler.al.fnl"), &exported).unwrap();
 
-    // The show program: show list concat as (concat a b), by putting an
-    // imported subtree in place of the "(++ " string with set-child.
+    // The show program: show length as (length x), as the compiler did, by
+    // putting an imported subtree in place of the "(# " string with
+    // set-child.
     let show = copy.al(&[
         "import",
         copy.path("programs/show.al.fnl").to_str().unwrap(),
     ]);
-    let plus = copy.find(&show, r#"str "(++ ""#);
-    let parents = copy.al(&["parents", &plus]);
+    let hash = copy.find(&show, r#"str "(# ""#);
+    let parents = copy.al(&["parents", &hash]);
     let [parent, position] = parents.split(' ').collect::<Vec<_>>()[..] else {
         panic!("one parent: {parents}");
     };
     let head = copy.al_with_input(
         &["import", "-"],
-        r#"{:kind :strop :op ".." :children [{:kind :str :value "(con"} {:kind :str :value "cat "}]}"#,
+        r#"{:kind ".." :children [{:kind :str :value "(len"} {:kind :str :value "gth "}]}"#,
     );
     copy.al(&["set-child", parent, position, &head]);
     let exported = copy.al(&["export", &show]) + "\n";
@@ -182,13 +183,13 @@ fn edit_programs_through_the_store_then_reseed() {
     let compiler_after = copy.read("programs/compiler.al.fnl");
     let (old, new) = changed_region(&compiler_before, &compiler_after);
     assert_eq!(old.len(), 1, "{old:?}");
-    assert_eq!(old[0].replace(r#""al-""#, r#""al_""#), new.join("\n"));
+    assert_eq!(old[0].replace(r#""(length ""#, r#""(# ""#), new.join("\n"));
     let show_after = copy.read("programs/show.al.fnl");
     let (old, new) = changed_region(&show_before, &show_after);
     assert_eq!(old.len(), 1, "{old:?}");
-    assert!(old[0].contains(r#"{:kind :str :value "(++ "}"#), "{old:?}");
+    assert!(old[0].contains(r#"{:kind :str :value "(# "}"#), "{old:?}");
     assert_eq!(new.len(), 4, "{new:?}");
-    assert!(new[0].contains(r#"{:kind :strop :op "..""#), "{new:?}");
+    assert!(new[0].contains(r#"{:kind ".." :children ["#), "{new:?}");
 
     // The generated files are now stale.
     let stale = copy.bootstrap();
@@ -204,27 +205,21 @@ fn edit_programs_through_the_store_then_reseed() {
     let fresh = copy.bootstrap();
     assert!(fresh.status.success(), "{}", stderr(&fresh));
 
+    // The fixed point is the edited compiler compiled by itself, so its own
+    // length reads are (# ...) too.
     let seed = copy.read("seed.fnl");
-    assert!(seed.contains(r#"(.. "al_" name)"#), "{seed}");
-    assert!(!seed.contains(r#""al-""#), "{seed}");
+    assert!(seed.contains(r#""(# ""#), "{seed}");
+    assert!(seed.contains("(# node.children)"), "{seed}");
+    assert!(!seed.contains("(length "), "{seed}");
     assert!(seed.contains("al-bootstrap/programs/compiler.al.fnl"));
     let show_fnl = copy.read("show.fnl");
     assert!(show_fnl.contains("al-bootstrap/programs/show.al.fnl"));
 
-    // The regenerated seed prefixes names with al_, and the regenerated
-    // show program shows concat the new way.
-    assert_eq!(
-        copy.drive("seed.fnl", r#"{:kind :var :name "x"}"#),
-        "al_x\n"
-    );
-    assert_eq!(
-        copy.drive(
-            "show.fnl",
-            "{:kind :concat :children [{:kind :list :children [{:kind :int :value 1}]} \
-             {:kind :list :children []}]}",
-        ),
-        "(concat [1] [])\n"
-    );
+    // The regenerated seed compiles length as (# x), and the regenerated
+    // show program shows it as (length x).
+    let tree = "{:kind :length :children [{:kind :list :children [{:kind :int :value 1}]}]}";
+    assert_eq!(copy.drive("seed.fnl", tree), "(# [1])\n");
+    assert_eq!(copy.drive("show.fnl", tree), "(length [1])\n");
 }
 
 #[test]

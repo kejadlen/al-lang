@@ -33,7 +33,7 @@ fn show_works_outside_the_repo() {
     let two = stdout(&al_in(dir.path(), &["insert-literal", "2"]));
     let sum = stdout(&al_in(
         dir.path(),
-        &["insert-operation", "+", one.trim(), two.trim()],
+        &["insert-op", "+", one.trim(), two.trim()],
     ));
     assert_eq!(
         stdout(&al_in(dir.path(), &["show", sum.trim()])),

@@ -411,12 +411,12 @@ fn multi_branch_if_compiles_with_the_shared_if_kind() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("a.db");
     let db = db.to_str().unwrap();
-    // (if false 1 (== 1 2) 2 3) and (if false 1), with Al's original kinds.
+    // (if false 1 (= 1 2) 2 3) and (if false 1).
     let no = al_ok(db, &["insert-bool", "false"]);
     let one = al_ok(db, &["insert-literal", "1"]);
     let two = al_ok(db, &["insert-literal", "2"]);
     let three = al_ok(db, &["insert-literal", "3"]);
-    let same = al_ok(db, &["insert-operation", "==", &one, &two]);
+    let same = al_ok(db, &["insert-op", "=", &one, &two]);
     let chain = al_ok(db, &["insert-if", &no, &one, &same, &two, &three]);
     let short = al_ok(db, &["insert-if", &no, &one]);
     let list = al_ok(db, &["insert-list", &chain, &short]);

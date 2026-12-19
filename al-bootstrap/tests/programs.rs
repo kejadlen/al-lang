@@ -1,6 +1,6 @@
 //! The checked-in program sources, programs/*.al.fnl: each is exactly what
 //! `al export` prints for it, the two programs bind the same helpers, and
-//! neither uses Al's original node kinds.
+//! neither uses nor handles Al's original node kinds.
 
 use std::process::Command;
 
@@ -96,9 +96,11 @@ fn both_programs_bind_the_same_helpers() {
 
 /// Both programs are written only in the Fennel-form kinds and the kinds
 /// both families share, so no node in either has one of Al's original
-/// kinds that the Fennel forms replaced.
+/// kinds that the Fennel forms replaced. Nor do they handle one: no string
+/// in either is an old kind's name, as a dispatch arm `(= kind "op")` would
+/// have, or holds the `al-` prefix that the old kinds' names compiled with.
 #[test]
-fn the_programs_use_no_old_kinds() {
+fn the_programs_use_and_handle_no_old_kinds() {
     for source in SOURCES {
         let mut found = fennel_lines(&format!(
             r#"(local fennel (require :fennel))
@@ -106,14 +108,18 @@ fn the_programs_use_no_old_kinds() {
             :field true :concat true}})
 (local found {{}})
 (fn walk [node]
-  (when (. old node.kind) (tset found node.kind true))
+  (when (. old node.kind) (tset found (.. "a " node.kind " node") true))
+  (when (and (= node.kind :str) (. old node.value))
+    (tset found (.. "the string " (fennel.view node.value)) true))
+  (when (and (= node.kind :str) (node.value:find "al-" 1 true))
+    (tset found (.. "the string " (fennel.view node.value)) true))
   (each [_ child (ipairs (or node.children []))] (walk child)))
 (walk (fennel.dofile {source:?}))
-(each [kind (pairs found)] (print kind))
+(each [what (pairs found)] (print what))
 (print "checked")"#
         ));
         assert_eq!(found.pop().as_deref(), Some("checked"));
-        assert!(found.is_empty(), "{source} has old-kind nodes: {found:?}");
+        assert!(found.is_empty(), "{source} has old kinds: {found:?}");
     }
 }
 
