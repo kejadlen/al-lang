@@ -7,8 +7,8 @@
 //!
 //! The Fennel this produces is described in `programs/README.md`: each kind
 //! compiles to the Fennel form it names, with symbols as written. An
-//! unknown node kind, which includes Al's original kinds, compiles to a
-//! call to `unknown-node-kind`, which fails when loaded.
+//! unknown node kind compiles to a call to `unknown-node-kind`, which fails
+//! when loaded.
 
 use al_lib::db::Database;
 

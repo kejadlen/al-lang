@@ -184,14 +184,28 @@ fn import_reports_where_a_file_is_wrong() {
     let file = dir.path().join("bad.fnl");
     std::fs::write(
         &file,
-        "{:kind :list\n :children [{:kind :int :value 1}\n            {:kind :var :name \"Fact\"}]}\n",
+        "{:kind :list\n :children [{:kind :int :value 1}\n            {:kind :sym :name \"2x\"}]}\n",
     )
     .unwrap();
     let path = file.to_str().unwrap();
     let err = al_err(&db, &["import", path]);
     assert!(err.contains(&format!("couldn't import {path}")), "{err}");
     assert!(
-        err.contains("line 3, column 31: invalid name \"Fact\""),
+        err.contains("line 3, column 31: invalid symbol \"2x\""),
+        "{err}"
+    );
+
+    // An old Al kind names the Fennel form to write instead.
+    std::fs::write(
+        &file,
+        "{:kind :list\n :children [{:kind :op :op \"==\"\n             :children [{:kind :int :value 1} {:kind :int :value 1}]}]}\n",
+    )
+    .unwrap();
+    let err = al_err(&db, &["import", path]);
+    assert!(
+        err.contains(
+            "line 2, column 20: Al's `op` node kind is gone: use the operator as the kind, here {:kind \"=\" :children [...]}, since Fennel spells == as ="
+        ),
         "{err}"
     );
     // Nothing was inserted.
@@ -297,14 +311,35 @@ fn edit_errors_explain_what_went_wrong() {
     );
     let err = al_err(&db, &["set-child", "3", "1", &root]);
     assert!(err.contains("the tree would contain itself"), "{err}");
+    // Without --name, a fennel-let's insert-child adds a body expression.
     let err = al_err(&db, &["insert-child", &root, "1", "2"]);
     assert!(
-        err.contains("(a `fennel-let` node) has no position 1 for insert-child: use 2 to 3"),
+        err.contains("(a `fennel-let` node) has no position 1 for insert-child: use 2 to 3, or give --name to add a binding at 1 to 2"),
         "{err}"
     );
     let err = al_err(&db, &["replace", &root, "2"]);
     assert!(err.contains("has no parent"), "{err}");
     assert_eq!(run(&db, &root), "3628800");
+}
+
+#[test]
+fn insert_child_adds_a_binding_before_the_first() {
+    let (_dir, db) = temp_db();
+    let root = insert_factorial_program(&db);
+    // (let [base 5 fact ...] (fact base)): base is bound before fact, so
+    // the body can use it.
+    let five = al_ok(&db, &["insert-literal", "5"]);
+    al_ok(&db, &["insert-child", &root, "1", &five, "--name", "base"]);
+    let base = al_ok(&db, &["insert-sym", "base"]);
+    let ten = find(&al_ok(&db, &["tree", &root]), "2: int 10");
+    al_ok(&db, &["replace", &ten, &base]);
+    assert_eq!(
+        al_ok(&db, &["tree", &root, "--depth", "1"]),
+        format!(
+            "{root} fennel-let [base fact]\n{five}   1 base: int 5\n10   2 fact: fennel-fn fact [n] ...\n12   3 body: call ..."
+        )
+    );
+    assert_eq!(run(&db, &root), "120");
 }
 
 #[test]

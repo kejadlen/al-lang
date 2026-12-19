@@ -4,8 +4,7 @@
 //! `(+ a b c)` exports as `{:kind "+" :children [...]}`. They keep Fennel's
 //! meaning: `/` is float division and `//` floor division, `=` and `not=`
 //! compare, and `..` concatenates strings. `length` is the `length` kind,
-//! which is shared with Al's original kinds because it already meant
-//! Fennel's `length`.
+//! a kind of its own rather than an operator.
 //!
 //! Fennel takes any number of operands for most of these. The store asks
 //! for enough operands that the form isn't a degenerate one: two or more,

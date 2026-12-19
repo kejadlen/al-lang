@@ -3,7 +3,6 @@
 //! See "Contracts" in docs/plans/2026-12-18-bootstrap-design.md.
 
 use crate::db::{Database, Result};
-use crate::name::Name;
 use crate::node::Node;
 use crate::strings::fennel_string;
 use crate::symbol::Symbol;
@@ -39,30 +38,16 @@ fn int_literal(v: i64) -> String {
 impl Database {
     /// Returns the subtree rooted at `entity_id` as a Fennel table literal.
     ///
-    /// Every node has `:kind`. Leaves (`:int`, `:bool`, `:str`, `:var`,
-    /// `:nil`, `:sym`) have no `:children`; literals carry `:value`, and
-    /// variables and symbols carry `:name`. The other kinds have positional
-    /// `:children` in the store's order. Al's original kinds:
+    /// Every node has `:kind`, the Fennel form it is (see [`crate::node`]).
+    /// Leaves (`:int`, `:bool`, `:str`, `:nil`, `:sym`) have no
+    /// `:children`; literals carry `:value`, and symbols carry `:name`. The
+    /// other kinds have positional `:children` in the store's order:
     ///
-    /// - `:op` carries `:op`; its children are the operands.
     /// - `:if` has children condition, then, and more condition and branch
-    ///   pairs, then an optional else. Both families share it; Al's
-    ///   original `if` always has three.
-    /// - `:fn` carries `:params`, a sequence of names; its child is the body.
-    /// - `:call` has the callee, then the arguments. Shared.
-    /// - `:strop` carries `:op` (`".."`, `"int->string"`, or
-    ///   `"string->fennel"`); its children are the operands.
-    /// - `:let` carries `:names`; its children are one value per name, in
-    ///   the same order, then the body.
-    /// - `:list` has the elements as children. Shared: a sequence table.
-    /// - `:index` has children list, index (1-based).
-    /// - `:length` has the list as its one child. Shared.
-    /// - `:concat` has children left, right.
-    /// - `:field` carries `:name`, the key; its child is the table.
-    ///
-    /// The Fennel-form kinds (see [`crate::node`]), whose names are Fennel
-    /// symbols:
-    ///
+    ///   pairs, then an optional else.
+    /// - `:call` has the callee, then the arguments.
+    /// - `:list` has the elements as children: a sequence table.
+    /// - `:length` has the list as its one child.
     /// - `:fennel-fn` carries `:params` and, when it has one, `:name`; its
     ///   children are the body, one or more expressions.
     /// - `:fennel-let` carries `:names`; its children are one value per
@@ -86,7 +71,7 @@ impl Database {
     /// The layout keeps an edit's diff to the nodes it touched. Each line
     /// is a leaf, a node's head ending in `:children [`, the `]}` that
     /// closes one node, or a comment naming a child: `; NAME` before each
-    /// value of a `:let` or `:fennel-let` and `; in` before its body, and
+    /// value of a `:fennel-let` and `; in` before its body, and
     /// the key as a Fennel string, such as `; "kind"`, before each value of
     /// a `:table`. A node with no children is one
     /// line, ending `:children []}`. Nothing is indented, so no line's text
@@ -151,48 +136,13 @@ impl Database {
                 out.push_str(&format!("{{:kind :str :value {}}}", fennel_string(&v)));
                 return None;
             }
-            Node::StrOp { op, operands } => (format!("{{:kind :strop :op \"{op}\""), operands),
-            Node::Var(name) => {
-                out.push_str(&format!("{{:kind :var :name \"{name}\"}}"));
-                return None;
-            }
-            // Operators are from a fixed CHECK list, so need no escaping.
-            Node::Op { op, operands } => (format!("{{:kind :op :op \"{op}\""), operands),
             Node::If(children) => ("{:kind :if".to_string(), children),
-            Node::Fn { params, body } => {
-                let params: Vec<&str> = params.iter().map(Name::as_str).collect();
-                (
-                    format!("{{:kind :fn :params {}", name_list(&params)),
-                    vec![body],
-                )
-            }
             Node::Call { callee, args } => (
                 "{:kind :call".to_string(),
                 std::iter::once(callee).chain(args).collect(),
             ),
-            Node::Let { bindings, body } => {
-                let names: Vec<&str> = bindings.iter().map(|(name, _)| name.as_str()).collect();
-                labels = names
-                    .iter()
-                    .map(|name| format!("; {name}"))
-                    .chain(std::iter::once("; in".to_string()))
-                    .collect();
-                (
-                    format!("{{:kind :let :names {}", name_list(&names)),
-                    bindings
-                        .iter()
-                        .map(|(_, value)| *value)
-                        .chain(std::iter::once(body))
-                        .collect(),
-                )
-            }
             Node::List(elements) => ("{:kind :list".to_string(), elements),
-            Node::Index { list, index } => ("{:kind :index".to_string(), vec![list, index]),
             Node::Length(list) => ("{:kind :length".to_string(), vec![list]),
-            Node::Concat { left, right } => ("{:kind :concat".to_string(), vec![left, right]),
-            Node::Field { table, name } => {
-                (format!("{{:kind :field :name \"{name}\""), vec![table])
-            }
             Node::Nil => {
                 out.push_str("{:kind :nil}");
                 return None;
@@ -250,6 +200,8 @@ impl Database {
                     entries.iter().map(|(_, value)| *value).collect(),
                 )
             }
+            // Operators are spelled from a fixed list, so `kind_key` needs
+            // no escaping.
             Node::Do(_) | Node::Set { .. } | Node::Dot { .. } | Node::FennelOp { .. } => (
                 format!("{{:kind {}", kind_key(node.kind_name())),
                 node.children(),
@@ -323,14 +275,14 @@ mod tests {
         let db = Database::open_in_memory().await?;
         let a = db.insert_literal(10).await?;
         let b = db.insert_literal(3).await?;
-        let op = db.insert_operation("-", &[a, b]).await?;
+        let op = db.insert_fennel_op("-", &[a, b]).await?;
         let s = db.export(op).await?;
         assert_eq!(
             fennel_eval(
                 &s,
-                "(.. t.kind t.op (length t.children) (. t.children 1 :value) (. t.children 2 :value))"
+                "(.. t.kind (length t.children) (. t.children 1 :value) (. t.children 2 :value))"
             ),
-            "op-2103"
+            "-2103"
         );
         Ok(())
     }
@@ -340,13 +292,13 @@ mod tests {
         let db = Database::open_in_memory().await?;
         let one_a = db.insert_literal(1).await?;
         let one_b = db.insert_literal(1).await?;
-        let eq = db.insert_operation("==", &[one_a, one_b]).await?;
+        let eq = db.insert_fennel_op("=", &[one_a, one_b]).await?;
         let then = db.insert_literal(42).await?;
         let els = db.insert_literal(0).await?;
         let root = db.insert_if(eq, then, els).await?;
         let s = db.export(root).await?;
         let expected = r#"{:kind :if :children [
-{:kind :op :op "==" :children [
+{:kind "=" :children [
 {:kind :int :value 1}
 {:kind :int :value 1}
 ]}
@@ -357,9 +309,9 @@ mod tests {
         assert_eq!(
             fennel_eval(
                 &s,
-                "(.. t.kind (length t.children) (. t.children 1 :op) (. t.children 2 :value) (. t.children 3 :value))"
+                "(.. t.kind (length t.children) (. t.children 1 :kind) (. t.children 2 :value) (. t.children 3 :value))"
             ),
-            "if3==420"
+            "if3=420"
         );
         Ok(())
     }
@@ -386,8 +338,8 @@ mod tests {
 
     #[tokio::test]
     async fn export_malformed_nodes_error() -> Result<()> {
-        // A call with no callee and a field with no table or name.
-        for table in ["calls", "fields"] {
+        // A call with no callee and a `.` with no table or key.
+        for table in ["calls", "dots"] {
             let db = Database::open_in_memory().await?;
             sqlx::query("INSERT INTO entities DEFAULT VALUES")
                 .execute(&db.pool)
@@ -404,28 +356,28 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn export_var() -> Result<()> {
+    async fn export_sym() -> Result<()> {
         let db = Database::open_in_memory().await?;
-        let id = db.insert_variable("compile-node").await?;
+        let id = db.insert_sym("compile-node").await?;
         let s = db.export(id).await?;
-        assert_eq!(s, r#"{:kind :var :name "compile-node"}"#);
+        assert_eq!(s, r#"{:kind :sym :name "compile-node"}"#);
         assert_eq!(
             fennel_eval(&s, "(.. t.kind \" \" t.name \" \" (tostring t.children))"),
-            "var compile-node nil"
+            "sym compile-node nil"
         );
         Ok(())
     }
 
     #[tokio::test]
-    async fn export_fn() -> Result<()> {
+    async fn export_fennel_fn() -> Result<()> {
         let db = Database::open_in_memory().await?;
-        let y = db.insert_variable("y").await?;
-        let f = db.insert_function(&["x", "y"], y).await?;
+        let y = db.insert_sym("y").await?;
+        let f = db.insert_fennel_fn(None, &["x", "y"], &[y]).await?;
         let s = db.export(f).await?;
         assert_eq!(
             s,
-            r#"{:kind :fn :params ["x" "y"] :children [
-{:kind :var :name "y"}
+            r#"{:kind :fennel-fn :params ["x" "y"] :children [
+{:kind :sym :name "y"}
 ]}"#
         );
         assert_eq!(
@@ -433,13 +385,16 @@ mod tests {
                 &s,
                 "(.. t.kind (length t.params) (. t.params 1) (. t.params 2) (length t.children) (. t.children 1 :name))"
             ),
-            "fn2xy1y"
+            "fennel-fn2xy1y"
         );
 
         let one = db.insert_literal(1).await?;
-        let thunk = db.insert_function(&[], one).await?;
+        let thunk = db.insert_fennel_fn(Some("f"), &[], &[one]).await?;
         let s = db.export(thunk).await?;
-        assert!(s.starts_with("{:kind :fn :params [] :children [\n"), "{s}");
+        assert!(
+            s.starts_with("{:kind :fennel-fn :name \"f\" :params [] :children [\n"),
+            "{s}"
+        );
         assert_eq!(fennel_eval(&s, "(length t.params)"), "0");
         Ok(())
     }
@@ -447,7 +402,7 @@ mod tests {
     #[tokio::test]
     async fn export_call() -> Result<()> {
         let db = Database::open_in_memory().await?;
-        let f = db.insert_variable("f").await?;
+        let f = db.insert_sym("f").await?;
         let one = db.insert_literal(1).await?;
         let two = db.insert_literal(2).await?;
         let call = db.insert_call(f, &[one, two]).await?;
@@ -455,7 +410,7 @@ mod tests {
         assert_eq!(
             s,
             r#"{:kind :call :children [
-{:kind :var :name "f"}
+{:kind :sym :name "f"}
 {:kind :int :value 1}
 {:kind :int :value 2}
 ]}"#
@@ -471,22 +426,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn export_let() -> Result<()> {
+    async fn export_fennel_let() -> Result<()> {
         let db = Database::open_in_memory().await?;
         let one = db.insert_literal(1).await?;
         let two = db.insert_literal(2).await?;
-        let a = db.insert_variable("a").await?;
-        let id = db.insert_let(&[("a", one), ("b", two)], a).await?;
+        let a = db.insert_sym("a").await?;
+        let id = db
+            .insert_fennel_let(&[("a", one), ("b", two)], &[a])
+            .await?;
         let s = db.export(id).await?;
         assert_eq!(
             s,
-            r#"{:kind :let :names ["a" "b"] :children [
+            r#"{:kind :fennel-let :names ["a" "b"] :children [
 ; a
 {:kind :int :value 1}
 ; b
 {:kind :int :value 2}
 ; in
-{:kind :var :name "a"}
+{:kind :sym :name "a"}
 ]}"#
         );
         // Value i pairs with name i; the body follows the last value.
@@ -495,7 +452,7 @@ mod tests {
                 &s,
                 "(.. (. t.names 1) (. t.children 1 :value) (. t.names 2) (. t.children 2 :value) (. t.children (+ 1 (length t.names)) :kind))"
             ),
-            "a1b2var"
+            "a1b2sym"
         );
         Ok(())
     }
@@ -545,33 +502,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn export_string_operation() -> Result<()> {
-        let db = Database::open_in_memory().await?;
-        let a = db.insert_string("a").await?;
-        let n = db.insert_literal(1).await?;
-        let s = db.insert_string_operation("int->string", &[n]).await?;
-        let cat = db.insert_string_operation("..", &[a, s]).await?;
-        let out = db.export(cat).await?;
-        assert_eq!(
-            out,
-            r#"{:kind :strop :op ".." :children [
-{:kind :str :value "a"}
-{:kind :strop :op "int->string" :children [
-{:kind :int :value 1}
-]}
-]}"#
-        );
-        assert_eq!(
-            fennel_eval(
-                &out,
-                "(.. t.kind t.op (. t.children 1 :value) (. t.children 2 :op))"
-            ),
-            "strop..aint->string"
-        );
-        Ok(())
-    }
-
-    #[tokio::test]
     async fn export_list_kinds() -> Result<()> {
         let db = Database::open_in_memory().await?;
         let one = db.insert_literal(1).await?;
@@ -588,14 +518,14 @@ mod tests {
         assert_eq!(s, "{:kind :list :children []}");
         assert_eq!(fennel_eval(&s, "(.. t.kind (length t.children))"), "list0");
 
-        let index = db.insert_index(list, one).await?;
+        let index = db.insert_dot(list, &[one]).await?;
         let s = db.export(index).await?;
         assert_eq!(
             fennel_eval(
                 &s,
                 "(.. t.kind (. t.children 1 :kind) (. t.children 2 :value))"
             ),
-            "indexlist1"
+            ".list1"
         );
         let length = db.insert_length(list).await?;
         let s = db.export(length).await?;
@@ -603,18 +533,16 @@ mod tests {
             fennel_eval(&s, "(.. t.kind (length t.children))"),
             "length1"
         );
-        let concat = db.insert_concat(list, empty).await?;
-        let s = db.export(concat).await?;
-        assert_eq!(
-            fennel_eval(&s, "(.. t.kind (. t.children 2 :kind))"),
-            "concatlist"
-        );
-        let t = db.insert_variable("t").await?;
-        let field = db.insert_field(t, "children").await?;
+        let t = db.insert_sym("t").await?;
+        let key = db.insert_string("children").await?;
+        let field = db.insert_dot(t, &[key]).await?;
         let s = db.export(field).await?;
         assert_eq!(
-            fennel_eval(&s, "(.. t.kind t.name (. t.children 1 :name))"),
-            "fieldchildrent"
+            fennel_eval(
+                &s,
+                "(.. t.kind (. t.children 1 :name) (. t.children 2 :value))"
+            ),
+            ".tchildren"
         );
         Ok(())
     }
@@ -640,17 +568,17 @@ mod tests {
     async fn wrapping_a_node_only_adds_the_new_nodes_lines() -> Result<()> {
         // (let [x (+ 1 2)] (f x (- 3 4))), wrapping (+ 1 2), (- 3 4), and
         // the call, in each of an if's three positions.
-        let tree = r#"{:kind :let :names ["x"] :children [
+        let tree = r#"{:kind :fennel-let :names ["x"] :children [
 ; x
-{:kind :op :op "+" :children [
+{:kind "+" :children [
 {:kind :int :value 1}
 {:kind :int :value 2}
 ]}
 ; in
 {:kind :call :children [
-{:kind :var :name "f"}
-{:kind :var :name "x"}
-{:kind :op :op "-" :children [
+{:kind :sym :name "f"}
+{:kind :sym :name "x"}
+{:kind :- :children [
 {:kind :int :value 3}
 {:kind :int :value 4}
 ]}
@@ -662,7 +590,7 @@ mod tests {
             "{:kind :int :value 0}",
             "]}",
         ];
-        for target in ["op +", "op -", "call"] {
+        for target in [": +", ": -", ": call"] {
             for position in 0..3 {
                 let db = Database::open_in_memory().await?;
                 let root = db.import(tree).await.unwrap();

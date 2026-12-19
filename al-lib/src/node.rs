@@ -3,19 +3,16 @@
 //! `export` reads every node through here, and `compile` and `show` read
 //! the export, so each new node kind is recognized in one place in Rust.
 //!
-//! There are two families of kinds. Al's original kinds (`op`, `fn`, `var`,
-//! `let`, `strop`, `index`, `concat`, `field`) have Al's semantics: names
-//! compile with an `al-` prefix and every `let` is recursive. The
-//! Fennel-form kinds have Fennel's semantics, and each is named for the
-//! Fennel form it is. `int`, `bool`, `str`, `if`, `call`, `list`, and
-//! `length` already meant what Fennel means, so both families share them.
-//! Three Fennel forms are spelled `fennel-fn`, `fennel-let`, and
-//! `fennel-var` while Al's `fn`, `let`, and `var` still exist.
+//! Each kind is a Fennel form with Fennel's semantics, named for the form:
+//! `int`, `bool`, `str`, `nil`, `sym`, `if`, `call`, `list` (a sequence
+//! table), `length`, `fennel-fn`, `fennel-let`, `do`, `local`,
+//! `fennel-var`, `set`, `each`, `for`, `table`, `.`, and one kind per
+//! operator. Symbols compile as written, with no prefix. Three forms are
+//! spelled `fennel-fn`, `fennel-let`, and `fennel-var` until they are
+//! renamed to `fn`, `let`, and `var`.
 
-use crate::db::{Database, Error, Operator, Result};
-use crate::name::Name;
+use crate::db::{Database, Error, Result};
 use crate::operator::FennelOp;
-use crate::strings::StringOp;
 use crate::symbol::Symbol;
 
 /// One node with its fields, and its children as entity IDs.
@@ -23,53 +20,19 @@ use crate::symbol::Symbol;
 pub enum Node {
     Int(i64),
     Bool(bool),
-    Op {
-        op: Operator,
-        operands: Vec<i64>,
-    },
     /// `(if c1 t1 c2 t2 ... else)`: conditions and branches in pairs, then
-    /// an optional else, as in Fennel. Al's original `if` is the
-    /// three-child case.
+    /// an optional else, as in Fennel.
     If(Vec<i64>),
-    Fn {
-        params: Vec<Name>,
-        body: i64,
-    },
-    Var(Name),
+    /// `(callee args...)`.
     Call {
         callee: i64,
         args: Vec<i64>,
     },
-    Let {
-        bindings: Vec<(Name, i64)>,
-        body: i64,
-    },
     Str(String),
-    StrOp {
-        op: StringOp,
-        operands: Vec<i64>,
-    },
     /// `[a b c]`: the elements, in order. A Fennel sequence table.
     List(Vec<i64>),
-    /// `(. list index)`: 1-based, like Lua and Fennel.
-    Index {
-        list: i64,
-        index: i64,
-    },
     /// `(length list)`.
     Length(i64),
-    /// `(++ a b)`: a new list of `a`'s elements then `b`'s.
-    Concat {
-        left: i64,
-        right: i64,
-    },
-    /// `(. table :name)`: the value stored under a string key.
-    Field {
-        table: i64,
-        name: Name,
-    },
-
-    // The Fennel-form kinds.
     /// `nil`.
     Nil,
     /// A symbol, such as `n` or `table.insert`.
@@ -136,19 +99,11 @@ impl Node {
         match self {
             Node::Int(_) => "int",
             Node::Bool(_) => "bool",
-            Node::Op { .. } => "op",
             Node::If(_) => "if",
-            Node::Fn { .. } => "fn",
-            Node::Var(_) => "var",
             Node::Call { .. } => "call",
-            Node::Let { .. } => "let",
             Node::Str(_) => "str",
-            Node::StrOp { .. } => "strop",
             Node::List(_) => "list",
-            Node::Index { .. } => "index",
             Node::Length(_) => "length",
-            Node::Concat { .. } => "concat",
-            Node::Field { .. } => "field",
             Node::Nil => "nil",
             Node::Sym(_) => "sym",
             Node::FennelFn { .. } => "fennel-fn",
@@ -171,27 +126,11 @@ impl Node {
             first.iter().chain(rest).copied().collect()
         };
         match self {
-            Node::Int(_)
-            | Node::Bool(_)
-            | Node::Str(_)
-            | Node::Var(_)
-            | Node::Nil
-            | Node::Sym(_) => Vec::new(),
-            Node::Op { operands, .. }
-            | Node::StrOp { operands, .. }
-            | Node::FennelOp { operands, .. } => operands.clone(),
+            Node::Int(_) | Node::Bool(_) | Node::Str(_) | Node::Nil | Node::Sym(_) => Vec::new(),
+            Node::FennelOp { operands, .. } => operands.clone(),
             Node::If(children) | Node::List(children) | Node::Do(children) => children.clone(),
-            Node::Fn { body, .. } => vec![*body],
             Node::Call { callee, args } => then(&[*callee], args),
-            Node::Let { bindings, body } => bindings
-                .iter()
-                .map(|(_, value)| *value)
-                .chain(std::iter::once(*body))
-                .collect(),
-            Node::Index { list, index } => vec![*list, *index],
             Node::Length(list) => vec![*list],
-            Node::Concat { left, right } => vec![*left, *right],
-            Node::Field { table, .. } => vec![*table],
             Node::FennelFn { body, .. } => body.clone(),
             Node::FennelLet { bindings, body } => bindings
                 .iter()
@@ -233,17 +172,6 @@ impl Database {
             return Ok(Node::Bool(value != 0));
         }
 
-        let operator: Option<String> =
-            sqlx::query_scalar("SELECT operator FROM operations WHERE entity_id = ?")
-                .bind(entity_id)
-                .fetch_optional(&self.pool)
-                .await?;
-        if let Some(op) = operator {
-            let op = op.parse().map_err(|_| Error::InvalidOperator(op))?;
-            let operands = self.children(entity_id).await?;
-            return Ok(Node::Op { op, operands });
-        }
-
         let string: Option<String> =
             sqlx::query_scalar("SELECT value FROM strings WHERE entity_id = ?")
                 .bind(entity_id)
@@ -251,17 +179,6 @@ impl Database {
                 .await?;
         if let Some(value) = string {
             return Ok(Node::Str(value));
-        }
-
-        let string_op: Option<String> =
-            sqlx::query_scalar("SELECT op FROM string_ops WHERE entity_id = ?")
-                .bind(entity_id)
-                .fetch_optional(&self.pool)
-                .await?;
-        if let Some(op) = string_op {
-            let op = op.parse().map_err(|_| Error::InvalidStringOp(op))?;
-            let operands = self.children(entity_id).await?;
-            return Ok(Node::StrOp { op, operands });
         }
 
         let fennel_op: Option<String> =
@@ -299,25 +216,6 @@ impl Database {
             return Ok(Node::If(children));
         }
 
-        if self.has_marker("functions", entity_id).await? {
-            let [body] = self
-                .children(entity_id)
-                .await?
-                .try_into()
-                .map_err(|_| malformed())?;
-            let params = self.names(entity_id).await?;
-            return Ok(Node::Fn { params, body });
-        }
-
-        if self.has_marker("variables", entity_id).await? {
-            let [name] = self
-                .names(entity_id)
-                .await?
-                .try_into()
-                .map_err(|_| malformed())?;
-            return Ok(Node::Var(name));
-        }
-
         if self.has_marker("calls", entity_id).await? {
             let mut children = self.children(entity_id).await?;
             if children.is_empty() {
@@ -330,30 +228,8 @@ impl Database {
             });
         }
 
-        if self.has_marker("lets", entity_id).await? {
-            let mut values = self.children(entity_id).await?;
-            let names = self.names(entity_id).await?;
-            if names.is_empty() || values.len() != names.len() + 1 {
-                return Err(malformed());
-            }
-            let body = values.pop().ok_or_else(malformed)?;
-            return Ok(Node::Let {
-                bindings: names.into_iter().zip(values).collect(),
-                body,
-            });
-        }
-
         if self.has_marker("lists", entity_id).await? {
             return Ok(Node::List(self.children(entity_id).await?));
-        }
-
-        if self.has_marker("indexes", entity_id).await? {
-            let [list, index] = self
-                .children(entity_id)
-                .await?
-                .try_into()
-                .map_err(|_| malformed())?;
-            return Ok(Node::Index { list, index });
         }
 
         if self.has_marker("lengths", entity_id).await? {
@@ -363,29 +239,6 @@ impl Database {
                 .try_into()
                 .map_err(|_| malformed())?;
             return Ok(Node::Length(list));
-        }
-
-        if self.has_marker("concats", entity_id).await? {
-            let [left, right] = self
-                .children(entity_id)
-                .await?
-                .try_into()
-                .map_err(|_| malformed())?;
-            return Ok(Node::Concat { left, right });
-        }
-
-        if self.has_marker("fields", entity_id).await? {
-            let [table] = self
-                .children(entity_id)
-                .await?
-                .try_into()
-                .map_err(|_| malformed())?;
-            let [name] = self
-                .names(entity_id)
-                .await?
-                .try_into()
-                .map_err(|_| malformed())?;
-            return Ok(Node::Field { table, name });
         }
 
         if self.has_marker("nils", entity_id).await? {
@@ -542,14 +395,6 @@ impl Database {
                 .fetch_all(&self.pool)
                 .await?,
         )
-    }
-
-    async fn names(&self, entity_id: i64) -> Result<Vec<Name>> {
-        self.strings(entity_id)
-            .await?
-            .iter()
-            .map(|s| s.parse().map_err(Error::from))
-            .collect()
     }
 
     /// The names a Fennel form binds.

@@ -139,8 +139,8 @@ Commit the source with the regenerated `seed.fnl` and `show.fnl`.
 
 ## How the programs are written
 
-Both programs are written in the Fennel-form kinds and the kinds both
-families share, and neither handles Al's original kinds (a test checks
+Both programs are written in the Fennel-form kinds, and neither handles
+Al's original kinds, which the store no longer accepts (a test checks
 both), so `al show` prints each as the Fennel it compiles to. Each is one
 top-level `do`: a definition per form, `(fn name [params] ...)` or
 `(local name value)`, and the program's function as the last expression. A
@@ -172,9 +172,7 @@ compiler emits binds a name, so a user symbol can't be captured.
 
 An unknown `:kind` compiles to a call to `unknown-node-kind`, a symbol that
 Fennel doesn't define, so loading the output fails with Fennel's "unknown
-identifier" error naming it. Al has no way to raise an error itself. Al's
-original kinds, which the store still holds until they are removed from
-it, are unknown kinds here.
+identifier" error naming it. Al has no way to raise an error itself.
 
 Its definitions, after the shared helpers: `unknown` emits the call above,
 `compile-child` compiles a node's ith child, `spaced` compiles every child
@@ -198,7 +196,7 @@ shows as `(# x)`, which Fennel also reads. The smallest int shows as
 
 An unknown `:kind` shows as `(unknown-node-kind "kind")`, the same text the
 compiler emits for one, in place of that node, and the rest of the tree
-shows as usual. That includes Al's original kinds.
+shows as usual.
 
 Its definitions, after the shared helpers: `show-child` shows a node's ith
 child, `spaced` shows every child and joins them with spaces, `spaced-from`

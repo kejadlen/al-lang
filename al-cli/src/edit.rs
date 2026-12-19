@@ -5,7 +5,7 @@
 //!
 //! ```sh
 //! root=$(al --db x.db import program.fnl)
-//! al --db x.db tree "$root" | grep 'var compile-node'   # find an ID
+//! al --db x.db tree "$root" | grep 'sym compile-node'   # find an ID
 //! al --db x.db set-name 42 compile-tree                  # edit it
 //! al --db x.db export "$root" > program.fnl
 //! ```
@@ -27,7 +27,7 @@ pub enum Command {
     ///
     /// Each line is the ID, then the node indented by depth after its
     /// 1-based position in its parent (let values also show the name they
-    /// bind): `10   1 fact: fn [n]`. Use it with grep to find the IDs that
+    /// bind): `10   1 fact: fennel-fn fact [n]`. Use it with grep to find the IDs that
     /// the edit commands take.
     Tree {
         /// The root entity ID
@@ -75,10 +75,10 @@ pub enum Command {
     ///
     /// Later children move one position on. This works on lists, call
     /// arguments (from position 2, after the callee), if children, bodies,
-    /// `.` keys, operands, and with --name on let bindings and table
-    /// entries. A let's new binding goes at 1 to the number of bindings + 1
-    /// (just before the body); a fennel-let takes a body expression without
-    /// --name.
+    /// `.` keys, operands, and with --name on fennel-let bindings and table
+    /// entries. A new binding goes at 1 (before the first) to the number of
+    /// bindings + 1 (just before the body); a fennel-let takes a body
+    /// expression without --name.
     InsertChild {
         #[arg(allow_negative_numbers = true)]
         parent: i64,
@@ -103,28 +103,28 @@ pub enum Command {
         #[arg(allow_hyphen_values = true)]
         value: String,
     },
-    /// Set the name of a var, sym, local, fennel-var, for, or fennel-fn node, or a field's key
+    /// Set the name of a sym, local, fennel-var, for, or fennel-fn node
     SetName {
         #[arg(allow_negative_numbers = true)]
         entity_id: i64,
         /// The new name; leave it out to make a fennel-fn anonymous
         name: Option<String>,
     },
-    /// Set the operator of an op, strop, or Fennel operator node
+    /// Set the operator of a Fennel operator node, such as + or not=
     SetOp {
         #[arg(allow_negative_numbers = true)]
         entity_id: i64,
         #[arg(allow_hyphen_values = true)]
         op: String,
     },
-    /// Set the parameters of a fn or fennel-fn node
+    /// Set the parameters of a fennel-fn node
     SetParams {
         #[arg(allow_negative_numbers = true)]
         entity_id: i64,
         /// The new parameters, in order (none for a function of no arguments)
         params: Vec<String>,
     },
-    /// Rename a let's or fennel-let's bindings or a table's keys, one per child in order, or set an each's names
+    /// Rename a fennel-let's bindings or a table's keys, one per child in order, or set an each's names
     SetNames {
         #[arg(allow_negative_numbers = true)]
         entity_id: i64,

@@ -13,7 +13,7 @@
 //!   another was; [`insert_child`](Database::insert_child) and
 //!   [`remove_child`](Database::remove_child) grow and shrink the kinds whose
 //!   child count varies: list elements, call arguments, `if` branches,
-//!   let bindings, table entries, `.` keys, operator operands, and the
+//!   `fennel-let` bindings, table entries, `.` keys, operator operands, and the
 //!   bodies of `fennel-fn`, `fennel-let`, `do`, `each`, and `for`.
 //! - Fields: [`set_value`](Database::set_value),
 //!   [`set_name`](Database::set_name), [`set_op`](Database::set_op),
@@ -27,11 +27,9 @@
 
 use sqlx::SqliteConnection;
 
-use crate::db::{self, Database, Operator};
-use crate::name::Name;
+use crate::db::{self, Database};
 use crate::node::Node;
 use crate::operator::FennelOp;
-use crate::strings::StringOp;
 use crate::symbol::Symbol;
 
 #[derive(Debug, thiserror::Error)]
@@ -99,13 +97,11 @@ fn article(kind: &str) -> &'static str {
 }
 
 /// The kinds `insert-child` and `remove-child` work on, for messages.
-const VARIADIC_KINDS: &str = "list, call, if, let, fennel-fn, fennel-let, do, each, for, table, and `.` nodes and Fennel operators (other kinds have a fixed number of children)";
+const VARIADIC_KINDS: &str = "list, call, if, fennel-fn, fennel-let, do, each, for, table, and `.` nodes and Fennel operators (other kinds have a fixed number of children)";
 
 /// What the names of a run of children are, when they have names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Labels {
-    /// Al's names, for an original `let`.
-    Names,
     /// Symbols that a Fennel form binds, for a `fennel-let`.
     Bindings,
     /// Any strings, for a table's keys.
@@ -155,9 +151,6 @@ fn runs(node: &Node) -> Vec<Run> {
         Node::List(_) => vec![Run::new(1, len, 0, "elements")],
         Node::Call { .. } => vec![Run::new(2, len - 1, 0, "arguments")],
         Node::If(_) => vec![Run::new(1, len, 2, "children")],
-        Node::Let { bindings, .. } => {
-            vec![Run::named(bindings.len(), 1, "bindings", Labels::Names)]
-        }
         Node::FennelLet { bindings, body } => vec![
             Run::named(bindings.len(), 1, "bindings", Labels::Bindings),
             Run::new(bindings.len() + 1, body.len(), 1, "body expressions"),
@@ -178,7 +171,6 @@ fn runs(node: &Node) -> Vec<Run> {
 /// The node's names, in order, as stored for a named run.
 fn labels_of(node: &Node) -> Vec<String> {
     match node {
-        Node::Let { bindings, .. } => bindings.iter().map(|(n, _)| n.to_string()).collect(),
         Node::FennelLet { bindings, .. } => bindings.iter().map(|(n, _)| n.to_string()).collect(),
         Node::Table(entries) => entries.iter().map(|(k, _)| k.clone()).collect(),
         _ => Vec::new(),
@@ -188,30 +180,17 @@ fn labels_of(node: &Node) -> Vec<String> {
 /// Checks a new name for a named run, and that it differs from the rest.
 fn check_label(labels: Labels, name: &str, others: &[String]) -> Result<String> {
     let name = match labels {
-        Labels::Names => name.parse::<Name>().map_err(db::Error::from)?.to_string(),
         Labels::Bindings => Symbol::binding(name).map_err(db::Error::from)?.to_string(),
         Labels::Keys => name.to_string(),
     };
     if others.contains(&name) {
         return Err(match labels {
             Labels::Keys => db::Error::DuplicateKey(crate::strings::fennel_string(&name)),
-            _ => db::Error::DuplicateName(name),
+            Labels::Bindings => db::Error::DuplicateName(name),
         }
         .into());
     }
     Ok(name)
-}
-
-fn distinct(names: &[&str]) -> Result<Vec<Name>> {
-    let mut out: Vec<Name> = Vec::with_capacity(names.len());
-    for s in names {
-        let name: Name = s.parse().map_err(db::Error::from)?;
-        if out.contains(&name) {
-            return Err(db::Error::DuplicateName(name.to_string()).into());
-        }
-        out.push(name);
-    }
-    Ok(out)
 }
 
 impl Database {
@@ -293,10 +272,11 @@ impl Database {
     /// A list takes an element at 1 to its length + 1, and a call takes an
     /// argument at 2 (just after the callee) to its length + 1. A body
     /// takes an expression anywhere from its first position to just past
-    /// its last. A let or a table takes a new binding or entry, named by
-    /// `name`, at 1 to its count + 1, the last being just after the others.
-    /// `name` is required for those and refused elsewhere; a `fennel-let`
-    /// takes a binding with `name` and a body expression without.
+    /// its last. A `fennel-let` or a table takes a new binding or entry,
+    /// named by `name`, at 1 (before the first) to its count + 1 (just
+    /// after the last). `name` is required for a table entry and refused
+    /// where children have no names; a `fennel-let` takes a binding with
+    /// `name` and a body expression without.
     pub async fn insert_child(
         &self,
         parent: i64,
@@ -336,16 +316,31 @@ impl Database {
             .iter()
             .find(|run| position >= run.start && position <= run.start + run.len)
         else {
-            let allowed: Vec<String> = candidates
+            let mut allowed: Vec<String> = candidates
                 .iter()
                 .map(|run| format!("use {} to {}", run.start, run.start + run.len))
                 .collect();
+            // A `fennel-let` has both kinds of run, so a position that
+            // fits the other one is a missing or extra --name.
+            if let Some(other) = runs.iter().find(|run| {
+                run.labels.is_some() != name.is_some()
+                    && position >= run.start
+                    && position <= run.start + run.len
+            }) {
+                let range = format!("{} to {}", other.start, other.start + other.len);
+                allowed.push(match name {
+                    None => format!("or give --name to add a binding at {range}"),
+                    Some(_) => {
+                        format!("or drop --name to add one of the {} at {range}", other.what)
+                    }
+                });
+            }
             return Err(Error::BadPosition {
                 id: parent,
                 kind,
                 position,
                 command: "insert-child",
-                allowed: allowed.join(", or "),
+                allowed: allowed.join(", "),
             });
         };
         if run.max.is_some_and(|max| run.len >= max) {
@@ -409,7 +404,7 @@ impl Database {
         };
         if run.len <= run.min {
             let instead = match &node {
-                Node::Let { .. } | Node::FennelLet { .. } if run.labels.is_some() => {
+                Node::FennelLet { .. } if run.labels.is_some() => {
                     "; replace the let with its body instead"
                 }
                 _ => "; replace the node instead",
@@ -476,15 +471,11 @@ impl Database {
         Ok(())
     }
 
-    /// Renames a `var` or `sym` node, changes the key a `field` node reads,
-    /// renames what a `local`, `fennel-var`, or `for` binds, or names a
-    /// `fennel-fn`.
+    /// Renames a `sym` node, renames what a `local`, `fennel-var`, or `for`
+    /// binds, or names a `fennel-fn`.
     pub async fn set_name(&self, id: i64, name: &str) -> Result<()> {
         let node = self.node(id).await?;
         let name: String = match node {
-            Node::Var(_) | Node::Field { .. } => {
-                name.parse::<Name>().map_err(db::Error::from)?.to_string()
-            }
             Node::Sym(_) => Symbol::reference(name)
                 .map_err(db::Error::from)?
                 .to_string(),
@@ -500,7 +491,7 @@ impl Database {
                     id,
                     kind: node.kind_name(),
                     command: "set-name",
-                    expected: "var, field, sym, local, fennel-var, for, and fennel-fn nodes (use set-params for parameters and set-names for let, each, and table)",
+                    expected: "sym, local, fennel-var, for, and fennel-fn nodes (use set-params for parameters, set-names for fennel-let, each, and table, and set-value for a `.` node's str key)",
                 });
             }
         };
@@ -531,19 +522,10 @@ impl Database {
         Ok(())
     }
 
-    /// Changes the operator of an `op` node, of a Fennel operator to one
-    /// that takes as many operands, or of a `strop` node to one with the
-    /// same number of operands.
+    /// Changes a Fennel operator to one that takes as many operands.
     pub async fn set_op(&self, id: i64, op: &str) -> Result<()> {
         let node = self.node(id).await?;
         let query = match node {
-            Node::Op { .. } => {
-                let parsed: Operator = op
-                    .parse()
-                    .map_err(|_| db::Error::InvalidOperator(op.to_string()))?;
-                sqlx::query("UPDATE operations SET operator = ? WHERE entity_id = ?")
-                    .bind(parsed.to_string())
-            }
             Node::FennelOp {
                 op: current,
                 operands,
@@ -566,29 +548,12 @@ impl Database {
                 sqlx::query("UPDATE fennel_operators SET operator = ? WHERE entity_id = ?")
                     .bind(parsed.as_str())
             }
-            Node::StrOp {
-                op: current,
-                operands,
-            } => {
-                let parsed: StringOp = op
-                    .parse()
-                    .map_err(|_| db::Error::InvalidStringOp(op.to_string()))?;
-                if parsed.arity() != operands.len() {
-                    return Err(Error::Usage(format!(
-                        "can't change `{current}` ({} operands) to `{parsed}` ({} operands) in place; build the new operation and replace entity {id} with it",
-                        operands.len(),
-                        parsed.arity()
-                    )));
-                }
-                sqlx::query("UPDATE string_ops SET op = ? WHERE entity_id = ?")
-                    .bind(parsed.as_str())
-            }
             other => {
                 return Err(Error::WrongKind {
                     id,
                     kind: other.kind_name(),
                     command: "set-op",
-                    expected: "op, strop, and Fennel operator nodes",
+                    expected: "Fennel operator nodes",
                 });
             }
         };
@@ -600,13 +565,12 @@ impl Database {
         Ok(())
     }
 
-    /// Replaces a `fn` or `fennel-fn` node's parameters. The body is
-    /// unchanged, so variables in it that named a removed parameter now
-    /// refer to whatever encloses the function.
+    /// Replaces a `fennel-fn` node's parameters. The body is unchanged, so
+    /// symbols in it that named a removed parameter now refer to whatever
+    /// encloses the function.
     pub async fn set_params(&self, id: i64, params: &[&str]) -> Result<()> {
         let node = self.node(id).await?;
         let params: Vec<String> = match node {
-            Node::Fn { .. } => distinct(params)?.iter().map(Name::to_string).collect(),
             Node::FennelFn { .. } => db::distinct_bindings(params)?
                 .iter()
                 .map(Symbol::to_string)
@@ -616,21 +580,20 @@ impl Database {
                     id,
                     kind: node.kind_name(),
                     command: "set-params",
-                    expected: "fn and fennel-fn nodes",
+                    expected: "fennel-fn nodes",
                 });
             }
         };
         self.rewrite(id, None, Some(&params)).await
     }
 
-    /// Renames the bindings of a `let` or `fennel-let` node or the keys of
-    /// a table, one per child in order, or sets the names an `each` binds
+    /// Renames the bindings of a `fennel-let` node or the keys of a table,
+    /// one per child in order, or sets the names an `each` binds
     /// (any number, at least one). References to the old names are
     /// unchanged.
     pub async fn set_names(&self, id: i64, names: &[&str]) -> Result<()> {
         let node = self.node(id).await?;
         let (labels, count, what) = match &node {
-            Node::Let { bindings, .. } => (Labels::Names, Some(bindings.len()), "bindings"),
             Node::FennelLet { bindings, .. } => {
                 (Labels::Bindings, Some(bindings.len()), "bindings")
             }
@@ -646,7 +609,7 @@ impl Database {
                     id,
                     kind: node.kind_name(),
                     command: "set-names",
-                    expected: "let, fennel-let, each, and table nodes",
+                    expected: "fennel-let, each, and table nodes",
                 });
             }
         };
@@ -751,23 +714,24 @@ mod tests {
     use super::*;
 
     /// A tree with a list, a call, a let, and every leaf kind:
-    /// `(let [f (fn [x] (+ x 1)) s "a"] (f [1 true] (. s :key) (.. s s)))`.
-    const TREE: &str = r#"{:kind :let :names ["f" "s"]
- :children [{:kind :fn :params ["x"]
-             :children [{:kind :op :op "+"
-                         :children [{:kind :var :name "x"}
+    /// `(let [f (fn [x] (+ x 1)) s "a"] (f [1 true] (. s "key") (.. s s)))`.
+    const TREE: &str = r#"{:kind :fennel-let :names ["f" "s"]
+ :children [{:kind :fennel-fn :params ["x"]
+             :children [{:kind "+"
+                         :children [{:kind :sym :name "x"}
                                     {:kind :int :value 1}]}]}
             {:kind :str :value "a"}
             {:kind :call
-             :children [{:kind :var :name "f"}
+             :children [{:kind :sym :name "f"}
                         {:kind :list
                          :children [{:kind :int :value 1}
                                     {:kind :bool :value true}]}
-                        {:kind :field :name "key"
-                         :children [{:kind :var :name "s"}]}
-                        {:kind :strop :op ".."
-                         :children [{:kind :var :name "s"}
-                                    {:kind :var :name "s"}]}]}]}"#;
+                        {:kind "."
+                         :children [{:kind :sym :name "s"}
+                                    {:kind :str :value "key"}]}
+                        {:kind ".."
+                         :children [{:kind :sym :name "s"}
+                                    {:kind :sym :name "s"}]}]}]}"#;
 
     // Entity IDs in TREE, as import numbers them (children first).
     const X: i64 = 1;
@@ -777,10 +741,10 @@ mod tests {
     const STR: i64 = 5;
     const BOOL: i64 = 8;
     const LIST: i64 = 9;
-    const FIELD: i64 = 11;
-    const STROP: i64 = 14;
-    const CALL: i64 = 15;
-    const LET: i64 = 16;
+    const DOT: i64 = 12;
+    const CAT: i64 = 15;
+    const CALL: i64 = 16;
+    const LET: i64 = 17;
 
     async fn setup() -> Database {
         let db = Database::open_in_memory().await.unwrap();
@@ -829,7 +793,7 @@ mod tests {
             &db,
             PLUS,
             &format!(
-                r#"{{:kind :op :op "+" :children [{{:kind :var :name "x"}} {}]}}"#,
+                r#"{{:kind "+" :children [{{:kind :sym :name "x"}} {}]}}"#,
                 int(5)
             ),
         )
@@ -838,17 +802,17 @@ mod tests {
         assert_eq!(db.parents(ONE).await?, []);
 
         // A call's callee and a let's body are positions too.
-        let g = db.insert_variable("g").await?;
+        let g = db.insert_sym("g").await?;
         db.set_child(CALL, 1, g).await?;
         assert_eq!(db.parents(g).await?, [(CALL, 1)]);
         db.set_child(LET, 3, STR).await?;
         assert_tree(
             &db,
             LET,
-            r#"{:kind :let :names ["f" "s"]
-                :children [{:kind :fn :params ["x"]
-                            :children [{:kind :op :op "+"
-                                        :children [{:kind :var :name "x"} {:kind :int :value 5}]}]}
+            r#"{:kind :fennel-let :names ["f" "s"]
+                :children [{:kind :fennel-fn :params ["x"]
+                            :children [{:kind "+"
+                                        :children [{:kind :sym :name "x"} {:kind :int :value 5}]}]}
                            {:kind :str :value "a"}
                            {:kind :str :value "a"}]}"#,
         )
@@ -900,14 +864,14 @@ mod tests {
     #[tokio::test]
     async fn replace_swaps_every_use() -> Result<()> {
         let db = setup().await;
-        let t = db.insert_variable("t").await?;
+        let t = db.insert_sym("t").await?;
         // `s` is used three times, as separate nodes; share one first.
-        db.set_child(STROP, 1, 13).await?;
-        assert_eq!(db.replace(13, t).await?, 2);
+        db.set_child(CAT, 1, 14).await?;
+        assert_eq!(db.replace(14, t).await?, 2);
         assert_tree(
             &db,
-            STROP,
-            r#"{:kind :strop :op ".." :children [{:kind :var :name "t"} {:kind :var :name "t"}]}"#,
+            CAT,
+            r#"{:kind ".." :children [{:kind :sym :name "t"} {:kind :sym :name "t"}]}"#,
         )
         .await;
         assert!(matches!(
@@ -943,19 +907,20 @@ mod tests {
         assert_eq!(db.parents(arg).await?, [(CALL, 2)]);
         assert_eq!(db.parents(LIST).await?, [(CALL, 3)]);
 
-        // A let binding goes before the body, with its name in step.
+        // A let binding goes anywhere among the bindings, including before
+        // the first and just before the body, with its name in step.
         let g = db.insert_literal(3).await?;
         db.insert_child(LET, 3, g, Some("g")).await?;
         let h = db.insert_literal(4).await?;
         db.insert_child(LET, 1, h, Some("h")).await?;
-        let Node::Let { bindings, body } = db.node(LET).await? else {
-            panic!("still a let")
+        let Node::FennelLet { bindings, body } = db.node(LET).await? else {
+            panic!("still a fennel-let")
         };
         let names: Vec<&str> = bindings.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(names, ["h", "f", "s", "g"]);
         let values: Vec<i64> = bindings.iter().map(|(_, v)| *v).collect();
         assert_eq!(values, [h, FN, STR, g]);
-        assert_eq!(body, CALL);
+        assert_eq!(body, [CALL]);
         Ok(())
     }
 
@@ -971,14 +936,21 @@ mod tests {
         assert!(position(db.insert_child(LIST, 4, n, None).await).contains("use 1 to 3"));
         // Position 1 is the callee, which insert-child doesn't change.
         assert!(position(db.insert_child(CALL, 1, n, None).await).contains("use 2 to 5"));
-        assert!(position(db.insert_child(LET, 4, n, Some("g")).await).contains("use 1 to 3"));
+        // A let's bindings are at 1 to 3 and its body at 3 to 4, so a
+        // position in one run but not the other says what --name does.
+        assert!(
+            position(db.insert_child(LET, 4, n, Some("g")).await).ends_with(
+                "use 1 to 3, or drop --name to add one of the body expressions at 3 to 4"
+            )
+        );
+        assert!(
+            position(db.insert_child(LET, 1, n, None).await)
+                .ends_with("use 3 to 4, or give --name to add a binding at 1 to 3")
+        );
+        assert!(position(db.insert_child(LET, 5, n, None).await).ends_with("use 3 to 4"));
         assert!(matches!(
-            db.insert_child(PLUS, 1, n, None).await,
-            Err(Error::WrongKind { kind: "op", .. })
-        ));
-        assert!(matches!(
-            db.insert_child(LET, 1, n, None).await,
-            Err(Error::Usage(_))
+            db.insert_child(X, 1, n, None).await,
+            Err(Error::WrongKind { kind: "sym", .. })
         ));
         assert!(matches!(
             db.insert_child(LIST, 1, n, Some("a")).await,
@@ -989,8 +961,8 @@ mod tests {
             Err(Error::Db(db::Error::DuplicateName(_)))
         ));
         assert!(matches!(
-            db.insert_child(LET, 1, n, Some("Bad")).await,
-            Err(Error::Db(db::Error::InvalidName(_)))
+            db.insert_child(LET, 1, n, Some("2x")).await,
+            Err(Error::Db(db::Error::InvalidSymbol(_)))
         ));
         assert!(matches!(
             db.insert_child(LIST, 1, CALL, None).await,
@@ -1021,30 +993,32 @@ mod tests {
         );
 
         db.remove_child(CALL, 4).await?;
-        assert_eq!(db.parents(FIELD).await?, [(CALL, 3)]);
-        assert_eq!(db.parents(STROP).await?, []);
+        assert_eq!(db.parents(DOT).await?, [(CALL, 3)]);
+        assert_eq!(db.parents(CAT).await?, []);
         assert!(matches!(
             db.remove_child(CALL, 1).await,
             Err(Error::BadPosition { .. })
         ));
 
         db.remove_child(LET, 1).await?;
-        let Node::Let { bindings, body } = db.node(LET).await? else {
-            panic!("still a let")
+        let Node::FennelLet { bindings, body } = db.node(LET).await? else {
+            panic!("still a fennel-let")
         };
         assert_eq!(bindings.len(), 1);
-        assert_eq!(
-            (bindings[0].0.as_str(), bindings[0].1, body),
-            ("s", STR, CALL)
-        );
+        assert_eq!((bindings[0].0.as_str(), bindings[0].1), ("s", STR));
+        assert_eq!(body, [CALL]);
         // The body (now position 2) and the last binding stay.
         assert!(matches!(
             db.remove_child(LET, 1).await,
             Err(Error::Usage(_))
         ));
         assert!(matches!(
-            db.remove_child(FN, 1).await,
-            Err(Error::WrongKind { kind: "fn", .. })
+            db.remove_child(LET, 2).await,
+            Err(Error::Usage(_))
+        ));
+        assert!(matches!(
+            db.remove_child(X, 1).await,
+            Err(Error::WrongKind { kind: "sym", .. })
         ));
         Ok(())
     }
@@ -1071,28 +1045,27 @@ mod tests {
         let err = db.set_value(X, "1").await.unwrap_err();
         assert_eq!(
             err.to_string(),
-            "entity 1 is a `var` node; set-value works on int, bool, and str nodes"
+            "entity 1 is a `sym` node; set-value works on int, bool, and str nodes"
         );
         Ok(())
     }
 
     #[tokio::test]
-    async fn set_name_renames_vars_and_fields() -> Result<()> {
+    async fn set_name_renames_syms() -> Result<()> {
         let db = setup().await;
         db.set_name(X, "y").await?;
-        db.set_name(FIELD, "other-key").await?;
-        assert_tree(&db, X, r#"{:kind :var :name "y"}"#).await;
-        assert!(
-            matches!(db.node(FIELD).await?, Node::Field { name, .. } if name.as_str() == "other-key")
-        );
+        assert_tree(&db, X, r#"{:kind :sym :name "y"}"#).await;
         assert!(matches!(
             db.set_name(X, "if").await,
-            Err(Error::Db(db::Error::InvalidName(_)))
+            Err(Error::Db(db::Error::InvalidSymbol(_)))
         ));
-        assert!(matches!(
-            db.set_name(FN, "g").await,
-            Err(Error::WrongKind { .. })
-        ));
+        let err = db.set_name(DOT, "k").await.unwrap_err();
+        assert!(matches!(err, Error::WrongKind { kind: ".", .. }), "{err}");
+        assert!(
+            err.to_string()
+                .contains("set-value for a `.` node's str key"),
+            "{err}"
+        );
         Ok(())
     }
 
@@ -1102,33 +1075,18 @@ mod tests {
         db.set_op(PLUS, "<=").await?;
         assert!(matches!(
             db.node(PLUS).await?,
-            Node::Op {
-                op: Operator::Le,
+            Node::FennelOp {
+                op: FennelOp::Le,
                 ..
             }
         ));
         assert!(matches!(
-            db.set_op(PLUS, "%").await,
-            Err(Error::Db(db::Error::InvalidOperator(_)))
+            db.set_op(PLUS, "==").await,
+            Err(Error::Db(db::Error::InvalidFennelOp(_)))
         ));
-        // `..` takes two operands and `int->string` one.
-        assert!(matches!(
-            db.set_op(STROP, "int->string").await,
-            Err(Error::Usage(_))
-        ));
-        assert!(matches!(
-            db.set_op(STROP, "upcase").await,
-            Err(Error::Db(db::Error::InvalidStringOp(_)))
-        ));
-        let n = db.insert_string_operation("int->string", &[ONE]).await?;
-        db.set_op(n, "string->fennel").await?;
-        assert!(matches!(
-            db.node(n).await?,
-            Node::StrOp {
-                op: StringOp::StringToFennel,
-                ..
-            }
-        ));
+        // `..` has two operands and `not` takes one.
+        assert!(matches!(db.set_op(CAT, "not").await, Err(Error::Usage(_))));
+        db.set_op(CAT, "and").await?;
         assert!(matches!(
             db.set_op(LIST, "+").await,
             Err(Error::WrongKind { .. })
@@ -1140,9 +1098,11 @@ mod tests {
     async fn set_params_and_set_names_rename_binders() -> Result<()> {
         let db = setup().await;
         db.set_params(FN, &["a", "b"]).await?;
-        assert!(matches!(db.node(FN).await?, Node::Fn { params, body: PLUS } if params.len() == 2));
+        assert!(
+            matches!(db.node(FN).await?, Node::FennelFn { params, body, .. } if params.len() == 2 && body == [PLUS])
+        );
         db.set_params(FN, &[]).await?;
-        assert!(matches!(db.node(FN).await?, Node::Fn { params, .. } if params.is_empty()));
+        assert!(matches!(db.node(FN).await?, Node::FennelFn { params, .. } if params.is_empty()));
         assert!(matches!(
             db.set_params(FN, &["a", "a"]).await,
             Err(Error::Db(db::Error::DuplicateName(_)))
@@ -1153,8 +1113,8 @@ mod tests {
         ));
 
         db.set_names(LET, &["g", "t"]).await?;
-        let Node::Let { bindings, .. } = db.node(LET).await? else {
-            panic!("still a let")
+        let Node::FennelLet { bindings, .. } = db.node(LET).await? else {
+            panic!("still a fennel-let")
         };
         assert_eq!((bindings[0].0.as_str(), bindings[1].0.as_str()), ("g", "t"));
         let err = db.set_names(LET, &["g"]).await.unwrap_err();
@@ -1186,7 +1146,7 @@ mod tests {
         db.set_value(ONE, "2").await?;
         db.set_op(PLUS, "*").await?;
         let exported = db.export(LET).await?;
-        assert!(exported.contains(r#"{:kind :op :op "*""#), "{exported}");
+        assert!(exported.contains(r#"{:kind "*""#), "{exported}");
         assert!(exported.contains("{:kind :int :value 2}"), "{exported}");
         // The edited tree imports back unchanged.
         let copy = Database::open_in_memory().await?;

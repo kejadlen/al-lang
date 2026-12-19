@@ -91,7 +91,7 @@ fn show_nested_expression() {
 }
 
 #[test]
-fn insert_operation_wrong_arity_fails() {
+fn insert_op_wrong_arity_fails() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("test.db");
     let db_path = db.to_str().unwrap();
@@ -102,10 +102,14 @@ fn insert_operation_wrong_arity_fails() {
         .unwrap();
 
     let output = al_with_db(db_path)
-        .args(["insert-operation", "+", "1"])
+        .args(["insert-op", "+", "1"])
         .output()
         .unwrap();
     assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("wrong arity: `+` takes at least 2 operands, got 1")
+    );
 }
 
 #[test]
@@ -180,7 +184,7 @@ fn export_prints_loadable_fennel_table() {
     for args in [
         vec!["insert-literal", "3"],
         vec!["insert-literal", "4"],
-        vec!["insert-operation", "+", "1", "2"],
+        vec!["insert-op", "+", "1", "2"],
     ] {
         assert!(
             al_with_db(db_path)
@@ -195,7 +199,7 @@ fn export_prints_loadable_fennel_table() {
     let output = al_with_db(db_path).args(["export", "3"]).output().unwrap();
     assert!(output.status.success());
     let src = String::from_utf8(output.stdout).unwrap();
-    assert!(src.contains(":kind :op :op \"+\""));
+    assert!(src.contains(":kind \"+\" :children"));
 
     let fennel = Command::new("fennel")
         .args([
@@ -498,14 +502,14 @@ fn insert_function_kinds_reject_bad_input() {
 
     let one = al_ok(db, &["insert-literal", "1"]);
     for args in [
-        vec!["insert-variable", "Bad_Name"],
-        vec!["insert-variable", "fn"],
-        vec!["insert-function", "x", "x", "--body", &one],
-        vec!["insert-function", "x"],
+        vec!["insert-sym", "2x"],
+        vec!["insert-sym", "fn"],
+        vec!["insert-fennel-fn", "x", "x", "--body", &one],
+        vec!["insert-fennel-fn", "x"],
         vec!["insert-call", "999"],
-        vec!["insert-let", "--body", &one],
-        vec!["insert-let", "x", "--body", &one],
-        vec!["insert-let", "x=999", "--body", &one],
+        vec!["insert-fennel-let", "--body", &one],
+        vec!["insert-fennel-let", "x", "--body", &one],
+        vec!["insert-fennel-let", "x=999", "--body", &one],
     ] {
         let output = al_with_db(db).args(&args).output().unwrap();
         assert!(!output.status.success(), "al {args:?} should fail");
@@ -579,17 +583,17 @@ fn awkward_strings_round_trip_through_compile_and_export() {
 }
 
 #[test]
-fn string_operations_reject_bad_input() {
+fn string_operators_reject_bad_input() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("test.db");
     let db = db.to_str().unwrap();
 
     let s = al_ok(db, &["insert-string", "a"]);
     for args in [
-        vec!["insert-string-operation", "..", &s],
-        vec!["insert-string-operation", "int->string", &s, &s],
-        vec!["insert-string-operation", "upcase", &s],
-        vec!["insert-string-operation", "..", &s, "999"],
+        vec!["insert-op", "..", &s],
+        vec!["insert-op", "length", &s, &s],
+        vec!["insert-op", "upcase", &s],
+        vec!["insert-op", "..", &s, "999"],
     ] {
         let output = al_with_db(db).args(&args).output().unwrap();
         assert!(!output.status.success(), "al {args:?} should fail");
@@ -736,15 +740,101 @@ fn insert_list_kinds_reject_bad_input() {
     let one = al_ok(db, &["insert-literal", "1"]);
     for args in [
         vec!["insert-list", "999"],
-        vec!["insert-index", &one],
+        vec!["insert-dot", &one],
+        vec!["insert-dot", "999", &one],
         vec!["insert-length", "999"],
-        vec!["insert-concat", &one],
-        vec!["insert-field", &one, "Bad_Key"],
-        vec!["insert-field", "999", "kind"],
+        vec!["insert-table", "kind=999"],
+        vec!["insert-table", "kind"],
     ] {
         let output = al_with_db(db).args(&args).output().unwrap();
         assert!(!output.status.success(), "al {args:?} should fail");
     }
+}
+
+#[test]
+fn removed_insert_commands_name_their_replacement() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("test.db");
+    let db = db.to_str().unwrap();
+
+    for (command, args, replacement) in [
+        (
+            "insert-operation",
+            &["==", "1", "2"][..],
+            "use insert-op, which takes Fennel's operators: = and not= for == and !=, and // for Al's flooring /",
+        ),
+        (
+            "insert-function",
+            &["n", "--body", "1"][..],
+            "use insert-fennel-fn",
+        ),
+        (
+            "insert-variable",
+            &["x"][..],
+            "a reference is now a symbol, so use insert-sym",
+        ),
+        (
+            "insert-let",
+            &["x=1", "--body", "1"][..],
+            "use insert-fennel-let, whose bindings are sequential",
+        ),
+        (
+            "insert-string-operation",
+            &["int->string", "1"][..],
+            "a call to tostring (insert-sym tostring, then insert-call) for int->string",
+        ),
+        ("insert-index", &["1", "2"][..], "use insert-dot LIST INDEX"),
+        (
+            "insert-concat",
+            &["1", "2"][..],
+            "Fennel has no ++, so build the new list with insert-each and a call to table.insert",
+        ),
+        (
+            "insert-field",
+            &["1", "kind"][..],
+            "use insert-dot TABLE KEY, with KEY an insert-string of the field's name",
+        ),
+    ] {
+        let output = al_with_db(db).arg(command).args(args).output().unwrap();
+        assert_eq!(output.status.code(), Some(2), "{command}");
+        let err = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            err.starts_with(&format!(
+                "error: `{command}` is gone, along with Al's old node kinds: "
+            )),
+            "{command}: {err}"
+        );
+        assert!(err.contains(replacement), "{command}: {err}");
+    }
+    // The commands are refused before the database is opened.
+    assert!(!dir.path().join("test.db").exists());
+
+    // Any other unknown command gets clap's usual error.
+    let output = al_with_db(db).arg("insert-bogus").output().unwrap();
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unrecognized subcommand"));
+}
+
+#[test]
+fn help_lists_no_old_insert_command() {
+    let output = al().arg("--help").output().unwrap();
+    assert!(output.status.success());
+    let help = String::from_utf8(output.stdout).unwrap();
+    for command in [
+        "insert-operation",
+        "insert-function",
+        "insert-variable",
+        "insert-let",
+        "insert-string-operation",
+        "insert-index",
+        "insert-concat",
+        "insert-field",
+    ] {
+        assert!(
+            !help.contains(&format!("  {command} ")),
+            "{command}:\n{help}"
+        );
+    }
+    assert!(help.contains("  insert-fennel-let "), "{help}");
 }
 
 #[test]
