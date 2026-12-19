@@ -31,7 +31,7 @@ async fn run(db: &Database, id: i64) -> std::result::Result<String, String> {
 async fn binop(db: &Database, op: &str, a: i64, b: i64) -> i64 {
     let a = db.insert_literal(a).await.unwrap();
     let b = db.insert_literal(b).await.unwrap();
-    db.insert_fennel_op(op, &[a, b]).await.unwrap()
+    db.insert_op(op, &[a, b]).await.unwrap()
 }
 
 #[tokio::test]
@@ -124,7 +124,7 @@ async fn compile_nested_expression() -> Result<()> {
     let db = Database::open_in_memory().await?;
     let mul = binop(&db, "*", 2, 3).await;
     let one = db.insert_literal(1).await?;
-    let add = db.insert_fennel_op("+", &[mul, one]).await?;
+    let add = db.insert_op("+", &[mul, one]).await?;
     assert_eq!(compile(&db, add).await?, "(+ (* 2 3) 1)");
     assert_eq!(run(&db, add).await, Ok("7".into()));
     Ok(())
@@ -202,17 +202,15 @@ async fn compile_if_with_comparison_condition() -> Result<()> {
 async fn factorial(db: &Database) -> i64 {
     let n = db.insert_sym("n").await.unwrap();
     let two = db.insert_literal(2).await.unwrap();
-    let small = db.insert_fennel_op("<", &[n, two]).await.unwrap();
+    let small = db.insert_op("<", &[n, two]).await.unwrap();
     let one = db.insert_literal(1).await.unwrap();
     let fact = db.insert_sym("fact").await.unwrap();
     let one_b = db.insert_literal(1).await.unwrap();
-    let n_minus_1 = db.insert_fennel_op("-", &[n, one_b]).await.unwrap();
+    let n_minus_1 = db.insert_op("-", &[n, one_b]).await.unwrap();
     let rec = db.insert_call(fact, &[n_minus_1]).await.unwrap();
-    let product = db.insert_fennel_op("*", &[n, rec]).await.unwrap();
+    let product = db.insert_op("*", &[n, rec]).await.unwrap();
     let body = db.insert_if(small, one, product).await.unwrap();
-    db.insert_fennel_fn(Some("fact"), &["n"], &[body])
-        .await
-        .unwrap()
+    db.insert_fn(Some("fact"), &["n"], &[body]).await.unwrap()
 }
 
 #[tokio::test]
@@ -240,8 +238,8 @@ async fn compile_function_call() -> Result<()> {
     let db = Database::open_in_memory().await?;
     let x = db.insert_sym("x").await?;
     let y = db.insert_sym("y").await?;
-    let sub = db.insert_fennel_op("-", &[x, y]).await?;
-    let f = db.insert_fennel_fn(None, &["x", "y"], &[sub]).await?;
+    let sub = db.insert_op("-", &[x, y]).await?;
+    let f = db.insert_fn(None, &["x", "y"], &[sub]).await?;
     let ten = db.insert_literal(10).await?;
     let three = db.insert_literal(3).await?;
     let call = db.insert_call(f, &[ten, three]).await?;
@@ -256,10 +254,10 @@ async fn compile_zero_argument_function() -> Result<()> {
     // (let [k (fn [] 42)] (k)) => 42
     let db = Database::open_in_memory().await?;
     let forty_two = db.insert_literal(42).await?;
-    let f = db.insert_fennel_fn(None, &[], &[forty_two]).await?;
+    let f = db.insert_fn(None, &[], &[forty_two]).await?;
     let k = db.insert_sym("k").await?;
     let call = db.insert_call(k, &[]).await?;
-    let id = db.insert_fennel_let(&[("k", f)], &[call]).await?;
+    let id = db.insert_let(&[("k", f)], &[call]).await?;
     assert_eq!(compile(&db, id).await?, "(let [k (fn [] 42)] (k))");
     assert_eq!(run(&db, id).await, Ok("42".into()));
     Ok(())
@@ -271,10 +269,10 @@ async fn compile_callee_is_any_expression() -> Result<()> {
     let db = Database::open_in_memory().await?;
     let cond = db.insert_bool(false).await?;
     let x = db.insert_sym("x").await?;
-    let identity = db.insert_fennel_fn(None, &["x"], &[x]).await?;
+    let identity = db.insert_fn(None, &["x"], &[x]).await?;
     let two = db.insert_literal(2).await?;
-    let doubled = db.insert_fennel_op("*", &[x, two]).await?;
-    let double = db.insert_fennel_fn(None, &["x"], &[doubled]).await?;
+    let doubled = db.insert_op("*", &[x, two]).await?;
+    let double = db.insert_fn(None, &["x"], &[doubled]).await?;
     let pick = db.insert_if(cond, identity, double).await?;
     let arg = db.insert_literal(21).await?;
     let call = db.insert_call(pick, &[arg]).await?;
@@ -289,8 +287,8 @@ async fn compile_let_name_used_twice() -> Result<()> {
     let db = Database::open_in_memory().await?;
     let value = binop(&db, "+", 2, 3).await;
     let x = db.insert_sym("x").await?;
-    let square = db.insert_fennel_op("*", &[x, x]).await?;
-    let id = db.insert_fennel_let(&[("x", value)], &[square]).await?;
+    let square = db.insert_op("*", &[x, x]).await?;
+    let id = db.insert_let(&[("x", value)], &[square]).await?;
     assert_eq!(compile(&db, id).await?, "(let [x (+ 2 3)] (* x x))");
     assert_eq!(run(&db, id).await, Ok("25".into()));
     Ok(())
@@ -303,8 +301,8 @@ async fn compile_let_in_expression_position() -> Result<()> {
     let one = db.insert_literal(1).await?;
     let two = db.insert_literal(2).await?;
     let x = db.insert_sym("x").await?;
-    let inner = db.insert_fennel_let(&[("x", two)], &[x]).await?;
-    let sum = db.insert_fennel_op("+", &[one, inner]).await?;
+    let inner = db.insert_let(&[("x", two)], &[x]).await?;
+    let sum = db.insert_op("+", &[one, inner]).await?;
     assert_eq!(run(&db, sum).await, Ok("3".into()));
     Ok(())
 }
@@ -318,7 +316,7 @@ async fn compile_recursive_factorial() -> Result<()> {
     let fact = db.insert_sym("fact").await?;
     let ten = db.insert_literal(10).await?;
     let call = db.insert_call(fact, &[ten]).await?;
-    let id = db.insert_fennel_let(&[("fact", f)], &[call]).await?;
+    let id = db.insert_let(&[("fact", f)], &[call]).await?;
     assert_eq!(run(&db, id).await, Ok("3628800".into()));
     Ok(())
 }
@@ -335,19 +333,19 @@ async fn compile_mutual_recursion_through_a_var() -> Result<()> {
     for (base, other) in [(true, "odd"), (false, "even")] {
         let n = db.insert_sym("n").await?;
         let zero = db.insert_literal(0).await?;
-        let is_zero = db.insert_fennel_op("=", &[n, zero]).await?;
+        let is_zero = db.insert_op("=", &[n, zero]).await?;
         let base = db.insert_bool(base).await?;
         let one = db.insert_literal(1).await?;
-        let pred = db.insert_fennel_op("-", &[n, one]).await?;
+        let pred = db.insert_op("-", &[n, one]).await?;
         let other = db.insert_sym(other).await?;
         let rec = db.insert_call(other, &[pred]).await?;
         let body = db.insert_if(is_zero, base, rec).await?;
         fns.push(body);
     }
     let nil = db.insert_nil().await?;
-    let declare = db.insert_fennel_var("odd", nil).await?;
-    let even = db.insert_fennel_fn(Some("even"), &["n"], &[fns[0]]).await?;
-    let odd_fn = db.insert_fennel_fn(None, &["n"], &[fns[1]]).await?;
+    let declare = db.insert_var("odd", nil).await?;
+    let even = db.insert_fn(Some("even"), &["n"], &[fns[0]]).await?;
+    let odd_fn = db.insert_fn(None, &["n"], &[fns[1]]).await?;
     let odd = db.insert_sym("odd").await?;
     let define = db.insert_set(odd, odd_fn).await?;
     let even_ref = db.insert_sym("even").await?;
@@ -368,17 +366,17 @@ async fn compile_function_as_argument() -> Result<()> {
     let x = db.insert_sym("x").await?;
     let inner = db.insert_call(f, &[x]).await?;
     let outer = db.insert_call(f, &[inner]).await?;
-    let twice = db.insert_fennel_fn(None, &["f", "x"], &[outer]).await?;
+    let twice = db.insert_fn(None, &["f", "x"], &[outer]).await?;
     let n = db.insert_sym("n").await?;
     let one = db.insert_literal(1).await?;
-    let plus = db.insert_fennel_op("+", &[n, one]).await?;
-    let inc = db.insert_fennel_fn(None, &["n"], &[plus]).await?;
+    let plus = db.insert_op("+", &[n, one]).await?;
+    let inc = db.insert_fn(None, &["n"], &[plus]).await?;
     let twice_ref = db.insert_sym("twice").await?;
     let inc_ref = db.insert_sym("inc").await?;
     let five = db.insert_literal(5).await?;
     let call = db.insert_call(twice_ref, &[inc_ref, five]).await?;
     let id = db
-        .insert_fennel_let(&[("twice", twice), ("inc", inc)], &[call])
+        .insert_let(&[("twice", twice), ("inc", inc)], &[call])
         .await?;
     assert_eq!(run(&db, id).await, Ok("7".into()));
     Ok(())
@@ -390,15 +388,15 @@ async fn compile_closure_captures_binding() -> Result<()> {
     let db = Database::open_in_memory().await?;
     let a = db.insert_sym("a").await?;
     let b = db.insert_sym("b").await?;
-    let sum = db.insert_fennel_op("+", &[a, b]).await?;
-    let inner = db.insert_fennel_fn(None, &["b"], &[sum]).await?;
-    let add = db.insert_fennel_fn(None, &["a"], &[inner]).await?;
+    let sum = db.insert_op("+", &[a, b]).await?;
+    let inner = db.insert_fn(None, &["b"], &[sum]).await?;
+    let add = db.insert_fn(None, &["a"], &[inner]).await?;
     let add_ref = db.insert_sym("add").await?;
     let forty = db.insert_literal(40).await?;
     let partial = db.insert_call(add_ref, &[forty]).await?;
     let two = db.insert_literal(2).await?;
     let call = db.insert_call(partial, &[two]).await?;
-    let id = db.insert_fennel_let(&[("add", add)], &[call]).await?;
+    let id = db.insert_let(&[("add", add)], &[call]).await?;
     assert_eq!(run(&db, id).await, Ok("42".into()));
     Ok(())
 }
@@ -409,10 +407,10 @@ async fn compile_inner_binding_shadows_outer() -> Result<()> {
     let db = Database::open_in_memory().await?;
     let one = db.insert_literal(1).await?;
     let x = db.insert_sym("x").await?;
-    let identity = db.insert_fennel_fn(None, &["x"], &[x]).await?;
+    let identity = db.insert_fn(None, &["x"], &[x]).await?;
     let two = db.insert_literal(2).await?;
     let call = db.insert_call(identity, &[two]).await?;
-    let id = db.insert_fennel_let(&[("x", one)], &[call]).await?;
+    let id = db.insert_let(&[("x", one)], &[call]).await?;
     assert_eq!(run(&db, id).await, Ok("2".into()));
     Ok(())
 }
@@ -461,8 +459,8 @@ async fn compile_string_concatenation() -> Result<()> {
     let foo = db.insert_string("foo").await?;
     let comma = db.insert_string(", ").await?;
     let bar = db.insert_string("bar").await?;
-    let left = db.insert_fennel_op("..", &[foo, comma]).await?;
-    let all = db.insert_fennel_op("..", &[left, bar]).await?;
+    let left = db.insert_op("..", &[foo, comma]).await?;
+    let all = db.insert_op("..", &[left, bar]).await?;
     assert_eq!(compile(&db, all).await?, r#"(.. (.. "foo" ", ") "bar")"#);
     assert_eq!(run(&db, all).await, Ok("foo, bar".into()));
     Ok(())
@@ -474,17 +472,17 @@ async fn compile_string_equality() -> Result<()> {
     let a = db.insert_string("x\ny").await?;
     let same = db.insert_string("x\ny").await?;
     let other = db.insert_string("xy").await?;
-    let eq = db.insert_fennel_op("=", &[a, same]).await?;
-    let ne = db.insert_fennel_op("=", &[a, other]).await?;
-    let neq = db.insert_fennel_op("not=", &[a, other]).await?;
+    let eq = db.insert_op("=", &[a, same]).await?;
+    let ne = db.insert_op("=", &[a, other]).await?;
+    let neq = db.insert_op("not=", &[a, other]).await?;
     assert_eq!(run(&db, eq).await, Ok("true".into()));
     assert_eq!(run(&db, ne).await, Ok("false".into()));
     assert_eq!(run(&db, neq).await, Ok("true".into()));
     // Equality is on content, so a concatenation equals its literal.
     let x = db.insert_string("x").await?;
     let ynl = db.insert_string("\ny").await?;
-    let cat = db.insert_fennel_op("..", &[x, ynl]).await?;
-    let eq = db.insert_fennel_op("=", &[cat, a]).await?;
+    let cat = db.insert_op("..", &[x, ynl]).await?;
+    let eq = db.insert_op("=", &[cat, a]).await?;
     assert_eq!(run(&db, eq).await, Ok("true".into()));
     Ok(())
 }
@@ -499,7 +497,7 @@ async fn compile_tostring_of_integers() -> Result<()> {
     for (n, text) in [(-42, "-42"), (0, "0"), (i64::MAX, "9223372036854775807")] {
         let n = db.insert_literal(n).await?;
         let s = db.insert_call(tostring, &[n]).await?;
-        let cat = db.insert_fennel_op("..", &[label, s]).await?;
+        let cat = db.insert_op("..", &[label, s]).await?;
         assert_eq!(run(&db, cat).await, Ok(format!("n={text}")));
     }
     Ok(())
@@ -537,7 +535,7 @@ async fn compile_dot_reads_a_table_by_string_key() -> Result<()> {
     let t = db.insert_sym("t").await?;
     let key = db.insert_string("kind").await?;
     let field = db.insert_dot(t, &[key]).await?;
-    let f = db.insert_fennel_fn(None, &["t"], &[field]).await?;
+    let f = db.insert_fn(None, &["t"], &[field]).await?;
     assert_eq!(compile(&db, f).await?, "(fn [t] (. t \"kind\"))");
     let source = format!("({} {{:kind :int}})", compile(&db, f).await?);
     assert_eq!(run_fennel(&source), Ok("int".into()));

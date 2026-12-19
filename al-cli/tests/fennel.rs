@@ -61,7 +61,7 @@ fn import(db: &str, src: &str) -> Output {
 /// and returns the function's ID.
 fn insert_every_kind(db: &str) -> String {
     let zero = al_ok(db, &["insert-literal", "0"]);
-    let var = al_ok(db, &["insert-fennel-var", "total", &zero]);
+    let var = al_ok(db, &["insert-var", "total", &zero]);
     let ipairs = al_ok(db, &["insert-sym", "ipairs"]);
     let xs = al_ok(db, &["insert-sym", "xs"]);
     let iterate = al_ok(db, &["insert-call", &ipairs, &xs]);
@@ -115,14 +115,11 @@ fn insert_every_kind(db: &str) -> String {
     let not = al_ok(db, &["insert-op", "not", &truth]);
     let pick = al_ok(db, &["insert-if", &present, &length, &not]);
     let block = al_ok(db, &["insert-do", &pick]);
-    let let_ = al_ok(
-        db,
-        &["insert-fennel-let", &format!("k={read}"), "--body", &block],
-    );
+    let let_ = al_ok(db, &["insert-let", &format!("k={read}"), "--body", &block]);
     al_ok(
         db,
         &[
-            "insert-fennel-fn",
+            "insert-fn",
             "--name",
             "sum",
             "xs",
@@ -144,8 +141,8 @@ fn every_fennel_form_inserts_exports_and_imports_back() {
     let root = insert_every_kind(db);
     let exported = al_ok(db, &["export", &root]);
     for head in [
-        "{:kind :fennel-fn :name \"sum\" :params [\"xs\"] :children [",
-        "{:kind :fennel-var :name \"total\" :children [",
+        "{:kind :fn :name \"sum\" :params [\"xs\"] :children [",
+        "{:kind :var :name \"total\" :children [",
         "{:kind :each :names [\"_\" \"v\"] :children [",
         "{:kind :set :children [",
         "{:kind \"+\" :children [",
@@ -154,7 +151,7 @@ fn every_fennel_form_inserts_exports_and_imports_back() {
         "{:kind \"..\" :children [",
         "{:kind :local :name \"t\" :children [",
         "{:kind :table :keys [\"kind\" \"value\"] :children [",
-        "{:kind :fennel-let :names [\"k\"] :children [",
+        "{:kind :let :names [\"k\"] :children [",
         "{:kind :do :children [",
         "{:kind :if :children [",
         "{:kind \"not=\" :children [",
@@ -181,10 +178,7 @@ fn every_fennel_form_inserts_exports_and_imports_back() {
     assert_eq!(al_ok(copy, &["export", id.trim()]), exported);
 
     let tree = al_ok(db, &["tree", &root, "--depth", "1"]);
-    assert!(
-        tree.starts_with(&format!("{root} fennel-fn sum [xs]\n")),
-        "{tree}"
-    );
+    assert!(tree.starts_with(&format!("{root} fn sum [xs]\n")), "{tree}");
 }
 
 #[test]
@@ -198,11 +192,11 @@ fn insert_commands_refuse_macro_forms() {
         vec!["insert-sym", "import-macros"],
         vec!["insert-sym", "macros"],
         vec!["insert-sym", "eval-compiler"],
-        vec!["insert-fennel-fn", "--name", "macro", "--body", &one],
-        vec!["insert-fennel-fn", "import-macros", "--body", &one],
-        vec!["insert-fennel-let", "macros=1", "--body", &one],
+        vec!["insert-fn", "--name", "macro", "--body", &one],
+        vec!["insert-fn", "import-macros", "--body", &one],
+        vec!["insert-let", "macros=1", "--body", &one],
         vec!["insert-local", "eval-compiler", &one],
-        vec!["insert-fennel-var", "macro", &one],
+        vec!["insert-var", "macro", &one],
         vec!["insert-each", "macro", "--iterator", &one, "--body", &one],
         vec!["insert-for", "macros", &one, &one, &one, "--body", &one],
     ];
@@ -229,20 +223,24 @@ fn import_refuses_macro_forms_with_a_line_and_column() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("a.db");
     let db = db.to_str().unwrap();
-    let src = "{:kind :call :children [\n{:kind :sym :name \"import-macros\"}\n{:kind :str :value \"m\"}\n]}";
-    let output = import(db, src);
+    let header = al_lib::import::HEADER;
+    let src = format!(
+        "{header}\n{{:kind :call :children [\n{{:kind :sym :name \"import-macros\"}}\n{{:kind :str :value \"m\"}}\n]}}"
+    );
+    let output = import(db, &src);
     assert!(!output.status.success());
     let err = String::from_utf8(output.stderr).unwrap();
     assert!(
         err.contains(
-            "line 2, column 19: `import-macros` is a Fennel macro form, and Al has no macros"
+            "line 3, column 19: `import-macros` is a Fennel macro form, and Al has no macros"
         ),
         "{err}"
     );
-    let src = "{:kind :fennel-fn :name \"macro\" :params [] :children [{:kind :nil}]}";
-    let err = String::from_utf8(import(db, src).stderr).unwrap();
+    let src =
+        format!("{header}\n{{:kind :fn :name \"macro\" :params [] :children [{{:kind :nil}}]}}");
+    let err = String::from_utf8(import(db, &src).stderr).unwrap();
     assert!(
-        err.contains("line 1, column 25: `macro` is a Fennel macro form"),
+        err.contains("line 2, column 18: `macro` is a Fennel macro form"),
         "{err}"
     );
     // A failed import leaves the store empty.
@@ -287,20 +285,12 @@ fn recursive_factorial_compiles_and_shows() {
     let recur = al_ok(db, &["insert-call", &fact, &less]);
     let product = al_ok(db, &["insert-op", "*", &n, &recur]);
     let pick = al_ok(db, &["insert-if", &done, &one, &product]);
-    let function = al_ok(
-        db,
-        &["insert-fennel-fn", "--name", "fact", "n", "--body", &pick],
-    );
+    let function = al_ok(db, &["insert-fn", "--name", "fact", "n", "--body", &pick]);
     let ten = al_ok(db, &["insert-literal", "10"]);
     let call = al_ok(db, &["insert-call", &fact, &ten]);
     let root = al_ok(
         db,
-        &[
-            "insert-fennel-let",
-            &format!("fact={function}"),
-            "--body",
-            &call,
-        ],
+        &["insert-let", &format!("fact={function}"), "--body", &call],
     );
     assert_eq!(
         al_ok(db, &["compile", &root]),
@@ -346,10 +336,7 @@ fn key_value_table_read_with_dot_compiles_and_shows() {
     let first = al_ok(db, &["insert-dot", &t, &a]);
     let second = al_ok(db, &["insert-dot", &t, &two_words]);
     let sum = al_ok(db, &["insert-op", "+", &first, &second]);
-    let root = al_ok(
-        db,
-        &["insert-fennel-let", &format!("t={table}"), "--body", &sum],
-    );
+    let root = al_ok(db, &["insert-let", &format!("t={table}"), "--body", &sum]);
     compiles_and_shows_to(db, &root, "3");
 }
 
@@ -360,7 +347,7 @@ fn each_over_ipairs_sums_a_list_and_shows() {
     let db = db.to_str().unwrap();
     // (do (var total 0) (each [_ v (ipairs [1 2 3 4])] (set total (+ total v))) total)
     let zero = al_ok(db, &["insert-literal", "0"]);
-    let var = al_ok(db, &["insert-fennel-var", "total", &zero]);
+    let var = al_ok(db, &["insert-var", "total", &zero]);
     let numbers: Vec<String> = ["1", "2", "3", "4"]
         .iter()
         .map(|n| al_ok(db, &["insert-literal", n]))
@@ -397,7 +384,7 @@ fn set_on_a_var_compiles_and_shows() {
     let db = db.to_str().unwrap();
     // (do (var x 1) (set x (+ x 41)) x)
     let one = al_ok(db, &["insert-literal", "1"]);
-    let var = al_ok(db, &["insert-fennel-var", "x", &one]);
+    let var = al_ok(db, &["insert-var", "x", &one]);
     let x = al_ok(db, &["insert-sym", "x"]);
     let n = al_ok(db, &["insert-literal", "41"]);
     let sum = al_ok(db, &["insert-op", "+", &x, &n]);
@@ -452,7 +439,9 @@ fn edit_commands_change_fennel_forms_in_place() {
 
     // Make the function anonymous, then name it again.
     al_ok(db, &["set-name", &root]);
-    assert!(al_ok(db, &["export", &root]).starts_with("{:kind :fennel-fn :params [\"xs\"]"));
+    let exported = al_ok(db, &["export", &root]);
+    let anonymous = format!("{}\n{{:kind :fn :params [\"xs\"]", al_lib::import::HEADER);
+    assert!(exported.starts_with(&anonymous), "{exported}");
     al_ok(db, &["set-name", &root, "total-of"]);
     let err = al_err(db, &["set-name", &root, "macro"]);
     assert!(err.contains("Al has no macros"), "{err}");
@@ -468,7 +457,7 @@ fn edit_commands_change_fennel_forms_in_place() {
     al_ok(db, &["set-op", &id_of(": .."), "and"]);
     let exported = al_ok(db, &["export", &root]);
     for line in [
-        "{:kind :fennel-fn :name \"total-of\" :params [\"xs\"] :children [",
+        "{:kind :fn :name \"total-of\" :params [\"xs\"] :children [",
         "{:kind :each :names [\"i\" \"v\"] :children [",
         "{:kind :table :keys [\"kind\" \"total\"] :children [",
         "{:kind :sym :name \"pairs\"}",

@@ -7,7 +7,7 @@ use crate::node::Node;
 use crate::strings::fennel_string;
 use crate::symbol::Symbol;
 
-/// `:kind`'s value: a `:keyword` for a word such as `fennel-let`, and a
+/// `:kind`'s value: a `:keyword` for a word such as `let`, and a
 /// quoted string for an operator such as `"not="` or `"."`.
 pub(crate) fn kind_key(kind: &str) -> String {
     if kind.bytes().all(|b| b.is_ascii_lowercase() || b == b'-') {
@@ -36,6 +36,17 @@ fn int_literal(v: i64) -> String {
 }
 
 impl Database {
+    /// Returns the subtree rooted at `entity_id` as an export file: the
+    /// [`crate::import::HEADER`] line, then [`Database::export_tree`]'s
+    /// text. `al export` prints this, and [`Database::import`] reads it.
+    pub async fn export(&self, entity_id: i64) -> Result<String> {
+        Ok(format!(
+            "{}\n{}",
+            crate::import::HEADER,
+            self.export_tree(entity_id).await?
+        ))
+    }
+
     /// Returns the subtree rooted at `entity_id` as a Fennel table literal.
     ///
     /// Every node has `:kind`, the Fennel form it is (see [`crate::node`]).
@@ -48,12 +59,12 @@ impl Database {
     /// - `:call` has the callee, then the arguments.
     /// - `:list` has the elements as children: a sequence table.
     /// - `:length` has the list as its one child.
-    /// - `:fennel-fn` carries `:params` and, when it has one, `:name`; its
+    /// - `:fn` carries `:params` and, when it has one, `:name`; its
     ///   children are the body, one or more expressions.
-    /// - `:fennel-let` carries `:names`; its children are one value per
+    /// - `:let` carries `:names`; its children are one value per
     ///   name, then one or more body expressions.
     /// - `:do` has the body expressions as children.
-    /// - `:local` and `:fennel-var` carry `:name`; the child is the value.
+    /// - `:local` and `:var` carry `:name`; the child is the value.
     /// - `:set` has children target (a `:sym` or `"."` node), value.
     /// - `:each` carries `:names`; its children are the iterator, then the
     ///   body.
@@ -71,14 +82,14 @@ impl Database {
     /// The layout keeps an edit's diff to the nodes it touched. Each line
     /// is a leaf, a node's head ending in `:children [`, the `]}` that
     /// closes one node, or a comment naming a child: `; NAME` before each
-    /// value of a `:fennel-let` and `; in` before its body, and
+    /// value of a `:let` and `; in` before its body, and
     /// the key as a Fennel string, such as `; "kind"`, before each value of
     /// a `:table`. A node with no children is one
     /// line, ending `:children []}`. Nothing is indented, so no line's text
     /// depends on where its node sits: wrapping a node in a new one only
     /// adds the new node's lines, and changing a field changes only that
     /// node's own lines.
-    pub async fn export(&self, entity_id: i64) -> Result<String> {
+    pub async fn export_tree(&self, entity_id: i64) -> Result<String> {
         // Walked with an explicit stack: async recursion overflows a test
         // thread's 2 MB stack before the import depth limit in a debug build.
         enum Step {
@@ -151,18 +162,18 @@ impl Database {
                 out.push_str(&format!("{{:kind :sym :name \"{name}\"}}"));
                 return None;
             }
-            Node::FennelFn { name, params, body } => {
+            Node::Fn { name, params, body } => {
                 let name = match name {
                     Some(name) => format!(" :name \"{name}\""),
                     None => String::new(),
                 };
                 let params: Vec<&str> = params.iter().map(Symbol::as_str).collect();
                 (
-                    format!("{{:kind :fennel-fn{name} :params {}", name_list(&params)),
+                    format!("{{:kind :fn{name} :params {}", name_list(&params)),
                     body,
                 )
             }
-            Node::FennelLet { bindings, body } => {
+            Node::Let { bindings, body } => {
                 let names: Vec<&str> = bindings.iter().map(|(name, _)| name.as_str()).collect();
                 labels = names
                     .iter()
@@ -170,7 +181,7 @@ impl Database {
                     .chain(std::iter::once("; in".to_string()))
                     .collect();
                 (
-                    format!("{{:kind :fennel-let :names {}", name_list(&names)),
+                    format!("{{:kind :let :names {}", name_list(&names)),
                     bindings
                         .iter()
                         .map(|(_, value)| *value)
@@ -178,7 +189,7 @@ impl Database {
                         .collect(),
                 )
             }
-            Node::Local { ref name, .. } | Node::FennelVar { ref name, .. } => (
+            Node::Local { ref name, .. } | Node::Var { ref name, .. } => (
                 format!("{{:kind {} :name \"{name}\"", kind_key(node.kind_name())),
                 node.children(),
             ),
@@ -202,7 +213,7 @@ impl Database {
             }
             // Operators are spelled from a fixed list, so `kind_key` needs
             // no escaping.
-            Node::Do(_) | Node::Set { .. } | Node::Dot { .. } | Node::FennelOp { .. } => (
+            Node::Do(_) | Node::Set { .. } | Node::Dot { .. } | Node::Operator { .. } => (
                 format!("{{:kind {}", kind_key(node.kind_name())),
                 node.children(),
             ),
@@ -249,7 +260,7 @@ mod tests {
     async fn export_int() -> Result<()> {
         let db = Database::open_in_memory().await?;
         let id = db.insert_literal(-7).await?;
-        let s = db.export(id).await?;
+        let s = db.export_tree(id).await?;
         assert_eq!(s, "{:kind :int :value -7}");
         assert_eq!(fennel_eval(&s, "(.. t.kind \" \" t.value)"), "int -7");
         assert_eq!(fennel_eval(&s, "(tostring t.children)"), "nil");
@@ -261,8 +272,8 @@ mod tests {
         let db = Database::open_in_memory().await?;
         let t = db.insert_bool(true).await?;
         let f = db.insert_bool(false).await?;
-        let st = db.export(t).await?;
-        let sf = db.export(f).await?;
+        let st = db.export_tree(t).await?;
+        let sf = db.export_tree(f).await?;
         assert_eq!(st, "{:kind :bool :value true}");
         assert_eq!(sf, "{:kind :bool :value false}");
         assert_eq!(fennel_eval(&sf, "(tostring t.value)"), "false");
@@ -275,8 +286,8 @@ mod tests {
         let db = Database::open_in_memory().await?;
         let a = db.insert_literal(10).await?;
         let b = db.insert_literal(3).await?;
-        let op = db.insert_fennel_op("-", &[a, b]).await?;
-        let s = db.export(op).await?;
+        let op = db.insert_op("-", &[a, b]).await?;
+        let s = db.export_tree(op).await?;
         assert_eq!(
             fennel_eval(
                 &s,
@@ -292,11 +303,11 @@ mod tests {
         let db = Database::open_in_memory().await?;
         let one_a = db.insert_literal(1).await?;
         let one_b = db.insert_literal(1).await?;
-        let eq = db.insert_fennel_op("=", &[one_a, one_b]).await?;
+        let eq = db.insert_op("=", &[one_a, one_b]).await?;
         let then = db.insert_literal(42).await?;
         let els = db.insert_literal(0).await?;
         let root = db.insert_if(eq, then, els).await?;
-        let s = db.export(root).await?;
+        let s = db.export_tree(root).await?;
         let expected = r#"{:kind :if :children [
 {:kind "=" :children [
 {:kind :int :value 1}
@@ -320,7 +331,7 @@ mod tests {
     async fn export_nonexistent_entity() -> Result<()> {
         let db = Database::open_in_memory().await?;
         assert!(matches!(
-            db.export(99).await,
+            db.export_tree(99).await,
             Err(Error::EntityNotFound(99))
         ));
         Ok(())
@@ -332,7 +343,10 @@ mod tests {
         sqlx::query("INSERT INTO entities DEFAULT VALUES")
             .execute(&db.pool)
             .await?;
-        assert!(matches!(db.export(1).await, Err(Error::NoComponent(1))));
+        assert!(matches!(
+            db.export_tree(1).await,
+            Err(Error::NoComponent(1))
+        ));
         Ok(())
     }
 
@@ -348,7 +362,7 @@ mod tests {
                 .execute(&db.pool)
                 .await?;
             assert!(
-                matches!(db.export(1).await, Err(Error::MalformedNode(1))),
+                matches!(db.export_tree(1).await, Err(Error::MalformedNode(1))),
                 "{table}"
             );
         }
@@ -359,7 +373,7 @@ mod tests {
     async fn export_sym() -> Result<()> {
         let db = Database::open_in_memory().await?;
         let id = db.insert_sym("compile-node").await?;
-        let s = db.export(id).await?;
+        let s = db.export_tree(id).await?;
         assert_eq!(s, r#"{:kind :sym :name "compile-node"}"#);
         assert_eq!(
             fennel_eval(&s, "(.. t.kind \" \" t.name \" \" (tostring t.children))"),
@@ -369,14 +383,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn export_fennel_fn() -> Result<()> {
+    async fn export_fn() -> Result<()> {
         let db = Database::open_in_memory().await?;
         let y = db.insert_sym("y").await?;
-        let f = db.insert_fennel_fn(None, &["x", "y"], &[y]).await?;
-        let s = db.export(f).await?;
+        let f = db.insert_fn(None, &["x", "y"], &[y]).await?;
+        let s = db.export_tree(f).await?;
         assert_eq!(
             s,
-            r#"{:kind :fennel-fn :params ["x" "y"] :children [
+            r#"{:kind :fn :params ["x" "y"] :children [
 {:kind :sym :name "y"}
 ]}"#
         );
@@ -385,14 +399,14 @@ mod tests {
                 &s,
                 "(.. t.kind (length t.params) (. t.params 1) (. t.params 2) (length t.children) (. t.children 1 :name))"
             ),
-            "fennel-fn2xy1y"
+            "fn2xy1y"
         );
 
         let one = db.insert_literal(1).await?;
-        let thunk = db.insert_fennel_fn(Some("f"), &[], &[one]).await?;
-        let s = db.export(thunk).await?;
+        let thunk = db.insert_fn(Some("f"), &[], &[one]).await?;
+        let s = db.export_tree(thunk).await?;
         assert!(
-            s.starts_with("{:kind :fennel-fn :name \"f\" :params [] :children [\n"),
+            s.starts_with("{:kind :fn :name \"f\" :params [] :children [\n"),
             "{s}"
         );
         assert_eq!(fennel_eval(&s, "(length t.params)"), "0");
@@ -406,7 +420,7 @@ mod tests {
         let one = db.insert_literal(1).await?;
         let two = db.insert_literal(2).await?;
         let call = db.insert_call(f, &[one, two]).await?;
-        let s = db.export(call).await?;
+        let s = db.export_tree(call).await?;
         assert_eq!(
             s,
             r#"{:kind :call :children [
@@ -426,18 +440,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn export_fennel_let() -> Result<()> {
+    async fn export_let() -> Result<()> {
         let db = Database::open_in_memory().await?;
         let one = db.insert_literal(1).await?;
         let two = db.insert_literal(2).await?;
         let a = db.insert_sym("a").await?;
-        let id = db
-            .insert_fennel_let(&[("a", one), ("b", two)], &[a])
-            .await?;
-        let s = db.export(id).await?;
+        let id = db.insert_let(&[("a", one), ("b", two)], &[a]).await?;
+        let s = db.export_tree(id).await?;
         assert_eq!(
             s,
-            r#"{:kind :fennel-let :names ["a" "b"] :children [
+            r#"{:kind :let :names ["a" "b"] :children [
 ; a
 {:kind :int :value 1}
 ; b
@@ -461,7 +473,7 @@ mod tests {
     async fn export_writes_the_smallest_integer_so_lua_reads_an_integer() -> Result<()> {
         let db = Database::open_in_memory().await?;
         let id = db.insert_literal(i64::MIN).await?;
-        let out = db.export(id).await?;
+        let out = db.export_tree(id).await?;
         assert_eq!(out, "{:kind :int :value (- -9223372036854775807 1)}");
         assert_eq!(
             fennel_eval(&out, "(.. t.value \" \" (math.type t.value))"),
@@ -482,7 +494,7 @@ mod tests {
             "caf\u{e9}",
         ] {
             let id = db.insert_string(s).await?;
-            let out = db.export(id).await?;
+            let out = db.export_tree(id).await?;
             assert!(out.starts_with("{:kind :str :value \""), "{out}");
             // Compare bytes so control characters and whitespace are exact.
             let bytes: Vec<String> = s.bytes().map(|b| b.to_string()).collect();
@@ -497,7 +509,10 @@ mod tests {
             assert_eq!(fennel_eval(&out, "(tostring t.children)"), "nil");
         }
         let id = db.insert_string("a\"b\\c\nd").await?;
-        assert_eq!(db.export(id).await?, r#"{:kind :str :value "a\"b\\c\nd"}"#);
+        assert_eq!(
+            db.export_tree(id).await?,
+            r#"{:kind :str :value "a\"b\\c\nd"}"#
+        );
         Ok(())
     }
 
@@ -507,19 +522,19 @@ mod tests {
         let one = db.insert_literal(1).await?;
         let two = db.insert_literal(2).await?;
         let list = db.insert_list(&[one, two]).await?;
-        let s = db.export(list).await?;
+        let s = db.export_tree(list).await?;
         assert_eq!(
             s,
             "{:kind :list :children [\n{:kind :int :value 1}\n{:kind :int :value 2}\n]}"
         );
         assert_eq!(fennel_eval(&s, "(length t.children)"), "2");
         let empty = db.insert_list(&[]).await?;
-        let s = db.export(empty).await?;
+        let s = db.export_tree(empty).await?;
         assert_eq!(s, "{:kind :list :children []}");
         assert_eq!(fennel_eval(&s, "(.. t.kind (length t.children))"), "list0");
 
         let index = db.insert_dot(list, &[one]).await?;
-        let s = db.export(index).await?;
+        let s = db.export_tree(index).await?;
         assert_eq!(
             fennel_eval(
                 &s,
@@ -528,7 +543,7 @@ mod tests {
             ".list1"
         );
         let length = db.insert_length(list).await?;
-        let s = db.export(length).await?;
+        let s = db.export_tree(length).await?;
         assert_eq!(
             fennel_eval(&s, "(.. t.kind (length t.children))"),
             "length1"
@@ -536,7 +551,7 @@ mod tests {
         let t = db.insert_sym("t").await?;
         let key = db.insert_string("children").await?;
         let field = db.insert_dot(t, &[key]).await?;
-        let s = db.export(field).await?;
+        let s = db.export_tree(field).await?;
         assert_eq!(
             fennel_eval(
                 &s,
@@ -568,7 +583,7 @@ mod tests {
     async fn wrapping_a_node_only_adds_the_new_nodes_lines() -> Result<()> {
         // (let [x (+ 1 2)] (f x (- 3 4))), wrapping (+ 1 2), (- 3 4), and
         // the call, in each of an if's three positions.
-        let tree = r#"{:kind :fennel-let :names ["x"] :children [
+        let tree = r#"{:kind :let :names ["x"] :children [
 ; x
 {:kind "+" :children [
 {:kind :int :value 1}
@@ -593,8 +608,8 @@ mod tests {
         for target in [": +", ": -", ": call"] {
             for position in 0..3 {
                 let db = Database::open_in_memory().await?;
-                let root = db.import(tree).await.unwrap();
-                assert_eq!(db.export(root).await?, tree);
+                let root = db.import_tree(tree).await.unwrap();
+                assert_eq!(db.export_tree(root).await?, tree);
                 let outline = db.outline(root, None).await?;
                 let line = outline.lines().find(|l| l.ends_with(target)).unwrap();
                 let x: i64 = line.split_whitespace().next().unwrap().parse().unwrap();
@@ -606,7 +621,7 @@ mod tests {
                 let wrapper = db.insert_if(children[0], children[1], children[2]).await?;
                 db.set_child(parent, at, wrapper).await.unwrap();
 
-                let wrapped = db.export(root).await?;
+                let wrapped = db.export_tree(root).await?;
                 let mut expected = new_lines.to_vec();
                 expected.sort_unstable();
                 assert_eq!(

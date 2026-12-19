@@ -1,8 +1,9 @@
 # Al programs
 
 The Al programs that Al's tools run. Each file is the program's source, in
-the form `al export` prints: one Fennel table literal per node, one node
-per line and no indentation, which `al import` loads into a database.
+the form `al export` prints: the header line `;; al export format 2`, then
+one Fennel table literal per node, one node per line and no indentation,
+which `al import` loads into a database.
 
 - `compiler.al.fnl` is the compiler. `../seed.fnl` is this program compiled
   by itself, and `al compile` runs it.
@@ -14,8 +15,10 @@ checks that the seed and `show.fnl` are what they compile to. Both generated
 files are checked in, so edit a program, then regenerate them with
 `just reseed`.
 
-The only comments in the files are the ones `al export` generates: `; NAME`
-before each value of a let, and `; in` before its body. Hand-written
+The only comments in the files are the ones `al export` generates: the
+header, which `al import` requires (an export from before the Fennel subset
+has none, so it is refused rather than read with a changed meaning),
+`; NAME` before each value of a let, and `; in` before its body. Hand-written
 comments aren't kept, because an edit ends by exporting over the file, which
 replaces them. What would be comments is here instead.
 Keep each file exactly as `al export` prints it: a test imports and exports
@@ -92,12 +95,12 @@ Pick the command by what the change is:
 - A child of a list, a call, a body, an if, or a let's bindings added or
   removed: `insert-child` and `remove-child`. A new top-level helper is one
   `insert-child DO POSITION CHILD` on the program's root `do`, with CHILD a
-  named `fennel-fn` or a `local`, placed before the forms that use it.
+  named `fn` or a `local`, placed before the forms that use it.
 - A subtree swapped for another: `set-child PARENT POSITION CHILD` or
   `replace OLD NEW`. Build the new subtree first with the `insert-*`
-  commands, or write it in export form and load it with `al import FILE`
-  (`-` reads stdin). This is also how to change a node's kind or rewrite a
-  whole function.
+  commands, or write it in export form, starting with the header line, and
+  load it with `al import FILE` (`-` reads stdin). This is also how to
+  change a node's kind or rewrite a whole function.
 
 `al help <command>` describes each one.
 
@@ -144,7 +147,7 @@ Al's original kinds, which the store no longer accepts (a test checks
 both), so `al show` prints each as the Fennel it compiles to. Each is one
 top-level `do`: a definition per form, `(fn name [params] ...)` or
 `(local name value)`, and the program's function as the last expression. A
-named `fennel-fn` binds its name for the forms after it, as Fennel's `fn`
+named `fn` binds its name for the forms after it, as Fennel's `fn`
 does. The node functions and their helpers call each other, so the node
 function is declared first with `(var compile-node nil)` (or `show-node`)
 and set with `(set compile-node (fn [node] ...))` once the helpers it calls
@@ -157,9 +160,9 @@ The program's value is its `compile-node` function. Given a tree in the
 shape `al export` prints, it returns Fennel source for the tree. Each kind
 compiles to the Fennel form it names, with Fennel's semantics, and its
 symbols and names as written, so `tostring` and `table.insert` reach Lua's
-library. `fennel-fn` compiles to `(fn name [params] body...)`, without the
-name when it has none, `fennel-let` to `(let [name value ...] body...)`,
-`fennel-var` to `(var name value)`, `local`, `each`, and `for` to their
+library. `fn` compiles to `(fn name [params] body...)`, without the
+name when it has none, `let` to `(let [name value ...] body...)`,
+`var` to `(var name value)`, `local`, `each`, and `for` to their
 forms (`for` always with its step), a `table` to `{"key" value ...}`, its
 keys quoted as `string->fennel` quotes them, `length` to `(length x)`, a
 `list` to `[a b]`, and a `call` to `(callee args...)`. `nil` is `nil`, a
@@ -178,7 +181,7 @@ Its definitions, after the shared helpers: `unknown` emits the call above,
 `compile-child` compiles a node's ith child, `spaced` compiles every child
 and joins them with spaces, `spaced-from` does the same from the ith child
 on, `bindings` compiles the `name value` pairs of a let or a table,
-`compile-fennel-fn`, `compile-fennel-let`, and `compile-table` handle those
+`compile-fn`, `compile-let`, and `compile-table` handle those
 kinds, and `compile-node` dispatches on `:kind`. The dispatch is one
 multi-branch if, with one condition and branch per kind, and `unknown` as
 the else. The kinds that compile to `(kind children...)` share one arm,
@@ -201,7 +204,7 @@ shows as usual.
 Its definitions, after the shared helpers: `show-child` shows a node's ith
 child, `spaced` shows every child and joins them with spaces, `spaced-from`
 does the same from the ith child on, `bindings` shows the `name value`
-pairs of a let or a table, `show-fennel-fn`, `show-fennel-let`, and
+pairs of a let or a table, `show-fn`, `show-let`, and
 `show-table` handle those kinds, and `show-node` dispatches on `:kind`,
 laid out as the compiler's dispatch is.
 

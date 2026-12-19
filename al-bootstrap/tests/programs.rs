@@ -99,20 +99,24 @@ fn both_programs_bind_the_same_helpers() {
 /// kinds that the Fennel forms replaced. Nor do they handle one: no string
 /// in either is an old kind's name, as a dispatch arm `(= kind "op")` would
 /// have, or holds the `al-` prefix that the old kinds' names compiled with.
+/// Nor does any string or name use the `fennel-` prefix that `fn`, `let`,
+/// and `var` had while the old kinds of those names still existed.
 #[test]
 fn the_programs_use_and_handle_no_old_kinds() {
     for source in SOURCES {
         let mut found = fennel_lines(&format!(
             r#"(local fennel (require :fennel))
-(local old {{:let true :fn true :var true :op true :strop true :index true
-            :field true :concat true}})
+(local old {{:op true :strop true :index true :field true :concat true}})
 (local found {{}})
 (fn walk [node]
   (when (. old node.kind) (tset found (.. "a " node.kind " node") true))
   (when (and (= node.kind :str) (. old node.value))
     (tset found (.. "the string " (fennel.view node.value)) true))
-  (when (and (= node.kind :str) (node.value:find "al-" 1 true))
+  (when (and (= node.kind :str) (or (node.value:find "al-" 1 true)
+                                    (node.value:find "fennel-" 1 true)))
     (tset found (.. "the string " (fennel.view node.value)) true))
+  (when (and node.name (node.name:find "fennel-" 1 true))
+    (tset found (.. "the name " node.name) true))
   (each [_ child (ipairs (or node.children []))] (walk child)))
 (walk (fennel.dofile {source:?}))
 (each [what (pairs found)] (print what))
@@ -145,7 +149,7 @@ async fn adding_an_arm_to_the_compilers_dispatch_only_adds_its_lines() {
     // (= kind "frob") (unknown kind), as the dispatch's first arm.
     let kind = db.insert_sym("kind").await.unwrap();
     let frob = db.insert_string("frob").await.unwrap();
-    let is_frob = db.insert_fennel_op("=", &[kind, frob]).await.unwrap();
+    let is_frob = db.insert_op("=", &[kind, frob]).await.unwrap();
     let unknown = db.insert_sym("unknown").await.unwrap();
     let compiled = db.insert_call(unknown, &[kind]).await.unwrap();
     db.insert_child(dispatch, 1, is_frob, None).await.unwrap();

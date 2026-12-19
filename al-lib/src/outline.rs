@@ -6,8 +6,8 @@
 //! after the position it holds in its parent:
 //!
 //! ```text
-//! 13 fennel-let [fact]
-//! 10   1 fact: fennel-fn fact [n]
+//! 13 let [fact]
+//! 10   1 fact: fn fact [n]
 //!  9     1: if
 //!  3       1: <
 //!  1         1: sym n
@@ -18,7 +18,7 @@
 //! children of `each`, `for`, and `set` with their roles (`iterator`,
 //! `start`, `stop`, `step`, `target`, `value`, and `body`). The text after
 //! the label is the kind and its fields: `int 5`, `str "a\n"`,
-//! `sym table.insert`, `fennel-fn f [n]`, `fennel-let [a b]`, `each [i v]`,
+//! `sym table.insert`, `fn f [n]`, `let [a b]`, `each [i v]`,
 //! `local x`, `for i`, or the bare kind for the others, such as `do`, `.`,
 //! or `+`. Every node is on a
 //! line of its own, so `grep` finds a node by name or value and the first
@@ -142,7 +142,7 @@ pub const MAX_PATHS: usize = 20;
 /// a table's with their keys, and bodies with `body`.
 fn label_in(parent: &Node, position: usize) -> String {
     let role: Option<String> = match parent {
-        Node::FennelLet { bindings, .. } => Some(match bindings.get(position - 1) {
+        Node::Let { bindings, .. } => Some(match bindings.get(position - 1) {
             Some((name, _)) => name.to_string(),
             None => "body".to_string(),
         }),
@@ -191,16 +191,16 @@ fn detail(node: &Node) -> Option<String> {
         Node::Str(v) => Some(fennel_string(v)),
         Node::Sym(name)
         | Node::Local { name, .. }
-        | Node::FennelVar { name, .. }
+        | Node::Var { name, .. }
         | Node::For { name, .. } => Some(name.to_string()),
-        Node::FennelFn { name, params, .. } => {
+        Node::Fn { name, params, .. } => {
             let params = list(params.iter().map(|p| p.to_string()).collect());
             Some(match name {
                 Some(name) => format!("{name} {params}"),
                 None => params,
             })
         }
-        Node::FennelLet { bindings, .. } => {
+        Node::Let { bindings, .. } => {
             Some(list(bindings.iter().map(|(n, _)| n.to_string()).collect()))
         }
         Node::Each { names, .. } => Some(list(names.iter().map(|n| n.to_string()).collect())),
@@ -216,9 +216,9 @@ mod tests {
     async fn outlines_every_kind_with_ids_and_positions() -> Result<()> {
         let db = Database::open_in_memory().await?;
         let root = db
-            .import(
-                r#"{:kind :fennel-let :names ["f" "s"]
-                    :children [{:kind :fennel-fn :params ["x" "y"]
+            .import_tree(
+                r#"{:kind :let :names ["f" "s"]
+                    :children [{:kind :fn :params ["x" "y"]
                                 :children [{:kind :if
                                             :children [{:kind "<"
                                                         :children [{:kind :sym :name "x"}
@@ -242,8 +242,8 @@ mod tests {
             )
             .await
             .unwrap();
-        let expected = r#"22 fennel-let [f s]
- 9   1 f: fennel-fn [x y]
+        let expected = r#"22 let [f s]
+ 9   1 f: fn [x y]
  8     1: if
  3       1: <
  1         1: sym x
@@ -268,9 +268,9 @@ mod tests {
 
         assert_eq!(
             db.outline(root, Some(1)).await?,
-            "22 fennel-let [f s]\n 9   1 f: fennel-fn [x y] ...\n14   2 s: .. ...\n21   3 body: call ..."
+            "22 let [f s]\n 9   1 f: fn [x y] ...\n14   2 s: .. ...\n21   3 body: call ..."
         );
-        assert_eq!(db.outline(root, Some(0)).await?, "22 fennel-let [f s] ...");
+        assert_eq!(db.outline(root, Some(0)).await?, "22 let [f s] ...");
         // A leaf at the depth limit has nothing left out.
         assert_eq!(db.outline(1, Some(0)).await?, "1 sym x");
         Ok(())
@@ -295,9 +295,9 @@ mod path_tests {
     async fn path_labels_let_bindings_and_stops_at_the_cap() -> crate::edit::Result<()> {
         let db = Database::open_in_memory().await?;
         let root = db
-            .import(
-                r#"{:kind :fennel-let :names ["f"]
-                    :children [{:kind :fennel-fn :params ["x"]
+            .import_tree(
+                r#"{:kind :let :names ["f"]
+                    :children [{:kind :fn :params ["x"]
                                 :children [{:kind :sym :name "x"}]}
                                {:kind :call
                                 :children [{:kind :sym :name "f"}
@@ -309,13 +309,10 @@ mod path_tests {
         assert_eq!(root, 6);
         assert_eq!(
             db.path(4).await?,
-            "6 fennel-let [f]\n5   2 body: call\n4     2: int 7"
+            "6 let [f]\n5   2 body: call\n4     2: int 7"
         );
-        assert_eq!(
-            db.path(2).await?,
-            "6 fennel-let [f]\n2   1 f: fennel-fn [x]"
-        );
-        assert_eq!(db.path(6).await?, "6 fennel-let [f]");
+        assert_eq!(db.path(2).await?, "6 let [f]\n2   1 f: fn [x]");
+        assert_eq!(db.path(6).await?, "6 let [f]");
 
         // A leaf under more parents than the cap prints the cap, then a note.
         let leaf = db.insert_literal(1).await?;
@@ -332,20 +329,20 @@ mod path_tests {
     async fn outlines_fennel_forms_with_their_roles() -> crate::edit::Result<()> {
         let db = Database::open_in_memory().await?;
         let root = db
-            .import(
-                r#"{:kind :fennel-fn :name "f" :params ["xs"] :children [
-{:kind :fennel-var :name "n" :children [{:kind :int :value 0}]}
+            .import_tree(
+                r#"{:kind :fn :name "f" :params ["xs"] :children [
+{:kind :var :name "n" :children [{:kind :int :value 0}]}
 {:kind :each :names ["_" "v"] :children [
  {:kind :call :children [{:kind :sym :name "ipairs"} {:kind :sym :name "xs"}]}
  {:kind :set :children [{:kind :sym :name "n"} {:kind "+" :children [{:kind :sym :name "n"} {:kind :sym :name "v"}]}]}]}
 {:kind :for :name "i" :children [{:kind :int :value 1} {:kind :int :value 2} {:kind :int :value 1} {:kind :nil}]}
 {:kind :table :keys ["kind" "a b"] :children [{:kind :str :value "x"} {:kind "." :children [{:kind :sym :name "xs"} {:kind :int :value 1}]}]}
-{:kind :fennel-let :names ["y"] :children [{:kind :nil} {:kind :local :name "z" :children [{:kind :nil}]} {:kind :do :children [{:kind :sym :name "y"}]}]}]}"#,
+{:kind :let :names ["y"] :children [{:kind :nil} {:kind :local :name "z" :children [{:kind :nil}]} {:kind :do :children [{:kind :sym :name "y"}]}]}]}"#,
             )
             .await
             .unwrap();
-        let expected = r#"28 fennel-fn f [xs]
- 2   1: fennel-var n
+        let expected = r#"28 fn f [xs]
+ 2   1: var n
  1     1: int 0
 11   2: each [_ v]
  5     1 iterator: call
@@ -366,7 +363,7 @@ mod path_tests {
 20     2 "a b": .
 18       1: sym xs
 19       2: int 1
-27   5: fennel-let [y]
+27   5: let [y]
 22     1 y: nil
 24     2 body: local z
 23       1: nil
@@ -375,7 +372,7 @@ mod path_tests {
         assert_eq!(db.outline(root, None).await?, expected);
         assert_eq!(
             db.path(25).await?,
-            "28 fennel-fn f [xs]\n27   5: fennel-let [y]\n26     3 body: do\n25       1: sym y"
+            "28 fn f [xs]\n27   5: let [y]\n26     3 body: do\n25       1: sym y"
         );
         Ok(())
     }

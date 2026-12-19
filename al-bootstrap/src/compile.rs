@@ -26,7 +26,7 @@ const COMPILER: Program = Program {
 
 /// Returns a Fennel expression for the subtree rooted at `entity_id`.
 pub async fn compile(db: &Database, entity_id: i64) -> Result<String> {
-    compile_tree(&db.export(entity_id).await?)
+    compile_tree(&db.export_tree(entity_id).await?)
 }
 
 /// Compiles `tree`, a Fennel table in the shape `al export` prints, with the

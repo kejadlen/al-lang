@@ -5,14 +5,12 @@
 //!
 //! Each kind is a Fennel form with Fennel's semantics, named for the form:
 //! `int`, `bool`, `str`, `nil`, `sym`, `if`, `call`, `list` (a sequence
-//! table), `length`, `fennel-fn`, `fennel-let`, `do`, `local`,
-//! `fennel-var`, `set`, `each`, `for`, `table`, `.`, and one kind per
-//! operator. Symbols compile as written, with no prefix. Three forms are
-//! spelled `fennel-fn`, `fennel-let`, and `fennel-var` until they are
-//! renamed to `fn`, `let`, and `var`.
+//! table), `length`, `fn`, `let`, `do`, `local`, `var`, `set`, `each`,
+//! `for`, `table`, `.`, and one kind per operator. Symbols compile as
+//! written, with no prefix.
 
 use crate::db::{Database, Error, Result};
-use crate::operator::FennelOp;
+use crate::operator::Operator;
 use crate::symbol::Symbol;
 
 /// One node with its fields, and its children as entity IDs.
@@ -38,13 +36,13 @@ pub enum Node {
     /// A symbol, such as `n` or `table.insert`.
     Sym(Symbol),
     /// `(fn name [params...] body...)`, the name optional.
-    FennelFn {
+    Fn {
         name: Option<Symbol>,
         params: Vec<Symbol>,
         body: Vec<i64>,
     },
     /// `(let [name value ...] body...)`, bound in order.
-    FennelLet {
+    Let {
         bindings: Vec<(Symbol, i64)>,
         body: Vec<i64>,
     },
@@ -56,7 +54,7 @@ pub enum Node {
         value: i64,
     },
     /// `(var name value)`.
-    FennelVar {
+    Var {
         name: Symbol,
         value: i64,
     },
@@ -87,8 +85,8 @@ pub enum Node {
         keys: Vec<i64>,
     },
     /// `(op operands...)` for a Fennel operator.
-    FennelOp {
-        op: FennelOp,
+    Operator {
+        op: Operator,
         operands: Vec<i64>,
     },
 }
@@ -106,17 +104,17 @@ impl Node {
             Node::Length(_) => "length",
             Node::Nil => "nil",
             Node::Sym(_) => "sym",
-            Node::FennelFn { .. } => "fennel-fn",
-            Node::FennelLet { .. } => "fennel-let",
+            Node::Fn { .. } => "fn",
+            Node::Let { .. } => "let",
             Node::Do(_) => "do",
             Node::Local { .. } => "local",
-            Node::FennelVar { .. } => "fennel-var",
+            Node::Var { .. } => "var",
             Node::Set { .. } => "set",
             Node::Each { .. } => "each",
             Node::For { .. } => "for",
             Node::Table(_) => "table",
             Node::Dot { .. } => ".",
-            Node::FennelOp { op, .. } => op.as_str(),
+            Node::Operator { op, .. } => op.as_str(),
         }
     }
 
@@ -127,17 +125,17 @@ impl Node {
         };
         match self {
             Node::Int(_) | Node::Bool(_) | Node::Str(_) | Node::Nil | Node::Sym(_) => Vec::new(),
-            Node::FennelOp { operands, .. } => operands.clone(),
+            Node::Operator { operands, .. } => operands.clone(),
             Node::If(children) | Node::List(children) | Node::Do(children) => children.clone(),
             Node::Call { callee, args } => then(&[*callee], args),
             Node::Length(list) => vec![*list],
-            Node::FennelFn { body, .. } => body.clone(),
-            Node::FennelLet { bindings, body } => bindings
+            Node::Fn { body, .. } => body.clone(),
+            Node::Let { bindings, body } => bindings
                 .iter()
                 .map(|(_, value)| *value)
                 .chain(body.iter().copied())
                 .collect(),
-            Node::Local { value, .. } | Node::FennelVar { value, .. } => vec![*value],
+            Node::Local { value, .. } | Node::Var { value, .. } => vec![*value],
             Node::Set { target, value } => vec![*target, *value],
             Node::Each { iterator, body, .. } => then(&[*iterator], body),
             Node::For {
@@ -181,29 +179,29 @@ impl Database {
             return Ok(Node::Str(value));
         }
 
-        let fennel_op: Option<String> =
-            sqlx::query_scalar("SELECT operator FROM fennel_operators WHERE entity_id = ?")
+        let operator: Option<String> =
+            sqlx::query_scalar("SELECT operator FROM operators WHERE entity_id = ?")
                 .bind(entity_id)
                 .fetch_optional(&self.pool)
                 .await?;
-        if let Some(op) = fennel_op {
-            let op = op.parse().map_err(|_| Error::InvalidFennelOp(op))?;
+        if let Some(op) = operator {
+            let op = op.parse().map_err(|_| Error::InvalidOperator(op))?;
             let operands = self.children(entity_id).await?;
-            return Ok(Node::FennelOp { op, operands });
+            return Ok(Node::Operator { op, operands });
         }
 
         // A row with a NULL name is an anonymous function, so the outer
         // Option says whether the row exists.
-        let fennel_fn: Option<Option<String>> =
-            sqlx::query_scalar("SELECT name FROM fennel_fns WHERE entity_id = ?")
+        let function: Option<Option<String>> =
+            sqlx::query_scalar("SELECT name FROM fns WHERE entity_id = ?")
                 .bind(entity_id)
                 .fetch_optional(&self.pool)
                 .await?;
-        if let Some(name) = fennel_fn {
+        if let Some(name) = function {
             let name = name.as_deref().map(Symbol::binding).transpose()?;
             let params = self.bindings(entity_id).await?;
             let body = self.children(entity_id).await?;
-            return Ok(Node::FennelFn { name, params, body });
+            return Ok(Node::Fn { name, params, body });
         }
 
         let malformed = || Error::MalformedNode(entity_id);
@@ -254,14 +252,14 @@ impl Database {
             return Ok(Node::Sym(Symbol::reference(&name)?));
         }
 
-        if self.has_marker("fennel_lets", entity_id).await? {
+        if self.has_marker("lets", entity_id).await? {
             let mut children = self.children(entity_id).await?;
             let names = self.bindings(entity_id).await?;
             if names.is_empty() || children.len() <= names.len() {
                 return Err(malformed());
             }
             let body = children.split_off(names.len());
-            return Ok(Node::FennelLet {
+            return Ok(Node::Let {
                 bindings: names.into_iter().zip(children).collect(),
                 body,
             });
@@ -275,7 +273,7 @@ impl Database {
             return Ok(Node::Do(body));
         }
 
-        for (table, mutable) in [("locals", false), ("fennel_vars", true)] {
+        for (table, mutable) in [("locals", false), ("vars", true)] {
             if self.has_marker(table, entity_id).await? {
                 let [value] = self
                     .children(entity_id)
@@ -288,7 +286,7 @@ impl Database {
                     .try_into()
                     .map_err(|_| malformed())?;
                 return Ok(if mutable {
-                    Node::FennelVar { name, value }
+                    Node::Var { name, value }
                 } else {
                     Node::Local { name, value }
                 });

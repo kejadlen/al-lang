@@ -206,7 +206,7 @@ async fn a_seed_that_miscompiles_a_change_fails_the_examples() {
         panic!("i64::MIN should be the second operand of one node");
     };
     let expected =
-        b.db.import(&format!(
+        b.db.import_tree(&format!(
             r#"{{:kind "=" :children [{{:kind :sym :name "node.value"}} {MIN_LITERAL}]}}"#
         ))
         .await
@@ -217,7 +217,7 @@ async fn a_seed_that_miscompiles_a_change_fails_the_examples() {
     );
     let new_comparison = b
         .db
-        .import(&format!(
+        .import_tree(&format!(
             r#"{{:kind "=" :children [{{:kind :call :children [{{:kind :sym :name "tostring"}} {{:kind :sym :name "node.value"}}]}} {{:kind :call :children [{{:kind :sym :name "tostring"}} {MIN_LITERAL}]}}]}}"#
         ))
         .await

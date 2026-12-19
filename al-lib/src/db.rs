@@ -1,7 +1,7 @@
 use sqlx::{SqliteConnection, SqlitePool};
 
 use crate::node::Node;
-use crate::operator::{Arity, FennelOp};
+use crate::operator::{Arity, Operator};
 use crate::symbol::{Symbol, SymbolError};
 
 #[derive(Debug, thiserror::Error)]
@@ -27,13 +27,13 @@ pub enum Error {
     #[error("empty each: an each must bind at least one name")]
     EmptyEach,
     #[error("wrong arity: `{op}` takes {arity}, got {actual}")]
-    WrongFennelOpArity {
-        op: FennelOp,
+    WrongOperatorArity {
+        op: Operator,
         arity: Arity,
         actual: usize,
     },
     #[error("invalid operator: {0} (expected {ops})", ops = crate::operator::spellings())]
-    InvalidFennelOp(String),
+    InvalidOperator(String),
     #[error(
         "invalid set target: entity {target} is {} `{kind}` node, but set assigns to a `sym` or a `.` node",
         if kind.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" }
@@ -49,6 +49,11 @@ pub enum Error {
     WrongLengthArity(usize),
     #[error("empty let: a let must bind at least one name")]
     EmptyLet,
+    #[error(
+        "this database was made by an al from before the Fennel subset, which this al doesn't support: its fn, let, and var nodes meant something else then (a let's names all saw each other, and a var was a reference). To port it, export each program with the older al that made it (`al --db FILE export ID`), rewrite the file in the Fennel-form kinds, start it with the line `{header}`, and import it into a new database.",
+        header = crate::import::HEADER
+    )]
+    BeforeFennelSubset,
     #[error("malformed node: entity {0} has the wrong number of children or names for its kind")]
     MalformedNode(i64),
 }
@@ -58,6 +63,12 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// For a node with no names.
 const NO_NAMES: &[&str] = &[];
 
+/// The schema's `PRAGMA user_version`. Every al before the Fennel subset
+/// left it at 0; this one sets it when it creates the tables and refuses a
+/// database with tables and any other version. 2 matches
+/// [`crate::import::HEADER`]'s format, though the two can change apart.
+pub const SCHEMA_VERSION: i64 = 2;
+
 pub struct Database {
     pub(crate) pool: SqlitePool,
 }
@@ -66,6 +77,7 @@ impl Database {
     pub async fn open(url: &str) -> Result<Self> {
         let pool = SqlitePool::connect(url).await?;
         let db = Self { pool };
+        db.check_schema_version().await?;
         db.create_schema().await?;
         Ok(db)
     }
@@ -73,14 +85,39 @@ impl Database {
     pub async fn open_in_memory() -> Result<Self> {
         let pool = SqlitePool::connect("sqlite::memory:").await?;
         let db = Self { pool };
+        db.check_schema_version().await?;
         db.create_schema().await?;
         Ok(db)
+    }
+
+    /// Refuses a database made by an al from before the Fennel subset.
+    ///
+    /// Such a database has tables and a `user_version` of 0, since no al
+    /// set one before [`SCHEMA_VERSION`]. Its tables can't simply be
+    /// ignored: the old `lets` table has the name the new let kind uses, so
+    /// its recursive lets would read as sequential ones. A database with no
+    /// tables is new, and [`Database::create_schema`] stamps it.
+    async fn check_schema_version(&self) -> Result<()> {
+        let version: i64 = sqlx::query_scalar("PRAGMA user_version")
+            .fetch_one(&self.pool)
+            .await?;
+        if version == SCHEMA_VERSION {
+            return Ok(());
+        }
+        let tables: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table'")
+                .fetch_one(&self.pool)
+                .await?;
+        if tables > 0 {
+            return Err(Error::BeforeFennelSubset);
+        }
+        Ok(())
     }
 
     /// Creates the tables in one transaction, so a new database file costs
     /// one sync, not one per table.
     async fn create_schema(&self) -> Result<()> {
-        sqlx::raw_sql(
+        sqlx::raw_sql(&format!(
             "PRAGMA foreign_keys = ON;
 
             BEGIN;
@@ -128,12 +165,12 @@ impl Database {
                 entity_id INTEGER PRIMARY KEY REFERENCES entities(id)
             );
 
-            CREATE TABLE IF NOT EXISTS fennel_fns (
+            CREATE TABLE IF NOT EXISTS fns (
                 entity_id INTEGER PRIMARY KEY REFERENCES entities(id),
                 name TEXT
             );
 
-            CREATE TABLE IF NOT EXISTS fennel_lets (
+            CREATE TABLE IF NOT EXISTS lets (
                 entity_id INTEGER PRIMARY KEY REFERENCES entities(id)
             );
 
@@ -145,7 +182,7 @@ impl Database {
                 entity_id INTEGER PRIMARY KEY REFERENCES entities(id)
             );
 
-            CREATE TABLE IF NOT EXISTS fennel_vars (
+            CREATE TABLE IF NOT EXISTS vars (
                 entity_id INTEGER PRIMARY KEY REFERENCES entities(id)
             );
 
@@ -169,7 +206,7 @@ impl Database {
                 entity_id INTEGER PRIMARY KEY REFERENCES entities(id)
             );
 
-            CREATE TABLE IF NOT EXISTS fennel_operators (
+            CREATE TABLE IF NOT EXISTS operators (
                 entity_id INTEGER PRIMARY KEY REFERENCES entities(id),
                 operator TEXT NOT NULL CHECK(operator IN ('+', '-', '*', '/', '//', '%', '..', '=', 'not=', '<', '>', '<=', '>=', 'and', 'or', 'not'))
             );
@@ -188,8 +225,10 @@ impl Database {
                 UNIQUE(entity_id, position)
             );
 
+            PRAGMA user_version = {SCHEMA_VERSION};
+
             COMMIT;",
-        )
+        ))
         .execute(&self.pool)
         .await?;
         Ok(())
@@ -291,7 +330,7 @@ impl Database {
     /// Inserts Fennel's `(fn name [params...] body...)`. With a name, the
     /// function can call itself by it, and Fennel also binds the name in
     /// the enclosing scope.
-    pub async fn insert_fennel_fn(
+    pub async fn insert_fn(
         &self,
         name: Option<&str>,
         params: &[&str],
@@ -300,11 +339,11 @@ impl Database {
         let name = name.map(Symbol::binding).transpose()?;
         let params = distinct_bindings(params)?;
         if body.is_empty() {
-            return Err(Error::EmptyBody("fennel-fn"));
+            return Err(Error::EmptyBody("fn"));
         }
         let mut tx = self.pool.begin().await?;
         let entity_id = new_entity(&mut tx, body, &params).await?;
-        sqlx::query("INSERT INTO fennel_fns (entity_id, name) VALUES (?, ?)")
+        sqlx::query("INSERT INTO fns (entity_id, name) VALUES (?, ?)")
             .bind(entity_id)
             .bind(name.as_ref().map(Symbol::as_str))
             .execute(&mut *tx)
@@ -316,12 +355,12 @@ impl Database {
     /// Inserts Fennel's `(let [name value ...] body...)`. Bindings are
     /// sequential: each value sees the names bound before it, and the body
     /// sees them all.
-    pub async fn insert_fennel_let(&self, bindings: &[(&str, i64)], body: &[i64]) -> Result<i64> {
+    pub async fn insert_let(&self, bindings: &[(&str, i64)], body: &[i64]) -> Result<i64> {
         if bindings.is_empty() {
             return Err(Error::EmptyLet);
         }
         if body.is_empty() {
-            return Err(Error::EmptyBody("fennel-let"));
+            return Err(Error::EmptyBody("let"));
         }
         let names: Vec<&str> = bindings.iter().map(|(name, _)| *name).collect();
         let names = distinct_bindings(&names)?;
@@ -330,7 +369,7 @@ impl Database {
             .map(|(_, value)| *value)
             .chain(body.iter().copied())
             .collect();
-        self.insert_marked("fennel_lets", &children, &names).await
+        self.insert_marked("lets", &children, &names).await
     }
 
     /// Inserts `(do body...)`.
@@ -348,9 +387,9 @@ impl Database {
     }
 
     /// Inserts Fennel's `(var name value)`, a local that `set` can change.
-    pub async fn insert_fennel_var(&self, name: &str, value: i64) -> Result<i64> {
+    pub async fn insert_var(&self, name: &str, value: i64) -> Result<i64> {
         let name = Symbol::binding(name)?;
-        self.insert_marked("fennel_vars", &[value], &[name]).await
+        self.insert_marked("vars", &[value], &[name]).await
     }
 
     /// Inserts `(set target value)`. The target is a `sym` (a var, or a
@@ -439,20 +478,20 @@ impl Database {
     /// Inserts a Fennel operator, such as `(+ a b c)` or `(not= a b)`, on
     /// the given operands. See [`crate::operator`]. `length` inserts the
     /// `length` kind.
-    pub async fn insert_fennel_op(&self, op: &str, operands: &[i64]) -> Result<i64> {
+    pub async fn insert_op(&self, op: &str, operands: &[i64]) -> Result<i64> {
         if op == "length" {
             let [list] = operands else {
                 return Err(Error::WrongLengthArity(operands.len()));
             };
             return self.insert_length(*list).await;
         }
-        let op: FennelOp = op
+        let op: Operator = op
             .parse()
-            .map_err(|_| Error::InvalidFennelOp(op.to_string()))?;
-        check_fennel_op_arity(op, operands.len())?;
+            .map_err(|_| Error::InvalidOperator(op.to_string()))?;
+        check_operator_arity(op, operands.len())?;
         let mut tx = self.pool.begin().await?;
         let entity_id = new_entity(&mut tx, operands, NO_NAMES).await?;
-        sqlx::query("INSERT INTO fennel_operators (entity_id, operator) VALUES (?, ?)")
+        sqlx::query("INSERT INTO operators (entity_id, operator) VALUES (?, ?)")
             .bind(entity_id)
             .bind(op.as_str())
             .execute(&mut *tx)
@@ -480,11 +519,11 @@ impl Database {
     }
 }
 
-pub(crate) fn check_fennel_op_arity(op: FennelOp, count: usize) -> Result<()> {
+pub(crate) fn check_operator_arity(op: Operator, count: usize) -> Result<()> {
     if op.arity().allows(count) {
         Ok(())
     } else {
-        Err(Error::WrongFennelOpArity {
+        Err(Error::WrongOperatorArity {
             op,
             arity: op.arity(),
             actual: count,
@@ -574,23 +613,54 @@ mod tests {
                 "dots",
                 "eachs",
                 "entities",
-                "fennel_fns",
-                "fennel_lets",
-                "fennel_operators",
-                "fennel_vars",
+                "fns",
                 "fors",
                 "kv_tables",
                 "lengths",
+                "lets",
                 "lists",
                 "literals",
                 "locals",
                 "names",
                 "nils",
+                "operators",
                 "sets",
                 "strings",
-                "syms"
+                "syms",
+                "vars"
             ]
         );
+        Ok(())
+    }
+
+    /// A database with tables but no schema version, as every al before the
+    /// Fennel subset made, is refused before any table is created. A new
+    /// one is stamped with the version and opens again. (al-cli's
+    /// old_formats.rs opens a real one.)
+    #[tokio::test]
+    async fn open_refuses_a_database_from_before_the_fennel_subset() -> Result<()> {
+        let url = "sqlite:file:before-fennel?mode=memory&cache=shared";
+        let old = SqlitePool::connect(url).await?;
+        sqlx::raw_sql("CREATE TABLE lets (entity_id INTEGER PRIMARY KEY)")
+            .execute(&old)
+            .await?;
+        assert!(matches!(
+            Database::open(url).await,
+            Err(Error::BeforeFennelSubset)
+        ));
+        let tables: i64 = sqlx::query_scalar("SELECT count(*) FROM sqlite_master")
+            .fetch_one(&old)
+            .await?;
+        assert_eq!(tables, 1);
+
+        let url = "sqlite:file:after-fennel?mode=memory&cache=shared";
+        let new = Database::open(url).await?;
+        let version: i64 = sqlx::query_scalar("PRAGMA user_version")
+            .fetch_one(&new.pool)
+            .await?;
+        assert_eq!(version, SCHEMA_VERSION);
+        new.insert_literal(1).await?;
+        assert_eq!(Database::open(url).await?.insert_literal(2).await?, 2);
         Ok(())
     }
 
@@ -620,16 +690,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn insert_fennel_op_with_two_literals() -> Result<()> {
+    async fn insert_op_with_two_literals() -> Result<()> {
         let db = Database::open_in_memory().await?;
         let a = db.insert_literal(1).await?;
         let b = db.insert_literal(2).await?;
-        let op = db.insert_fennel_op("+", &[a, b]).await?;
+        let op = db.insert_op("+", &[a, b]).await?;
         assert_eq!(op, 3);
         assert_eq!(
             db.node(op).await?,
-            Node::FennelOp {
-                op: FennelOp::Add,
+            Node::Operator {
+                op: Operator::Add,
                 operands: vec![a, b]
             }
         );
@@ -637,11 +707,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn insert_fennel_op_rejects_nonexistent_child() -> Result<()> {
+    async fn insert_op_rejects_nonexistent_child() -> Result<()> {
         let db = Database::open_in_memory().await?;
         let a = db.insert_literal(1).await?;
         assert!(matches!(
-            db.insert_fennel_op("+", &[a, 999]).await,
+            db.insert_op("+", &[a, 999]).await,
             Err(Error::NonexistentChild(999))
         ));
         Ok(())
@@ -699,46 +769,46 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn insert_fennel_fn_stores_params_in_order() -> Result<()> {
+    async fn insert_fn_stores_params_in_order() -> Result<()> {
         let db = Database::open_in_memory().await?;
         let body = db.insert_sym("acc").await?;
-        let f = db.insert_fennel_fn(None, &["xs", "acc"], &[body]).await?;
+        let f = db.insert_fn(None, &["xs", "acc"], &[body]).await?;
         assert_eq!(stored_names(&db, f).await, ["xs", "acc"]);
         assert_eq!(stored_names(&db, body).await, ["acc"]);
         Ok(())
     }
 
     #[tokio::test]
-    async fn insert_fennel_fn_allows_no_params() -> Result<()> {
+    async fn insert_fn_allows_no_params() -> Result<()> {
         let db = Database::open_in_memory().await?;
         let body = db.insert_literal(1).await?;
-        let f = db.insert_fennel_fn(None, &[], &[body]).await?;
+        let f = db.insert_fn(None, &[], &[body]).await?;
         assert_eq!(stored_names(&db, f).await, Vec::<String>::new());
         Ok(())
     }
 
     #[tokio::test]
-    async fn insert_fennel_fn_rejects_duplicate_params() -> Result<()> {
+    async fn insert_fn_rejects_duplicate_params() -> Result<()> {
         let db = Database::open_in_memory().await?;
         let body = db.insert_literal(1).await?;
-        let result = db.insert_fennel_fn(None, &["x", "y", "x"], &[body]).await;
+        let result = db.insert_fn(None, &["x", "y", "x"], &[body]).await;
         assert!(matches!(result, Err(Error::DuplicateName(n)) if n.as_str() == "x"));
         Ok(())
     }
 
     #[tokio::test]
-    async fn insert_fennel_fn_rejects_invalid_param() -> Result<()> {
+    async fn insert_fn_rejects_invalid_param() -> Result<()> {
         let db = Database::open_in_memory().await?;
         let body = db.insert_literal(1).await?;
-        let result = db.insert_fennel_fn(None, &["ok", "2x"], &[body]).await;
+        let result = db.insert_fn(None, &["ok", "2x"], &[body]).await;
         assert!(matches!(result, Err(Error::InvalidSymbol(_))));
         Ok(())
     }
 
     #[tokio::test]
-    async fn insert_fennel_fn_rejects_nonexistent_body() -> Result<()> {
+    async fn insert_fn_rejects_nonexistent_body() -> Result<()> {
         let db = Database::open_in_memory().await?;
-        let result = db.insert_fennel_fn(None, &["x"], &[999]).await;
+        let result = db.insert_fn(None, &["x"], &[999]).await;
         assert!(matches!(result, Err(Error::NonexistentChild(999))));
         Ok(())
     }
@@ -776,12 +846,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn insert_fennel_let_stores_values_then_body() -> Result<()> {
+    async fn insert_let_stores_values_then_body() -> Result<()> {
         let db = Database::open_in_memory().await?;
         let a = db.insert_literal(1).await?;
         let b = db.insert_literal(2).await?;
         let body = db.insert_sym("a").await?;
-        let id = db.insert_fennel_let(&[("a", a), ("b", b)], &[body]).await?;
+        let id = db.insert_let(&[("a", a), ("b", b)], &[body]).await?;
         assert_eq!(stored_names(&db, id).await, ["a", "b"]);
         let children: Vec<i64> = sqlx::query_scalar(
             "SELECT child_id FROM children WHERE parent_id = ? ORDER BY position",
@@ -794,10 +864,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn insert_fennel_let_rejects_nonexistent_value() -> Result<()> {
+    async fn insert_let_rejects_nonexistent_value() -> Result<()> {
         let db = Database::open_in_memory().await?;
         let body = db.insert_literal(1).await?;
-        let result = db.insert_fennel_let(&[("a", 999)], &[body]).await;
+        let result = db.insert_let(&[("a", 999)], &[body]).await;
         assert!(matches!(result, Err(Error::NonexistentChild(999))));
         Ok(())
     }
@@ -833,28 +903,24 @@ mod tests {
             |r: Result<i64>| matches!(r, Err(Error::InvalidSymbol(SymbolError::Macro(_))));
         assert!(macro_name(db.insert_sym("macro").await));
         assert!(macro_name(db.insert_sym("import-macros").await));
+        assert!(macro_name(db.insert_fn(Some("macros"), &[], &[one]).await));
         assert!(macro_name(
-            db.insert_fennel_fn(Some("macros"), &[], &[one]).await
+            db.insert_fn(None, &["eval-compiler"], &[one]).await
         ));
-        assert!(macro_name(
-            db.insert_fennel_fn(None, &["eval-compiler"], &[one]).await
-        ));
-        assert!(macro_name(
-            db.insert_fennel_let(&[("macro", one)], &[one]).await
-        ));
+        assert!(macro_name(db.insert_let(&[("macro", one)], &[one]).await));
         assert!(macro_name(db.insert_local("macro", one).await));
-        assert!(macro_name(db.insert_fennel_var("macro", one).await));
+        assert!(macro_name(db.insert_var("macro", one).await));
         assert!(macro_name(db.insert_each(&["macro"], one, &[one]).await));
         assert!(macro_name(
             db.insert_for("macro", one, one, one, &[one]).await
         ));
 
         assert!(matches!(
-            db.insert_fennel_fn(None, &[], &[]).await,
-            Err(Error::EmptyBody("fennel-fn"))
+            db.insert_fn(None, &[], &[]).await,
+            Err(Error::EmptyBody("fn"))
         ));
         assert!(matches!(
-            db.insert_fennel_let(&[], &[one]).await,
+            db.insert_let(&[], &[one]).await,
             Err(Error::EmptyLet)
         ));
         assert!(matches!(
@@ -866,8 +932,7 @@ mod tests {
             Err(Error::EmptyEach)
         ));
         assert!(matches!(
-            db.insert_fennel_let(&[("a", one), ("a", one)], &[one])
-                .await,
+            db.insert_let(&[("a", one), ("a", one)], &[one]).await,
             Err(Error::DuplicateName(_))
         ));
         assert!(matches!(
@@ -895,26 +960,26 @@ mod tests {
             Err(Error::TooFewBranches(1))
         ));
         assert!(matches!(
-            db.insert_fennel_op("==", &[one, one]).await,
-            Err(Error::InvalidFennelOp(_))
+            db.insert_op("==", &[one, one]).await,
+            Err(Error::InvalidOperator(_))
         ));
         assert!(matches!(
-            db.insert_fennel_op("%", &[one, one, one]).await,
-            Err(Error::WrongFennelOpArity { .. })
+            db.insert_op("%", &[one, one, one]).await,
+            Err(Error::WrongOperatorArity { .. })
         ));
         assert!(matches!(
-            db.insert_fennel_op("length", &[one, one]).await,
+            db.insert_op("length", &[one, one]).await,
             Err(Error::WrongLengthArity(2))
         ));
-        let err = db.insert_fennel_op("+", &[one]).await.unwrap_err();
+        let err = db.insert_op("+", &[one]).await.unwrap_err();
         assert_eq!(
             err.to_string(),
             "wrong arity: `+` takes at least 2 operands, got 1"
         );
 
-        // `length` through insert_fennel_op is the shared length kind.
+        // `length` through insert_op is the shared length kind.
         let xs = db.insert_sym("xs").await?;
-        let length = db.insert_fennel_op("length", &[xs]).await?;
+        let length = db.insert_op("length", &[xs]).await?;
         assert_eq!(db.node(length).await?, Node::Length(xs));
         Ok(())
     }

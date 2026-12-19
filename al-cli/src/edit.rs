@@ -19,6 +19,11 @@ use color_eyre::eyre::WrapErr;
 #[derive(Subcommand)]
 pub enum Command {
     /// Insert a tree from an `al export` file and print the root's entity ID
+    ///
+    /// The file must start with the line `;; al export format 2`, as `al
+    /// export` writes it. An export from before the Fennel subset has no
+    /// such line and is refused, since its fn, let, and var nodes meant
+    /// something else.
     Import {
         /// The file to read, or `-` for stdin
         file: String,
@@ -27,7 +32,7 @@ pub enum Command {
     ///
     /// Each line is the ID, then the node indented by depth after its
     /// 1-based position in its parent (let values also show the name they
-    /// bind): `10   1 fact: fennel-fn fact [n]`. Use it with grep to find the IDs that
+    /// bind): `10   1 fact: fn fact [n]`. Use it with grep to find the IDs that
     /// the edit commands take.
     Tree {
         /// The root entity ID
@@ -75,9 +80,9 @@ pub enum Command {
     ///
     /// Later children move one position on. This works on lists, call
     /// arguments (from position 2, after the callee), if children, bodies,
-    /// `.` keys, operands, and with --name on fennel-let bindings and table
+    /// `.` keys, operands, and with --name on let bindings and table
     /// entries. A new binding goes at 1 (before the first) to the number of
-    /// bindings + 1 (just before the body); a fennel-let takes a body
+    /// bindings + 1 (just before the body); a let takes a body
     /// expression without --name.
     InsertChild {
         #[arg(allow_negative_numbers = true)]
@@ -103,11 +108,11 @@ pub enum Command {
         #[arg(allow_hyphen_values = true)]
         value: String,
     },
-    /// Set the name of a sym, local, fennel-var, for, or fennel-fn node
+    /// Set the name of a sym, local, var, for, or fn node
     SetName {
         #[arg(allow_negative_numbers = true)]
         entity_id: i64,
-        /// The new name; leave it out to make a fennel-fn anonymous
+        /// The new name; leave it out to make a fn anonymous
         name: Option<String>,
     },
     /// Set the operator of a Fennel operator node, such as + or not=
@@ -117,14 +122,14 @@ pub enum Command {
         #[arg(allow_hyphen_values = true)]
         op: String,
     },
-    /// Set the parameters of a fennel-fn node
+    /// Set the parameters of a fn node
     SetParams {
         #[arg(allow_negative_numbers = true)]
         entity_id: i64,
         /// The new parameters, in order (none for a function of no arguments)
         params: Vec<String>,
     },
-    /// Rename a fennel-let's bindings or a table's keys, one per child in order, or set an each's names
+    /// Rename a let's bindings or a table's keys, one per child in order, or set an each's names
     SetNames {
         #[arg(allow_negative_numbers = true)]
         entity_id: i64,

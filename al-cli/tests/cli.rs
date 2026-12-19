@@ -367,16 +367,10 @@ fn insert_factorial_program(db: &str) -> String {
     let rec = al_ok(db, &["insert-call", &fact, &n_minus_1]);
     let product = al_ok(db, &["insert-op", "*", &n, &rec]);
     let body = al_ok(db, &["insert-if", &small, &one, &product]);
-    let f = al_ok(
-        db,
-        &["insert-fennel-fn", "--name", "fact", "n", "--body", &body],
-    );
+    let f = al_ok(db, &["insert-fn", "--name", "fact", "n", "--body", &body]);
     let ten = al_ok(db, &["insert-literal", "10"]);
     let call = al_ok(db, &["insert-call", &fact, &ten]);
-    al_ok(
-        db,
-        &["insert-fennel-let", &format!("fact={f}"), "--body", &call],
-    )
+    al_ok(db, &["insert-let", &format!("fact={f}"), "--body", &call])
 }
 
 #[test]
@@ -406,11 +400,11 @@ fn function_passed_as_argument() {
     let x = al_ok(db, &["insert-sym", "x"]);
     let inner = al_ok(db, &["insert-call", &f, &x]);
     let outer = al_ok(db, &["insert-call", &f, &inner]);
-    let twice = al_ok(db, &["insert-fennel-fn", "f", "x", "--body", &outer]);
+    let twice = al_ok(db, &["insert-fn", "f", "x", "--body", &outer]);
     let n = al_ok(db, &["insert-sym", "n"]);
     let one = al_ok(db, &["insert-literal", "1"]);
     let plus = al_ok(db, &["insert-op", "+", &n, &one]);
-    let inc = al_ok(db, &["insert-fennel-fn", "n", "--body", &plus]);
+    let inc = al_ok(db, &["insert-fn", "n", "--body", &plus]);
     let twice_ref = al_ok(db, &["insert-sym", "twice"]);
     let inc_ref = al_ok(db, &["insert-sym", "inc"]);
     let five = al_ok(db, &["insert-literal", "5"]);
@@ -418,7 +412,7 @@ fn function_passed_as_argument() {
     let id = al_ok(
         db,
         &[
-            "insert-fennel-let",
+            "insert-let",
             &format!("twice={twice}"),
             &format!("inc={inc}"),
             "--body",
@@ -449,12 +443,7 @@ fn let_name_used_twice() {
     let square = al_ok(db, &["insert-op", "*", &x1, &x2]);
     let id = al_ok(
         db,
-        &[
-            "insert-fennel-let",
-            &format!("x={value}"),
-            "--body",
-            &square,
-        ],
+        &["insert-let", &format!("x={value}"), "--body", &square],
     );
 
     assert_eq!(al_ok(db, &["show", &id]), "(let [x (+ 2 3)] (* x x))");
@@ -471,7 +460,7 @@ fn export_function_kinds_loads_in_fennel() {
     let id = insert_factorial_program(db);
     let src = al_ok(db, &["export", &id]);
 
-    // fennel-let -> names, values, and body; fennel-fn -> name, params, and
+    // let -> names, values, and body; fn -> name, params, and
     // body; call -> callee and args; sym -> name.
     let expr = "(let [fact (. t.children 1)
                       call (. t.children 2)]
@@ -490,7 +479,7 @@ fn export_function_kinds_loads_in_fennel() {
     );
     assert_eq!(
         String::from_utf8(fennel.stdout).unwrap().trim(),
-        "fennel-let\tfact\t2\tfennel-fn\tfact\tn\tif\tcall\tsym\tfact\t10"
+        "let\tfact\t2\tfn\tfact\tn\tif\tcall\tsym\tfact\t10"
     );
 }
 
@@ -504,12 +493,12 @@ fn insert_function_kinds_reject_bad_input() {
     for args in [
         vec!["insert-sym", "2x"],
         vec!["insert-sym", "fn"],
-        vec!["insert-fennel-fn", "x", "x", "--body", &one],
-        vec!["insert-fennel-fn", "x"],
+        vec!["insert-fn", "x", "x", "--body", &one],
+        vec!["insert-fn", "x"],
         vec!["insert-call", "999"],
-        vec!["insert-fennel-let", "--body", &one],
-        vec!["insert-fennel-let", "x", "--body", &one],
-        vec!["insert-fennel-let", "x=999", "--body", &one],
+        vec!["insert-let", "--body", &one],
+        vec!["insert-let", "x", "--body", &one],
+        vec!["insert-let", "x=999", "--body", &one],
     ] {
         let output = al_with_db(db).args(&args).output().unwrap();
         assert!(!output.status.success(), "al {args:?} should fail");
@@ -576,7 +565,11 @@ fn awkward_strings_round_trip_through_compile_and_export() {
     let table = al_ok(db, &["export", &id]);
     assert_eq!(
         table,
-        r#"{:kind :str :value "say \"hi\"\\ \\n\nnext\009line"}"#
+        format!(
+            "{}\n{}",
+            al_lib::import::HEADER,
+            r#"{:kind :str :value "say \"hi\"\\ \\n\nnext\009line"}"#
+        )
     );
     let loaded = format!("(let [t {table}] (table.concat [(string.byte t.value 1 -1)] \",\"))");
     assert_eq!(run_fennel(loaded.as_bytes()), expected.join(","));
@@ -667,15 +660,7 @@ fn list_walked_by_recursion_over_indices() {
     let body = al_ok(db, &["insert-if", &done, &zero, &total]);
     let sum = al_ok(
         db,
-        &[
-            "insert-fennel-fn",
-            "--name",
-            "sum",
-            "l",
-            "i",
-            "--body",
-            &body,
-        ],
+        &["insert-fn", "--name", "sum", "l", "i", "--body", &body],
     );
     let elements: Vec<String> = ["1", "2", "3", "4"]
         .iter()
@@ -687,10 +672,7 @@ fn list_walked_by_recursion_over_indices() {
     let start = al_ok(db, &["insert-literal", "1"]);
     let call_sum = al_ok(db, &["insert-sym", "sum"]);
     let call = al_ok(db, &["insert-call", &call_sum, &list, &start]);
-    let program = al_ok(
-        db,
-        &["insert-fennel-let", &format!("sum={sum}"), "--body", &call],
-    );
+    let program = al_ok(db, &["insert-let", &format!("sum={sum}"), "--body", &call]);
 
     let src = al_ok(db, &["compile", &program]);
     assert_eq!(run_fennel(src.as_bytes()), "10");
@@ -710,12 +692,12 @@ fn field_reads_kind_from_exported_table() {
     let t = al_ok(db, &["insert-sym", "t"]);
     let kind_key = al_ok(db, &["insert-string", "kind"]);
     let kind = al_ok(db, &["insert-dot", &t, &kind_key]);
-    let reader = al_ok(db, &["insert-fennel-fn", "t", "--body", &kind]);
+    let reader = al_ok(db, &["insert-fn", "t", "--body", &kind]);
     assert_eq!(al_ok(db, &["show", &reader]), r#"(fn [t] (. t "kind"))"#);
     let compiled = al_ok(db, &["compile", &reader]);
     assert_eq!(
         run_fennel(format!("({compiled} {exported})").as_bytes()),
-        "fennel-let"
+        "let"
     );
 
     // Chain: the first child's :kind, with children indexed from 1, as
@@ -723,11 +705,11 @@ fn field_reads_kind_from_exported_table() {
     let children_key = al_ok(db, &["insert-string", "children"]);
     let one = al_ok(db, &["insert-literal", "1"]);
     let first_kind = al_ok(db, &["insert-dot", &t, &children_key, &one, &kind_key]);
-    let reader = al_ok(db, &["insert-fennel-fn", "t", "--body", &first_kind]);
+    let reader = al_ok(db, &["insert-fn", "t", "--body", &first_kind]);
     let compiled = al_ok(db, &["compile", &reader]);
     assert_eq!(
         run_fennel(format!("({compiled} {exported})").as_bytes()),
-        "fennel-fn"
+        "fn"
     );
 }
 
@@ -766,17 +748,12 @@ fn removed_insert_commands_name_their_replacement() {
         (
             "insert-function",
             &["n", "--body", "1"][..],
-            "use insert-fennel-fn",
+            "use insert-fn",
         ),
         (
             "insert-variable",
             &["x"][..],
             "a reference is now a symbol, so use insert-sym",
-        ),
-        (
-            "insert-let",
-            &["x=1", "--body", "1"][..],
-            "use insert-fennel-let, whose bindings are sequential",
         ),
         (
             "insert-string-operation",
@@ -823,7 +800,6 @@ fn help_lists_no_old_insert_command() {
         "insert-operation",
         "insert-function",
         "insert-variable",
-        "insert-let",
         "insert-string-operation",
         "insert-index",
         "insert-concat",
@@ -834,7 +810,14 @@ fn help_lists_no_old_insert_command() {
             "{command}:\n{help}"
         );
     }
-    assert!(help.contains("  insert-fennel-let "), "{help}");
+    // The Fennel forms took the names fn, let, and var from them.
+    for command in ["insert-fn", "insert-let", "insert-var"] {
+        assert!(
+            help.contains(&format!("  {command} ")),
+            "{command}:\n{help}"
+        );
+    }
+    assert!(!help.contains("fennel-"), "{help}");
 }
 
 #[test]
@@ -859,15 +842,7 @@ fn strings_and_lists_in_one_program() {
     let body = al_ok(db, &["insert-if", &done, &empty, &joined]);
     let join = al_ok(
         db,
-        &[
-            "insert-fennel-fn",
-            "--name",
-            "join",
-            "l",
-            "i",
-            "--body",
-            &body,
-        ],
+        &["insert-fn", "--name", "join", "l", "i", "--body", &body],
     );
 
     let quoted = al_ok(db, &["insert-string", "a\""]);
@@ -880,12 +855,7 @@ fn strings_and_lists_in_one_program() {
     let call = al_ok(db, &["insert-call", &join_var, &list, &start]);
     let program = al_ok(
         db,
-        &[
-            "insert-fennel-let",
-            &format!("join={join}"),
-            "--body",
-            &call,
-        ],
+        &["insert-let", &format!("join={join}"), "--body", &call],
     );
 
     // `show` spells the string `a"` escaped, inside a list, as Fennel does.

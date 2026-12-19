@@ -1,6 +1,7 @@
+;; al export format 2
 {:kind :do :children [
-{:kind :fennel-fn :name "map" :params ["f" "xs"] :children [
-{:kind :fennel-let :names ["ys"] :children [
+{:kind :fn :name "map" :params ["f" "xs"] :children [
+{:kind :let :names ["ys"] :children [
 ; ys
 {:kind :list :children []}
 ; in
@@ -21,14 +22,14 @@
 {:kind :sym :name "ys"}
 ]}
 ]}
-{:kind :fennel-fn :name "string->fennel" :params ["s"] :children [
-{:kind :fennel-let :names ["escaped"] :children [
+{:kind :fn :name "string->fennel" :params ["s"] :children [
+{:kind :let :names ["escaped"] :children [
 ; escaped
 {:kind :call :children [
 {:kind :sym :name "string.gsub"}
 {:kind :sym :name "s"}
 {:kind :str :value "[%c\"\\]"}
-{:kind :fennel-fn :params ["c"] :children [
+{:kind :fn :params ["c"] :children [
 {:kind :if :children [
 {:kind "=" :children [
 {:kind :sym :name "c"}
@@ -106,10 +107,10 @@
 {:kind :bool :value true}
 ]}
 ]}
-{:kind :fennel-fn :name "as-written" :params ["name"] :children [
+{:kind :fn :name "as-written" :params ["name"] :children [
 {:kind :sym :name "name"}
 ]}
-{:kind :fennel-fn :name "unknown" :params ["what"] :children [
+{:kind :fn :name "unknown" :params ["what"] :children [
 {:kind ".." :children [
 {:kind :str :value "(unknown-node-kind "}
 {:kind :call :children [
@@ -119,10 +120,10 @@
 {:kind :str :value ")"}
 ]}
 ]}
-{:kind :fennel-var :name "compile-node" :children [
+{:kind :var :name "compile-node" :children [
 {:kind :nil}
 ]}
-{:kind :fennel-fn :name "compile-child" :params ["node" "i"] :children [
+{:kind :fn :name "compile-child" :params ["node" "i"] :children [
 {:kind :call :children [
 {:kind :sym :name "compile-node"}
 {:kind "." :children [
@@ -131,7 +132,7 @@
 ]}
 ]}
 ]}
-{:kind :fennel-fn :name "spaced" :params ["node"] :children [
+{:kind :fn :name "spaced" :params ["node"] :children [
 {:kind :call :children [
 {:kind :sym :name "table.concat"}
 {:kind :call :children [
@@ -142,8 +143,8 @@
 {:kind :str :value " "}
 ]}
 ]}
-{:kind :fennel-fn :name "spaced-from" :params ["node" "i"] :children [
-{:kind :fennel-let :names ["parts"] :children [
+{:kind :fn :name "spaced-from" :params ["node" "i"] :children [
+{:kind :let :names ["parts"] :children [
 ; parts
 {:kind :list :children []}
 ; in
@@ -170,8 +171,8 @@
 ]}
 ]}
 ]}
-{:kind :fennel-fn :name "bindings" :params ["node" "names" "spell"] :children [
-{:kind :fennel-let :names ["parts"] :children [
+{:kind :fn :name "bindings" :params ["node" "names" "spell"] :children [
+{:kind :let :names ["parts"] :children [
 ; parts
 {:kind :list :children []}
 ; in
@@ -204,7 +205,7 @@
 ]}
 ]}
 ]}
-{:kind :fennel-fn :name "compile-fennel-fn" :params ["node"] :children [
+{:kind :fn :name "compile-fn" :params ["node"] :children [
 {:kind ".." :children [
 {:kind :str :value "(fn "}
 {:kind :if :children [
@@ -229,7 +230,7 @@
 {:kind :str :value ")"}
 ]}
 ]}
-{:kind :fennel-fn :name "compile-fennel-let" :params ["node"] :children [
+{:kind :fn :name "compile-let" :params ["node"] :children [
 {:kind ".." :children [
 {:kind :str :value "(let ["}
 {:kind :call :children [
@@ -252,7 +253,7 @@
 {:kind :str :value ")"}
 ]}
 ]}
-{:kind :fennel-fn :name "compile-table" :params ["node"] :children [
+{:kind :fn :name "compile-table" :params ["node"] :children [
 {:kind ".." :children [
 {:kind :str :value "{"}
 {:kind :call :children [
@@ -266,8 +267,8 @@
 ]}
 {:kind :set :children [
 {:kind :sym :name "compile-node"}
-{:kind :fennel-fn :params ["node"] :children [
-{:kind :fennel-let :names ["kind"] :children [
+{:kind :fn :params ["node"] :children [
+{:kind :let :names ["kind"] :children [
 ; kind
 {:kind :sym :name "node.kind"}
 ; in
@@ -340,18 +341,18 @@
 ]}
 {:kind "=" :children [
 {:kind :sym :name "kind"}
-{:kind :str :value "fennel-fn"}
+{:kind :str :value "fn"}
 ]}
 {:kind :call :children [
-{:kind :sym :name "compile-fennel-fn"}
+{:kind :sym :name "compile-fn"}
 {:kind :sym :name "node"}
 ]}
 {:kind "=" :children [
 {:kind :sym :name "kind"}
-{:kind :str :value "fennel-let"}
+{:kind :str :value "let"}
 ]}
 {:kind :call :children [
-{:kind :sym :name "compile-fennel-let"}
+{:kind :sym :name "compile-let"}
 {:kind :sym :name "node"}
 ]}
 {:kind "=" :children [
@@ -371,7 +372,7 @@
 ]}
 {:kind "=" :children [
 {:kind :sym :name "kind"}
-{:kind :str :value "fennel-var"}
+{:kind :str :value "var"}
 ]}
 {:kind ".." :children [
 {:kind :str :value "(var "}

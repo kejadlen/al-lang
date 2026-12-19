@@ -3,6 +3,7 @@ mod fennel;
 
 use clap::error::{ContextKind, ContextValue, ErrorKind};
 use clap::{Parser, Subcommand};
+use color_eyre::eyre::WrapErr;
 
 #[derive(Parser)]
 #[command(name = "al")]
@@ -24,7 +25,7 @@ enum Commands {
         #[arg(allow_negative_numbers = true)]
         value: i64,
     },
-    /// Print an entity's subtree as a Fennel table literal
+    /// Print an entity's subtree as an export file: a header line, then a Fennel table literal
     Export {
         /// The entity ID to export
         #[arg(allow_negative_numbers = true)]
@@ -100,20 +101,15 @@ enum Commands {
 ///
 /// They are checked when clap finds no such subcommand, rather than kept
 /// as hidden subcommands, so a removed name costs nothing in the command
-/// list, and a later command that reuses one (the Fennel `insert-let`)
-/// simply takes precedence; its entry here is then dead and can go.
+/// list, and a later command that reuses one, as the Fennel `insert-let`
+/// reuses the old let's name, simply takes precedence and needs no entry.
 fn removed_command(name: &str) -> Option<&'static str> {
     Some(match name {
         "insert-operation" => {
             "use insert-op, which takes Fennel's operators: = and not= for == and !=, and // for Al's flooring /"
         }
-        "insert-function" => {
-            "use insert-fennel-fn, with --name to recurse and --body before the body IDs"
-        }
+        "insert-function" => "use insert-fn, with --name to recurse and --body before the body IDs",
         "insert-variable" => "a reference is now a symbol, so use insert-sym",
-        "insert-let" => {
-            "use insert-fennel-let, whose bindings are sequential as in Fennel (Al's let was recursive), with --body before the body IDs"
-        }
         "insert-string-operation" => {
             "use insert-op .. for .., a call to tostring (insert-sym tostring, then insert-call) for int->string, and for string->fennel, which Fennel lacks, a function that quotes with string.gsub as the compiler's string->fennel does"
         }
@@ -165,7 +161,9 @@ async fn main() -> color_eyre::Result<()> {
     let cli = parse_cli();
 
     let db_url = format!("sqlite:{}?mode=rwc", cli.db);
-    let db = al_lib::db::Database::open(&db_url).await?;
+    let db = al_lib::db::Database::open(&db_url)
+        .await
+        .wrap_err_with(|| format!("couldn't open {}", cli.db))?;
 
     match cli.command {
         Commands::InsertLiteral { value } => {

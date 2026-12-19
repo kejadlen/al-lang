@@ -71,8 +71,8 @@
   ;;     (even 100001))
   ;; Deep enough to overflow the stack unless the calls are tail calls.
   :program {:kind :do
-            :children [{:kind :fennel-var :name "odd" :children [{:kind :nil}]}
-                       {:kind :fennel-fn :name "even" :params ["n"]
+            :children [{:kind :var :name "odd" :children [{:kind :nil}]}
+                       {:kind :fn :name "even" :params ["n"]
                         :children [{:kind :if
                                     :children [{:kind "="
                                                 :children [{:kind :sym :name "n"}
@@ -85,7 +85,7 @@
                                                                        {:kind :int :value 1}]}]}]}]}
                        {:kind :set
                         :children [{:kind :sym :name "odd"}
-                                   {:kind :fennel-fn :params ["n"]
+                                   {:kind :fn :params ["n"]
                                     :children [{:kind :if
                                                 :children [{:kind "="
                                                             :children [{:kind :sym :name "n"}
@@ -105,18 +105,18 @@
   ;; function, and two names in one let:
   ;; (let [twice (fn [f x] (f (f x))) seven (fn [] 7)]
   ;;   (twice (fn [y] (* y (seven))) 2))
-  :program {:kind :fennel-let :names ["twice" "seven"]
-            :children [{:kind :fennel-fn :params ["f" "x"]
+  :program {:kind :let :names ["twice" "seven"]
+            :children [{:kind :fn :params ["f" "x"]
                         :children [{:kind :call
                                     :children [{:kind :sym :name "f"}
                                                {:kind :call
                                                 :children [{:kind :sym :name "f"}
                                                            {:kind :sym :name "x"}]}]}]}
-                       {:kind :fennel-fn :params []
+                       {:kind :fn :params []
                         :children [{:kind :int :value 7}]}
                        {:kind :call
                         :children [{:kind :sym :name "twice"}
-                                   {:kind :fennel-fn :params ["y"]
+                                   {:kind :fn :params ["y"]
                                     :children [{:kind "*"
                                                 :children [{:kind :sym :name "y"}
                                                            {:kind :call
@@ -125,10 +125,10 @@
   :value "98"}
  {:name "closures and shadowing"
   ;; (let [x 1 add (fn [a] (fn [x] (+ a x)))] (+ ((add 40) 2) x)) is 42 + 1.
-  :program {:kind :fennel-let :names ["x" "add"]
+  :program {:kind :let :names ["x" "add"]
             :children [{:kind :int :value 1}
-                       {:kind :fennel-fn :params ["a"]
-                        :children [{:kind :fennel-fn :params ["x"]
+                       {:kind :fn :params ["a"]
+                        :children [{:kind :fn :params ["x"]
                                     :children [{:kind "+"
                                                 :children [{:kind :sym :name "a"}
                                                            {:kind :sym :name "x"}]}]}]}
@@ -168,12 +168,12 @@
   ;; (let [xs [1 2 3]
   ;;       sum (fn sum [i] (if (> i (length xs)) 0 (+ (. xs i) (sum (+ i 1)))))]
   ;;   (+ (sum 1) (length [])))
-  :program {:kind :fennel-let :names ["xs" "sum"]
+  :program {:kind :let :names ["xs" "sum"]
             :children [{:kind :list
                         :children [{:kind :int :value 1}
                                    {:kind :int :value 2}
                                    {:kind :int :value 3}]}
-                       {:kind :fennel-fn :name "sum" :params ["i"]
+                       {:kind :fn :name "sum" :params ["i"]
                         :children [{:kind :if
                                     :children [{:kind ">"
                                                 :children [{:kind :sym :name "i"}
@@ -199,7 +199,7 @@
   :value "6"}
  {:name "fields"
   ;; (fn [t] (.. (. t "kind") (tostring (length (. t "children")))))
-  :program {:kind :fennel-fn :params ["t"]
+  :program {:kind :fn :params ["t"]
             :children [{:kind ".."
                         :children [{:kind "."
                                     :children [{:kind :sym :name "t"}
@@ -215,8 +215,8 @@
  {:name "recursive factorial"
   ;; (let [fact (fn fact [n] (if (= n 0) 1 (* n (fact (- n 1)))))] (fact 10))
   ;; The fn's own name makes it recursive; let's bindings aren't.
-  :program {:kind :fennel-let :names ["fact"]
-            :children [{:kind :fennel-fn :name "fact" :params ["n"]
+  :program {:kind :let :names ["fact"]
+            :children [{:kind :fn :name "fact" :params ["n"]
                         :children [{:kind :if
                                     :children [{:kind "=" :children [{:kind :sym :name "n"}
                                                                      {:kind :int :value 0}]}
@@ -242,7 +242,7 @@
   :value "n=42!"}
  {:name "a key-value table read with ."
   ;; (let [t {:a 1 "two words" 2}] (+ (. t :a) (. t "two words") (length [])))
-  :program {:kind :fennel-let :names ["t"]
+  :program {:kind :let :names ["t"]
             :children [{:kind :table :keys ["a" "two words"]
                         :children [{:kind :int :value 1}
                                    {:kind :int :value 2}]}
@@ -256,7 +256,7 @@
  {:name "each over ipairs sums a list"
   ;; (do (var total 0) (each [_ v (ipairs [1 2 3 4])] (set total (+ total v))) total)
   :program {:kind :do
-            :children [{:kind :fennel-var :name "total" :children [{:kind :int :value 0}]}
+            :children [{:kind :var :name "total" :children [{:kind :int :value 0}]}
                        {:kind :each :names ["_" "v"]
                         :children [{:kind :call
                                     :children [{:kind :sym :name "ipairs"}
@@ -274,7 +274,7 @@
  {:name "set on a var"
   ;; (do (var x 1) (set x (+ x 41)) x)
   :program {:kind :do
-            :children [{:kind :fennel-var :name "x" :children [{:kind :int :value 1}]}
+            :children [{:kind :var :name "x" :children [{:kind :int :value 1}]}
                        {:kind :set
                         :children [{:kind :sym :name "x"}
                                    {:kind "+" :children [{:kind :sym :name "x"}
@@ -283,7 +283,7 @@
   :value "42"}
  {:name "set on fields"
   ;; (let [t {:n 1}] (set (. t :n) 2) (set t.m 3) (+ t.n t.m))
-  :program {:kind :fennel-let :names ["t"]
+  :program {:kind :let :names ["t"]
             :children [{:kind :table :keys ["n"] :children [{:kind :int :value 1}]}
                        {:kind :set
                         :children [{:kind "." :children [{:kind :sym :name "t"}
@@ -341,8 +341,8 @@
  {:name "multi-branch if, if without else, and an anonymous fn"
   ;; (let [sign (fn [x] (if (< x 0) "-" (= x 0) "0" "+"))]
   ;;   (.. (sign -1) (sign 0) (sign 1) (tostring (if false 1))))
-  :program {:kind :fennel-let :names ["sign"]
-            :children [{:kind :fennel-fn :params ["x"]
+  :program {:kind :let :names ["sign"]
+            :children [{:kind :fn :params ["x"]
                         :children [{:kind :if
                                     :children [{:kind "<" :children [{:kind :sym :name "x"}
                                                                      {:kind :int :value 0}]}
@@ -366,7 +366,7 @@
   :value "-0+nil"}
  {:name "sequential let and a multi-expression body"
   ;; (let [a 1 b (+ a 1)] (local c (* b 10)) (+ a b c)) is 1 + 2 + 20.
-  :program {:kind :fennel-let :names ["a" "b"]
+  :program {:kind :let :names ["a" "b"]
             :children [{:kind :int :value 1}
                        {:kind "+" :children [{:kind :sym :name "a"} {:kind :int :value 1}]}
                        {:kind :local :name "c"

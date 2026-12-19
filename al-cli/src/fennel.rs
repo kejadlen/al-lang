@@ -26,7 +26,7 @@ pub enum Command {
     ///
     /// With --name the function can call itself by that name, and Fennel
     /// also binds the name where the function is defined.
-    InsertFennelFn {
+    InsertFn {
         /// The function's own name, for recursion
         #[arg(long)]
         name: Option<String>,
@@ -40,7 +40,7 @@ pub enum Command {
     ///
     /// Bindings are made in order, so each value sees the names before it,
     /// and the body sees them all.
-    InsertFennelLet {
+    InsertLet {
         /// Bindings as NAME=ENTITY-ID, such as `x=7`
         #[arg(required = true, value_name = "NAME=ID", value_parser = crate::parse_binding)]
         bindings: Vec<(String, i64)>,
@@ -61,7 +61,7 @@ pub enum Command {
         value: i64,
     },
     /// Insert a Fennel var, a local that set can change: (var name value)
-    InsertFennelVar {
+    InsertVar {
         name: String,
         #[arg(allow_negative_numbers = true)]
         value: i64,
@@ -153,16 +153,13 @@ pub async fn run(db: &Database, command: Command) -> color_eyre::Result<()> {
     let id = match command {
         Command::InsertNil => db.insert_nil().await?,
         Command::InsertSym { name } => db.insert_sym(&name).await?,
-        Command::InsertFennelFn { name, params, body } => {
-            db.insert_fennel_fn(name.as_deref(), &strs(&params), &body)
-                .await?
+        Command::InsertFn { name, params, body } => {
+            db.insert_fn(name.as_deref(), &strs(&params), &body).await?
         }
-        Command::InsertFennelLet { bindings, body } => {
-            db.insert_fennel_let(&pairs(&bindings), &body).await?
-        }
+        Command::InsertLet { bindings, body } => db.insert_let(&pairs(&bindings), &body).await?,
         Command::InsertDo { body } => db.insert_do(&body).await?,
         Command::InsertLocal { name, value } => db.insert_local(&name, value).await?,
-        Command::InsertFennelVar { name, value } => db.insert_fennel_var(&name, value).await?,
+        Command::InsertVar { name, value } => db.insert_var(&name, value).await?,
         Command::InsertSet { target, value } => db.insert_set(target, value).await?,
         Command::InsertEach {
             names,
@@ -178,7 +175,7 @@ pub async fn run(db: &Database, command: Command) -> color_eyre::Result<()> {
         } => db.insert_for(&name, start, stop, step, &body).await?,
         Command::InsertTable { entries } => db.insert_table(&pairs(&entries)).await?,
         Command::InsertDot { table, keys } => db.insert_dot(table, &keys).await?,
-        Command::InsertOp { op, operands } => db.insert_fennel_op(&op, &operands).await?,
+        Command::InsertOp { op, operands } => db.insert_op(&op, &operands).await?,
     };
     println!("{id}");
     Ok(())

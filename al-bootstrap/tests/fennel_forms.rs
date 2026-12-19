@@ -22,8 +22,8 @@ use al_bootstrap::show::show_tree;
 ///         (and (or (< 1 2) (> 1 2)) (<= 1 1) (>= 1 1) (= 1 1) (not true)))))
 /// ```
 const EVERY_KIND: &str = r#"
-{:kind :fennel-fn :name "total" :params ["xs"] :children [
- {:kind :fennel-var :name "sum" :children [{:kind :int :value 0}]}
+{:kind :fn :name "total" :params ["xs"] :children [
+ {:kind :var :name "sum" :children [{:kind :int :value 0}]}
  {:kind :each :names ["_" "v"] :children [
   {:kind :call :children [{:kind :sym :name "ipairs"} {:kind :sym :name "xs"}]}
   {:kind :set :children [{:kind :sym :name "sum"}
@@ -37,7 +37,7 @@ const EVERY_KIND: &str = r#"
   {:kind :table :keys ["sum" "a b"] :children [
    {:kind :sym :name "sum"}
    {:kind "//" :children [{:kind :int :value 7} {:kind :int :value 2}]}]}]}
- {:kind :fennel-let :names ["k" "half"] :children [
+ {:kind :let :names ["k" "half"] :children [
   {:kind "." :children [{:kind :sym :name "t"} {:kind :str :value "sum"}]}
   {:kind "/" :children [{:kind :int :value 1} {:kind :int :value 2}]}
   {:kind :do :children [{:kind :set :children [{:kind :sym :name "t.k"} {:kind :sym :name "k"}]}
@@ -107,7 +107,7 @@ fn every_kind_shows_as_the_fennel_it_compiles_to() {
 
 #[test]
 fn an_anonymous_fn_and_an_empty_table() {
-    let tree = r#"{:kind :fennel-fn :params [] :children [{:kind :table :keys [] :children []}]}"#;
+    let tree = r#"{:kind :fn :params [] :children [{:kind :table :keys [] :children []}]}"#;
     assert_eq!(compile_tree(tree).unwrap(), "(fn [] {})");
     assert_eq!(show_tree(tree).unwrap(), "(fn [] {})");
 }

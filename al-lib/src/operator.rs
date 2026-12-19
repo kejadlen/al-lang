@@ -15,7 +15,7 @@ use std::fmt;
 use std::str::FromStr;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FennelOp {
+pub enum Operator {
     Add,
     Sub,
     Mul,
@@ -59,26 +59,26 @@ impl fmt::Display for Arity {
     }
 }
 
-pub const ALL: [FennelOp; 16] = [
-    FennelOp::Add,
-    FennelOp::Sub,
-    FennelOp::Mul,
-    FennelOp::Div,
-    FennelOp::FloorDiv,
-    FennelOp::Mod,
-    FennelOp::Concat,
-    FennelOp::Eq,
-    FennelOp::NotEq,
-    FennelOp::Lt,
-    FennelOp::Gt,
-    FennelOp::Le,
-    FennelOp::Ge,
-    FennelOp::And,
-    FennelOp::Or,
-    FennelOp::Not,
+pub const ALL: [Operator; 16] = [
+    Operator::Add,
+    Operator::Sub,
+    Operator::Mul,
+    Operator::Div,
+    Operator::FloorDiv,
+    Operator::Mod,
+    Operator::Concat,
+    Operator::Eq,
+    Operator::NotEq,
+    Operator::Lt,
+    Operator::Gt,
+    Operator::Le,
+    Operator::Ge,
+    Operator::And,
+    Operator::Or,
+    Operator::Not,
 ];
 
-impl FennelOp {
+impl Operator {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Add => "+",
@@ -111,7 +111,7 @@ impl FennelOp {
     }
 }
 
-impl FromStr for FennelOp {
+impl FromStr for Operator {
     type Err = ();
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
@@ -119,7 +119,7 @@ impl FromStr for FennelOp {
     }
 }
 
-impl fmt::Display for FennelOp {
+impl fmt::Display for Operator {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
     }
@@ -142,22 +142,22 @@ mod tests {
     #[test]
     fn spellings_round_trip() {
         for op in ALL {
-            assert_eq!(op.as_str().parse::<FennelOp>(), Ok(op));
+            assert_eq!(op.as_str().parse::<Operator>(), Ok(op));
         }
         for s in ["==", "!=", "~=", "length", "#", "^"] {
-            assert!(s.parse::<FennelOp>().is_err(), "{s}");
+            assert!(s.parse::<Operator>().is_err(), "{s}");
         }
     }
 
     #[test]
     fn arities() {
-        assert!(FennelOp::Sub.arity().allows(1));
-        assert!(!FennelOp::Add.arity().allows(1));
-        assert!(FennelOp::Add.arity().allows(5));
-        assert!(!FennelOp::Mod.arity().allows(3));
-        assert_eq!(FennelOp::Not.arity().to_string(), "exactly 1 operand");
-        assert_eq!(FennelOp::Mod.arity().to_string(), "exactly 2 operands");
-        assert_eq!(FennelOp::Add.arity().to_string(), "at least 2 operands");
-        assert_eq!(FennelOp::Sub.arity().to_string(), "at least 1 operand");
+        assert!(Operator::Sub.arity().allows(1));
+        assert!(!Operator::Add.arity().allows(1));
+        assert!(Operator::Add.arity().allows(5));
+        assert!(!Operator::Mod.arity().allows(3));
+        assert_eq!(Operator::Not.arity().to_string(), "exactly 1 operand");
+        assert_eq!(Operator::Mod.arity().to_string(), "exactly 2 operands");
+        assert_eq!(Operator::Add.arity().to_string(), "at least 2 operands");
+        assert_eq!(Operator::Sub.arity().to_string(), "at least 1 operand");
     }
 }
