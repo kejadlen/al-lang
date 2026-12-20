@@ -76,7 +76,7 @@ fn an_export_from_before_the_fennel_subset_is_refused() {
         err.contains(
             "so it isn't an `al export` file, and `al import` reads only those, not Fennel source"
         ) && err.contains(
-            "If it's an export from before the Fennel subset, which this al doesn't support"
+            "If it's an export from before the Fennel subset, this al can't load it, because"
         ),
         "{err}"
     );

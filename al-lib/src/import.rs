@@ -43,7 +43,7 @@ pub enum Error {
         message: String,
     },
     #[error(
-        "this file doesn't start with the line `{HEADER}`, so it isn't an `al export` file, and `al import` reads only those, not Fennel source. If it's an export from before the Fennel subset, which this al doesn't support: its fn, let, and var nodes meant something else then (a let's names all saw each other, and a var was a reference). To port it, rewrite it in the Fennel-form kinds (`al help` lists their insert commands) and start it with that line. A tree written by hand needs the line too."
+        "this file doesn't start with the line `{HEADER}`, so it isn't an `al export` file, and `al import` reads only those, not Fennel source. If it's an export from before the Fennel subset, this al can't load it, because its fn, let, and var nodes meant something else then (a let's names all saw each other, and a var was a reference). To port it, rewrite it in the Fennel-form kinds (`al help` lists their insert commands) and start it with that line. A tree written by hand needs the line too."
     )]
     MissingHeader,
     #[error("this file is in al export format {0}, but this al reads only `{HEADER}`")]
