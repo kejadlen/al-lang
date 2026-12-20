@@ -22,7 +22,7 @@ pub enum Command {
         /// The symbol, such as `acc` or `string.format`
         name: String,
     },
-    /// Insert a Fennel function and return the entity ID: (fn name [params...] body...)
+    /// Insert a function and return the entity ID: (fn name [params...] body...)
     ///
     /// With --name the function can call itself by that name, and Fennel
     /// also binds the name where the function is defined.
@@ -36,7 +36,7 @@ pub enum Command {
         #[arg(long, required = true, num_args = 1.., allow_negative_numbers = true)]
         body: Vec<i64>,
     },
-    /// Insert a Fennel let and return the entity ID: (let [name value ...] body...)
+    /// Insert a let and return the entity ID: (let [name value ...] body...)
     ///
     /// Bindings are made in order, so each value sees the names before it,
     /// and the body sees them all.
@@ -60,7 +60,7 @@ pub enum Command {
         #[arg(allow_negative_numbers = true)]
         value: i64,
     },
-    /// Insert a Fennel var, a local that set can change: (var name value)
+    /// Insert a var and return the entity ID: (var name value)
     InsertVar {
         name: String,
         #[arg(allow_negative_numbers = true)]
