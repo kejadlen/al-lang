@@ -1,7 +1,7 @@
 //! `al show`: render a subtree as text by running the show program.
 //!
 //! `show.fnl`, embedded here with `include_str!`, is the show program
-//! (`programs/show.al.fnl`) compiled by the seed. [`show`] exports the
+//! (`programs/show.al.fnl`) compiled by the seed. [`show`] loads the
 //! subtree and runs it with [`crate::fennel::apply`], as `al compile` runs
 //! the seed.
 
@@ -21,7 +21,7 @@ const PRINTER: Program = Program {
 
 /// Returns the text for the subtree rooted at `entity_id`.
 pub async fn show(db: &Database, entity_id: i64) -> Result<String> {
-    show_tree(&db.export(entity_id).await?)
+    show_tree(&db.load(entity_id).await?)
 }
 
 /// Shows `tree`, a Fennel table in the shape `al export` prints. The result

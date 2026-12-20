@@ -1,7 +1,7 @@
 //! Load one AST node from the store's component tables.
 //!
-//! `export` reads every node through here, and `compile` and `show` read
-//! the export, so each new node kind is recognized in one place in Rust.
+//! `load` reads every node through here, and the Al programs read what it
+//! loads, so each new node kind is recognized in one place in Rust.
 //!
 //! Each kind is a Fennel form with Fennel's semantics, named for the form:
 //! `int`, `bool`, `str`, `nil`, `sym`, `if`, `call`, `list` (a sequence

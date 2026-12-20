@@ -30,9 +30,10 @@ Al needs no I/O primitives; see [Interactions](#interactions).
 - `al-bootstrap/seed.fnl` is stage 0: the self-hosted compiler, compiled by
   itself. `al compile` runs it under `fennel`; no Rust code emits Fennel for
   AST nodes. See [Seed](#seed).
-- `export` in `al-lib` serializes a subtree as a Fennel table literal. That
-  format is the self-hosted compiler's input contract, and `import` reads it
-  back, so it is also how a program is stored in the repository.
+- `al export` serializes a subtree as a Fennel table literal. That format is
+  how a program is stored in the repository, and `import` reads it back. The
+  Al programs read the same node tables, loaded from the store with an `:id`
+  on each; see the [export and outline design](2026-12-20-export-outline-design.md).
 - The editing commands change a stored tree in place and keep entity IDs, so a
   program's root ID survives any number of edits. See [CLI](#cli).
 - The runtime is Fennel on Lua 5.4, provided by the flake. Al primitives map
@@ -233,11 +234,12 @@ node. It lives in `al-bootstrap`, not `al-lib`, so that the dependency graph
 is `al-cli` to `al-bootstrap` to `al-lib`, and `al-lib` never depends on a file
 that tooling built on `al-lib` generates.
 
-### `export(entity_id: i64) -> Result<String>`
+### `al export`
 
-Returns the subtree as an export file: the tree as a Fennel table literal.
-This format is the input contract of the self-hosted compiler and of the
-show program.
+Prints the subtree as an export file: the tree as a Fennel table literal.
+The export program (`al-bootstrap/programs/export.al.fnl`) writes it from
+the loaded tree, whose node tables are the ones below with an `:id` added,
+so these shapes are also the input contract of every Al program.
 
 Every node is a table with a `:kind`, the Fennel form it is. A kind that is
 a word is a keyword, such as `:each`. Any other kind is a quoted string,
@@ -436,4 +438,6 @@ the subset. The commits of that change record why, and the
 
 The rules for a valid tree then moved out of Rust into a third Al program,
 the checker, as the first step of moving Al's tooling out of Rust; see the
-[checker design](2026-12-20-checker-design.md).
+[checker design](2026-12-20-checker-design.md). The export layout and the
+outline followed as two more Al programs; see the
+[export and outline design](2026-12-20-export-outline-design.md).

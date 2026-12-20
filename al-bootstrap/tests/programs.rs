@@ -7,17 +7,19 @@ use std::process::Command;
 use al_bootstrap::compile::compile;
 use al_lib::db::Database;
 
-const SOURCES: [&str; 3] = [
+const SOURCES: [&str; 5] = [
     concat!(env!("CARGO_MANIFEST_DIR"), "/programs/compiler.al.fnl"),
     concat!(env!("CARGO_MANIFEST_DIR"), "/programs/show.al.fnl"),
     concat!(env!("CARGO_MANIFEST_DIR"), "/programs/check.al.fnl"),
+    concat!(env!("CARGO_MANIFEST_DIR"), "/programs/export.al.fnl"),
+    concat!(env!("CARGO_MANIFEST_DIR"), "/programs/outline.al.fnl"),
 ];
 
 const EXAMPLES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/examples.fnl");
 
 /// Import then export gives back each file byte for byte, so a program
 /// edited through the store and exported over its file changes only where
-/// it was edited. `al export` ends with a newline, which `Database::export`
+/// it was edited. `al export` ends with a newline, which `export::export`
 /// leaves out.
 #[tokio::test]
 async fn sources_are_in_export_form() {
@@ -26,7 +28,7 @@ async fn sources_are_in_export_form() {
         let db = Database::open_in_memory().await.unwrap();
         let id = db.import(&text).await.unwrap();
         assert!(
-            db.export(id).await.unwrap() + "\n" == text,
+            al_bootstrap::export::export(&db, id).await.unwrap() + "\n" == text,
             "{source} isn't what `al export` prints for it. Import it and export it back over the file \
              (see programs/README.md)."
         );
@@ -74,7 +76,7 @@ fn fennel_lines(source: &str) -> Vec<String> {
 /// to the other.
 #[test]
 fn both_programs_bind_the_same_helpers() {
-    let [compiler, show, _] = SOURCES;
+    let [compiler, show, ..] = SOURCES;
     let mut lines = fennel_lines(&format!(
         r#"(local fennel (require :fennel))
 (fn helpers [path]
@@ -96,6 +98,46 @@ fn both_programs_bind_the_same_helpers() {
         lines.join("\n")
     );
     assert_eq!(helpers, "map string->fennel plain-forms as-written");
+}
+
+/// Al has no library, so a helper that several programs need is copied
+/// into each, under the same name. These are the shared helpers, and every
+/// program that defines one defines it the same way, so an edit to one copy
+/// was made to all of them. (Other names can repeat with other meanings:
+/// the compiler's `spaced` compiles its children, and the show
+/// program's shows them.)
+const SHARED: [&str; 6] = [
+    "map",
+    "string->fennel",
+    "plain-forms",
+    "as-written",
+    "label-in",
+    "leaf?",
+];
+
+#[test]
+fn shared_helpers_are_the_same_in_every_program() {
+    let sources = SOURCES.map(|s| format!("{s:?}")).join(" ");
+    let shared = SHARED.map(|s| format!("{s:?}")).join(" ");
+    let mut lines = fennel_lines(&format!(
+        r#"(local fennel (require :fennel))
+(local seen {{}})
+(each [_ name (ipairs [{shared}])] (tset seen name []))
+(each [_ path (ipairs [{sources}])]
+  (each [_ form (ipairs (. (fennel.dofile path) :children))]
+    (let [copies (and form.name (not= form.kind :var) (. seen form.name))]
+      (when copies
+        (table.insert copies {{: path :text (fennel.view form {{:one-line? true}})}})))))
+(each [_ name (ipairs [{shared}])]
+  (let [copies (. seen name)]
+    (when (< (length copies) 2) (print (.. name " is in fewer than two programs")))
+    (each [_ copy (ipairs copies)]
+      (when (not= copy.text (. copies 1 :text))
+        (print (.. name " differs in " (. copies 1 :path) " and " copy.path))))))
+(print "checked")"#
+    ));
+    assert_eq!(lines.pop().as_deref(), Some("checked"));
+    assert!(lines.is_empty(), "{}", lines.join("\n"));
 }
 
 /// The checker accepts each program, itself included, and the program of
@@ -131,7 +173,9 @@ async fn adding_an_arm_to_the_compilers_dispatch_only_adds_its_lines() {
     let root = db.import(&before).await.unwrap();
 
     // The body of compile-node's `let [kind]`.
-    let outline = db.outline(root, None).await.unwrap();
+    let outline = al_bootstrap::outline::outline(&db, root, None)
+        .await
+        .unwrap();
     let mut lines = outline.lines();
     lines
         .find(|l| l.contains("target: sym compile-node"))
@@ -147,7 +191,7 @@ async fn adding_an_arm_to_the_compilers_dispatch_only_adds_its_lines() {
     let compiled = db.insert_call(unknown, &[kind]).await.unwrap();
     db.insert_child(dispatch, 1, is_frob, None).await.unwrap();
     db.insert_child(dispatch, 2, compiled, None).await.unwrap();
-    let after = db.export(root).await.unwrap() + "\n";
+    let after = al_bootstrap::export::export(&db, root).await.unwrap() + "\n";
 
     let mut expected = vec![
         r#"{:kind "=" :children ["#,

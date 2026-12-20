@@ -1,7 +1,7 @@
 //! `al compile`: compile a subtree to Fennel by running the seed.
 //!
 //! The seed (`seed.fnl`, embedded here with `include_str!`) is the Al
-//! compiler compiled by itself. [`compile`] exports the subtree and runs the
+//! compiler compiled by itself. [`compile`] loads the subtree and runs the
 //! seed on it with [`crate::fennel::apply`], which does what `driver.fnl`
 //! does with a compiler and a tree file.
 //!
@@ -26,7 +26,7 @@ const COMPILER: Program = Program {
 
 /// Returns a Fennel expression for the subtree rooted at `entity_id`.
 pub async fn compile(db: &Database, entity_id: i64) -> Result<String> {
-    compile_tree(&db.export(entity_id).await?)
+    compile_tree(&db.load(entity_id).await?)
 }
 
 /// Compiles `tree`, a Fennel table in the shape `al export` prints, with the

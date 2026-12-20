@@ -86,7 +86,11 @@ impl Bootstrap {
         let db = Database::open_in_memory().await.unwrap();
         let id = import(&db, COMPILER_SOURCE).await;
         let b = Self { dir, db, id };
-        std::fs::write(b.path("compiler.fnl"), b.db.export(id).await.unwrap()).unwrap();
+        std::fs::write(
+            b.path("compiler.fnl"),
+            al_bootstrap::export::export(&b.db, id).await.unwrap(),
+        )
+        .unwrap();
         let output = script(&[
             "check".as_ref(),
             SEED.as_ref(),
@@ -195,7 +199,9 @@ async fn a_seed_that_miscompiles_a_change_fails_the_examples() {
     // root. Nothing here reads the export's layout, so a layout change
     // can't break it.
     let root = import(&b.db, COMPILER_SOURCE).await;
-    let outline = b.db.outline(root, None).await.unwrap();
+    let outline = al_bootstrap::outline::outline(&b.db, root, None)
+        .await
+        .unwrap();
     let mins: Vec<i64> = outline
         .lines()
         .filter(|line| line.ends_with(": int -9223372036854775808"))
@@ -212,8 +218,10 @@ async fn a_seed_that_miscompiles_a_change_fails_the_examples() {
         .await
         .unwrap();
     assert_eq!(
-        b.db.export(comparison).await.unwrap(),
-        b.db.export(expected).await.unwrap()
+        al_bootstrap::export::export(&b.db, comparison)
+            .await
+            .unwrap(),
+        al_bootstrap::export::export(&b.db, expected).await.unwrap()
     );
     let new_comparison = b
         .db
@@ -224,7 +232,11 @@ async fn a_seed_that_miscompiles_a_change_fails_the_examples() {
         .unwrap();
     assert_eq!(b.db.replace(comparison, new_comparison).await.unwrap(), 1);
     let changed = b.path("changed.fnl");
-    std::fs::write(&changed, b.db.export(root).await.unwrap()).unwrap();
+    std::fs::write(
+        &changed,
+        al_bootstrap::export::export(&b.db, root).await.unwrap(),
+    )
+    .unwrap();
 
     // Reseeding from the old seed reaches a fixed point in two rounds, but
     // the examples fail on it, so the seed isn't written.
@@ -335,7 +347,11 @@ impl Bootstrap {
     async fn show_tree(&self) -> PathBuf {
         let id = import(&self.db, SHOW_SOURCE).await;
         let path = self.path("show-tree.fnl");
-        std::fs::write(&path, self.db.export(id).await.unwrap()).unwrap();
+        std::fs::write(
+            &path,
+            al_bootstrap::export::export(&self.db, id).await.unwrap(),
+        )
+        .unwrap();
         path
     }
 }

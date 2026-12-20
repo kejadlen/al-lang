@@ -127,7 +127,7 @@ async fn main() -> color_eyre::Result<()> {
             println!("{}", id);
         }
         Commands::Export { entity_id } => {
-            let result = db.export(entity_id).await?;
+            let result = al_bootstrap::export::export(&db, entity_id).await?;
             println!("{}", result);
         }
         Commands::Compile { entity_id } => {

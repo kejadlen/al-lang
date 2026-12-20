@@ -509,18 +509,18 @@ built from your database instead of the checked-in seed.
 
 ## Change the compiler
 
-The compiler, the show program, and the checker are stored as export files in
+The compiler and the other Al programs are stored as export files in
 `al-bootstrap/programs`. You change one the way you changed the factorial:
 import it, edit it with the commands above, and export it back over its file.
 Then the generated files go stale: `just bootstrap` fails and tells you to run
 `just reseed`. That recipe compiles the compiler until it reaches a fixed
-point, rewrites `al-bootstrap/seed.fnl`, and recompiles the show program and
-the checker into `al-bootstrap/show.fnl` and `al-bootstrap/check.fnl`. Commit
-the source with the generated files. A change
+point, rewrites `al-bootstrap/seed.fnl`, and recompiles the other programs
+into `al-bootstrap/show.fnl` and the rest. Commit the source with the
+generated files. A change
 the old seed can't compile needs two reseeds. The
 [programs README](../al-bootstrap/programs/README.md) walks through an edit
 from start to finish, and the Bootstrap section of the
-[README](../README.md#changing-the-compiler-the-show-program-or-the-checker) describes
+[README](../README.md#changing-an-al-program) describes
 both cases.
 
 ## Clean up

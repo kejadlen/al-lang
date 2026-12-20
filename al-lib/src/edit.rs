@@ -756,8 +756,8 @@ mod tests {
         let scratch = Database::open_in_memory().await.unwrap();
         let want = scratch.import(expected).await.unwrap();
         assert_eq!(
-            db.export(id).await.unwrap(),
-            scratch.export(want).await.unwrap()
+            crate::load::shape(&db, id).await.unwrap(),
+            crate::load::shape(&scratch, want).await.unwrap()
         );
     }
 
@@ -1143,13 +1143,13 @@ mod tests {
         let db = setup().await;
         db.set_value(ONE, "2").await?;
         db.set_op(PLUS, "*").await?;
-        let exported = db.export(LET).await?;
+        let exported = crate::load::shape(&db, LET).await?;
         assert!(exported.contains(r#"{:kind "*""#), "{exported}");
         assert!(exported.contains("{:kind :int :value 2}"), "{exported}");
         // The edited tree imports back unchanged.
         let copy = Database::open_in_memory().await?;
         let root = copy.import(&exported).await.unwrap();
-        assert_eq!(copy.export(root).await?, exported);
+        assert_eq!(crate::load::shape(&copy, root).await?, exported);
         Ok(())
     }
 
@@ -1334,10 +1334,10 @@ mod tests {
             db.set_names(f.each, &[]).await,
             Err(Error::Db(db::Error::EmptyEach))
         ));
-        let exported = db.export(f.fn_).await?;
+        let exported = crate::load::shape(&db, f.fn_).await?;
         assert!(
             exported.starts_with(
-                "{:kind :fn :params [\"p\" \"q?\"] :children [\n{:kind :let :names [\"tbl\"]"
+                "{:kind :fn :params [\"p\" \"q?\"] :children [{:kind :let :names [\"tbl\"]"
             ),
             "{exported}"
         );

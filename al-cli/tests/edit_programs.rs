@@ -24,9 +24,13 @@ impl Copy {
             "programs/compiler.al.fnl",
             "programs/show.al.fnl",
             "programs/check.al.fnl",
+            "programs/export.al.fnl",
+            "programs/outline.al.fnl",
             "seed.fnl",
             "show.fnl",
             "check.fnl",
+            "export.fnl",
+            "outline.fnl",
         ] {
             std::fs::copy(Path::new(AL_BOOTSTRAP).join(file), dir.path().join(file)).unwrap();
         }

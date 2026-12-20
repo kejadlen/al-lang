@@ -51,6 +51,11 @@ pub enum Error {
     EmptyLet,
     #[error("malformed node: entity {0} has the wrong number of children or names for its kind")]
     MalformedNode(i64),
+    #[error(
+        "entity {0}'s tree is more than {max} nodes deep, deeper than the Al programs can be handed",
+        max = crate::load::MAX_TREE_DEPTH
+    )]
+    TooDeep(i64),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

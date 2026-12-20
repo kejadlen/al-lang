@@ -26,13 +26,16 @@ Inspired by Unison's content-addressed code storage.
 - Self-hosting: the compiler is an Al program, and `just bootstrap` checks that
   it compiles itself to a fixed point
 - Toolchain written in Rust, which stores and edits the AST but does not
-  compile, show, or check it: the compiler, `al show`, and the checker that
-  `al import` runs are Al programs run under `fennel`. Rust shrinks as more
-  of the toolchain moves into Al, until Al reaches SQLite itself and Rust
-  goes away; see the [checker design](docs/plans/2026-12-20-checker-design.md)
-- Programs are store data. The compiler, the show program, and the checker are kept as
-  checked-in `al export` files, which `al import` loads and the `al` editing
-  commands change in place
+  compile, show, check, export, or outline it: those are five Al programs run
+  under `fennel`, and Rust hands each one the tree it loads from the store.
+  Rust shrinks as more of the toolchain moves into Al, until Al reaches SQLite
+  itself and Rust goes away; see the
+  [checker](docs/plans/2026-12-20-checker-design.md) and
+  [export and outline](docs/plans/2026-12-20-export-outline-design.md)
+  designs
+- Programs are store data. The Al programs are kept as checked-in
+  `al export` files, which `al import` loads and the `al` editing commands
+  change in place
 - A Rust library owns the SQLite schema and exposes the API for AST
   manipulation, querying, and export; tools depend on the library, not the
   database directly
@@ -116,28 +119,31 @@ do
       2 body: sym
 ```
 
+A tree can be at most 64 nodes deep, since the Al programs get it as Fennel
+source and Lua's parser limits how deeply table constructors nest. The
+compiler is about 30 deep.
+
 ## Bootstrap
 
-The Al-to-Fennel compiler is itself an Al program, and so is `al show`. Stage 0
-is not Rust: it is `al-bootstrap/seed.fnl`, a checked-in copy of that compiler,
-compiled to Fennel by itself. The pieces are:
+The Al-to-Fennel compiler is itself an Al program, and so are the programs
+behind `al show`, `al import`'s checks, `al export`, `al tree`, and `al
+path`. Stage 0 is not Rust: it is `al-bootstrap/seed.fnl`, a checked-in copy
+of that compiler, compiled to Fennel by itself. The pieces are:
 
-- `al-bootstrap/seed.fnl` is the seed. `al compile` embeds it, exports the
-  subtree, and runs the seed on the export under `fennel`. `fennel` is
-  therefore required at runtime; without it, `al compile` fails and says so.
-- `al-bootstrap/show.fnl` is the show program compiled by the seed. `al show`
-  embeds it, exports the subtree, and runs it under `fennel` the same way, so
-  `al show` needs `fennel` too.
-- `al-bootstrap/check.fnl` is the checker compiled by the seed. `al import`
-  embeds it and runs it on the file it reads, so `al import` needs `fennel`
-  too.
+- `al-bootstrap/seed.fnl` is the seed. `al compile` embeds it, loads the
+  subtree from the store, and runs the seed on it under `fennel`.
+- `al-bootstrap/show.fnl`, `check.fnl`, `export.fnl`, and `outline.fnl` are
+  the show program, the checker, the export program, and the outline program,
+  compiled by the seed. `al show`, `al import`, `al export`, and `al tree`
+  and `al path` embed them and run them the same way. `fennel` is therefore
+  required at runtime; without it, those commands fail and say so.
 - `al-bootstrap/programs/compiler.al.fnl` is the compiler's source, an Al
-  program kept in the form `al export` prints. It is a function from an
-  exported tree to Fennel source. `al import` loads it into a database, and
+  program kept in the form `al export` prints. It is a function from a tree
+  to Fennel source. `al import` loads it into a database, and
   [al-bootstrap/programs/README.md](al-bootstrap/programs/README.md) says how
   to edit it.
-- `al-bootstrap/programs/show.al.fnl` and `al-bootstrap/programs/check.al.fnl`
-  are the show program's and the checker's source, kept the same way.
+- `al-bootstrap/programs/show.al.fnl`, `check.al.fnl`, `export.al.fnl`, and
+  `outline.al.fnl` are the other programs' source, kept the same way.
 - `al-bootstrap/driver.fnl` loads a compiled compiler and an exported tree,
   calls one on the other, and prints the result.
 - `al-bootstrap/examples.fnl` holds example Al programs and their values,
@@ -153,17 +159,16 @@ are byte-identical and equal to the seed. The first equality is the fixed
 point: a compiler compiled by itself produces the same compiler again. The
 second means the seed is current. Both compare the compiler only with itself,
 so it also compiles and runs the examples with stage 2 and fails unless each
-gives its expected value. It then compiles the show program and the checker
-with the seed and fails unless the results equal `al-bootstrap/show.fnl` and
-`al-bootstrap/check.fnl`, and runs the checker on all three programs, failing
+gives its expected value. It then compiles each of the other programs with
+the seed and fails unless the result equals its checked-in Fennel, such as
+`al-bootstrap/show.fnl`, and runs the checker on all five programs, failing
 if it rejects one. Comparisons ignore the generated files' `;;` header.
 
-### Changing the compiler, the show program, or the checker
+### Changing an Al program
 
-The seed, `show.fnl`, and `check.fnl` are generated, so a change to a
-program's source (`al-bootstrap/programs/compiler.al.fnl`, `show.al.fnl`, or
-`check.al.fnl`) leaves them stale, and `just bootstrap` fails and tells you
-to reseed:
+The seed and the other programs' Fennel are generated, so a change to a
+program's source in `al-bootstrap/programs` leaves them stale, and
+`just bootstrap` fails and tells you to reseed:
 
 1. Edit the program through the store: `al import` its source, change it with
    the editing commands, and `al export` it back over its file, as
@@ -172,13 +177,13 @@ to reseed:
 2. Run `just reseed`. It compiles the compiler with the seed, then with each
    result, until a compiler compiles itself to itself, and writes that to
    `al-bootstrap/seed.fnl`, unless that compiler gets an example wrong. It
-   gives up after five rounds. Then it compiles the show program and the
-   checker with the new seed into `al-bootstrap/show.fnl` and
-   `al-bootstrap/check.fnl`.
-3. Run `just bootstrap` to confirm, and commit the source with the new seed,
-   `show.fnl`, and `check.fnl`. Since `al import` embeds `check.fnl`, rebuild
-   `al` (`just bootstrap` does) before importing with a changed checker. A change to what the compiler or show prints also changes
-   the text that the tests expect, so run `just test` too.
+   gives up after five rounds. Then it compiles the other programs with the
+   new seed into `al-bootstrap/show.fnl` and the rest.
+3. Run `just bootstrap` to confirm, and commit the source with the generated
+   files. The `al` binary embeds them, so rebuild it (`just bootstrap` does)
+   before the commands use a changed program. A change to what a program
+   prints also changes the text that the tests expect, so run `just test`
+   too.
 
 If the change uses something the seed can't compile, such as a new node kind
 in the compiler's own source, `just reseed` fails because the old seed's output

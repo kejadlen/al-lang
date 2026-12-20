@@ -20,11 +20,11 @@ use crate::db::{self, Database};
 use crate::operator::Operator;
 use crate::symbol::Symbol;
 
-/// Deeper nesting of tables and sequences is rejected instead of overflowing
-/// the stack, which is 2 MB on a test thread. A node's children sit two levels
-/// below it, inside `:children`, so this allows trees 256 nodes deep; the
-/// compiler is about 30.
-const MAX_DEPTH: usize = 512;
+/// Deeper nesting of tables and sequences is rejected. A node's children sit
+/// two levels below it, inside `:children`, so this allows trees
+/// [`crate::load::MAX_TREE_DEPTH`] nodes deep, the most the Al programs can
+/// be handed; the compiler is about 30.
+const MAX_DEPTH: usize = 2 * crate::load::MAX_TREE_DEPTH - 1;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -149,7 +149,7 @@ impl Database {
     }
 
     /// [`read`] then [`Database::insert`], without the checker: for a
-    /// tree that came from [`Database::export`].
+    /// tree that came from `al export` or [`Database::load`].
     pub async fn import(&self, src: &str) -> Result<i64> {
         self.insert(&read(src)?).await
     }
@@ -606,6 +606,7 @@ fn kind_of(fields: &[(String, Datum)]) -> Read<Kind> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::load::shape;
 
     /// Builds a tree of the kinds that hold values: the integer extremes as
     /// operands, strings that need each kind of escape, and a function,
@@ -692,10 +693,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn export_import_export_is_identical() -> Result<()> {
+    async fn load_import_load_is_identical() -> Result<()> {
         let db = Database::open_in_memory().await?;
         let root = corpus(&db).await?;
-        let exported = db.export(root).await?;
+        let exported = shape(&db, root).await?;
         for kind in [
             ":int", ":bool", ":str", ":sym", ":if", ":fn", ":call", ":let", ":list", ":length",
             "\".\"", "\"//\"",
@@ -705,12 +706,12 @@ mod tests {
 
         let copy = Database::open_in_memory().await?;
         let imported = copy.import(&exported).await?;
-        assert_eq!(copy.export(imported).await?, exported);
+        assert_eq!(shape(&copy, imported).await?, exported);
 
         // Importing into a store that already has nodes works the same.
         let again = db.import(&exported).await?;
         assert_ne!(again, root);
-        assert_eq!(db.export(again).await?, exported);
+        assert_eq!(shape(&db, again).await?, exported);
         Ok(())
     }
 
@@ -884,12 +885,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn imports_and_exports_trees_at_the_depth_limit() -> Result<()> {
+    async fn imports_and_loads_trees_at_the_depth_limit() -> Result<()> {
         let db = Database::open_in_memory().await?;
         let root = db.import(&nested_lists(MAX_DEPTH / 2)).await?;
-        assert!(db.export(root).await?.ends_with(&format!(
+        assert!(shape(&db, root).await?.ends_with(&format!(
             "{{:kind :int :value 1}}{}",
-            "\n]}".repeat(MAX_DEPTH / 2)
+            "]}".repeat(MAX_DEPTH / 2)
         )));
         Ok(())
     }
@@ -897,9 +898,9 @@ mod tests {
     #[test]
     fn rejects_nesting_past_the_limit() {
         let message = syntax_error(&nested_lists(MAX_DEPTH / 2 + 1));
-        assert!(message.contains("nest more than 512 deep"), "{message}");
+        assert!(message.contains("nest more than 127 deep"), "{message}");
         let message = syntax_error(&"[".repeat(100_000));
-        assert!(message.contains("nest more than 512 deep"), "{message}");
+        assert!(message.contains("nest more than 127 deep"), "{message}");
     }
 
     #[tokio::test]
@@ -1018,10 +1019,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fennel_forms_export_import_export_is_identical() -> Result<()> {
+    async fn fennel_forms_load_import_load_is_identical() -> Result<()> {
         let db = Database::open_in_memory().await?;
         let root = fennel_corpus(&db).await?;
-        let exported = db.export(root).await?;
+        let exported = shape(&db, root).await?;
         for kind in [
             ":nil", ":sym", ":fn", ":let", ":do", ":local", ":var", ":set", ":each", ":for",
             ":table", ":if", ":call", ":list", ":length", "\".\"",
@@ -1030,16 +1031,16 @@ mod tests {
         }
         for op in crate::operator::ALL {
             assert!(
-                exported.contains(&format!(":kind {}", crate::export::kind_key(op.as_str()))),
+                exported.contains(&format!(":kind {}", crate::load::kind_key(op.as_str()))),
                 "{op}"
             );
         }
 
         let copy = Database::open_in_memory().await?;
         let imported = copy.import(&exported).await?;
-        assert_eq!(copy.export(imported).await?, exported);
+        assert_eq!(shape(&copy, imported).await?, exported);
 
-        // Fennel reads the export as the table it describes.
+        // Fennel reads the tree as the table it describes.
         let output = std::process::Command::new("fennel")
             .args([
                 "-e",

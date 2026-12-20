@@ -10,10 +10,18 @@ line and no indentation, which `al import` loads into a database.
   by the seed, and `al show` runs it.
 - `check.al.fnl` is the checker. `../check.fnl` is this program compiled by
   the seed, and `al import` runs it.
+- `export.al.fnl` is the export program. `../export.fnl` is this program
+  compiled by the seed, and `al export` runs it.
+- `outline.al.fnl` is the outline program. `../outline.fnl` is this program
+  compiled by the seed, and `al tree` and `al path` run it.
+
+Every program but the checker gets its tree from the store as a loaded tree:
+the node tables this format describes, with each node's entity ID as `:id`
+(see the [export and outline design](../../docs/plans/2026-12-20-export-outline-design.md)).
 
 `just bootstrap` imports the files into a fresh database, exports them, and
-checks that the seed, `show.fnl`, and `check.fnl` are what they compile to,
-and that the checker accepts all three programs. The generated files are
+checks that the seed and the other programs' Fennel are what they compile
+to, and that the checker accepts all five programs. The generated files are
 checked in, so edit a program, then regenerate them with `just reseed`.
 
 The only comments in the files are the ones `al export` generates:
@@ -101,6 +109,10 @@ Pick the command by what the change is:
   commands, or write it in export form, and
   load it with `al import FILE` (`-` reads stdin). This is also how to
   change a node's kind or rewrite a whole function.
+
+Quote a name with `>` or `<` in it, such as `'string->fennel'`. The shell
+reads an unquoted `>` as a redirect, so `al set-name 30 string->fennel`
+names the node `string-` and writes a file called `fennel`.
 
 `al help <command>` describes each one.
 
@@ -234,10 +246,30 @@ and `check-node`, which walks the tree. The path is a stack that
 `check-node` pushes an ancestor's line onto before its children and pops
 after.
 
+## The export program
+
+The program's value is a function of a loaded tree that returns its export
+text, with no trailing newline: the layout above, which `al export` prints.
+`head` writes a node's line, or for a node with children the start of it,
+`labels-of` gives the comment before each child of a let or a table, and
+`write-node` walks the tree into a buffer. It ignores `:id`.
+
+## The outline program
+
+The program's value is a function of a request. `{:tree TREE :max-depth
+N}` gives `al tree`'s outline: a line per node, its ID right-aligned, then
+the node indented two spaces per level after its label in its parent
+(`label-in`, as the checker labels a path), then its kind and fields
+(`line-text`), with `...` after a node at the depth limit whose children
+are left out. The chains `Database::chains` returns give `al path`'s chains
+of ancestors in the same lines, each headed `path N of M` when there are
+several. `render` lines up the IDs.
+
 ## The shared helpers
 
-Al has no library, so the compiler and the show program define the same
-four things first in their top-level `do`:
+Al has no library, so a program copies what it shares with another. The
+compiler and the show program define the same four things first in their
+top-level `do`:
 
 - `(map f xs)` is `f` applied to each element of `xs`.
 - `(string->fennel s)` is `s` as a Fennel string literal, escaped as
@@ -248,5 +280,7 @@ four things first in their top-level `do`:
 - `(as-written name)` is `name`, for `bindings` to print a let's names
   unquoted.
 
-A test checks that the two programs define them identically, so change both
-when you change one.
+`string->fennel` is also in the checker, the export program, and the
+outline program; `label-in` is in the checker and the outline program; and
+`leaf?` is in the checker and the export program. A test checks that every
+copy is the same, so change them all when you change one.

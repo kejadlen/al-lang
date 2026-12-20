@@ -1,5 +1,5 @@
 {:kind :do :children [
-{:kind :fn :name "quote-string" :params ["s"] :children [
+{:kind :fn :name "string->fennel" :params ["s"] :children [
 {:kind :let :names ["escaped"] :children [
 ; escaped
 {:kind :call :children [
@@ -499,7 +499,7 @@
 {:kind ".." :children [
 {:kind :str :value "invalid symbol "}
 {:kind :call :children [
-{:kind :sym :name "quote-string"}
+{:kind :sym :name "string->fennel"}
 {:kind :sym :name "s"}
 ]}
 {:kind :str :value ": each field starts with a letter or _ and has letters, digits, and _-!?*+<>=/%, with . between the fields of a multi-symbol (for example `n`, `empty?`, or `table.insert`)"}
@@ -523,7 +523,7 @@
 ]}
 {:kind ".." :children [
 {:kind :call :children [
-{:kind :sym :name "quote-string"}
+{:kind :sym :name "string->fennel"}
 {:kind :sym :name "s"}
 ]}
 {:kind :str :value " is a multi-symbol, which can name a field but can't be bound; bind a plain symbol such as `x`"}
@@ -801,7 +801,7 @@
 {:kind ".." :children [
 {:kind :str :value "duplicate key "}
 {:kind :call :children [
-{:kind :sym :name "quote-string"}
+{:kind :sym :name "string->fennel"}
 {:kind :sym :name "item"}
 ]}
 {:kind :str :value ": the keys in :keys must differ"}
@@ -1633,7 +1633,7 @@
 {:kind :str :value "table"}
 ]}
 {:kind :call :children [
-{:kind :sym :name "quote-string"}
+{:kind :sym :name "string->fennel"}
 {:kind "." :children [
 {:kind :sym :name "parent.keys"}
 {:kind :sym :name "i"}

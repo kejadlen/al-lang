@@ -1,16 +1,15 @@
-//! `al compile`, `al show`, and `al import`'s checker, which run Al programs
-//! compiled to Fennel.
+//! The commands that run Al programs compiled to Fennel: `al compile`, `al
+//! show`, `al import`'s checks, `al export`, and `al tree` and `al path`.
 //!
-//! The programs' source is in `programs/`: `compiler.al.fnl` is the compiler,
-//! `show.al.fnl` the show program, and `check.al.fnl` the checker, each kept
-//! in the form `al export` prints and edited through the store (see
-//! `programs/README.md`). `seed.fnl` is the compiler compiled by itself, and
-//! [`compile`] runs it, which is how `al compile` works. `show.fnl` and
-//! `check.fnl` are the show program and the checker compiled by the seed,
-//! and [`show`] and [`check`] run them the same way. `driver.fnl` runs a
-//! compiled program on an exported tree, and the `bootstrap` recipe in the
-//! justfile runs `bootstrap.sh`, which imports the sources and checks that
-//! the seed compiles the compiler to itself and the other programs to their
+//! The programs' source is in `programs/`, each kept in the form `al export`
+//! prints and edited through the store (see `programs/README.md`).
+//! `seed.fnl` is the compiler compiled by itself, and [`compile`] runs it.
+//! `show.fnl`, `check.fnl`, `export.fnl`, and `outline.fnl` are the other
+//! programs compiled by the seed, and [`show`], [`check`], [`export`], and
+//! [`outline`] run them the same way, on a tree the store loads. `driver.fnl`
+//! runs a compiled program on a tree file, and the `bootstrap` recipe in the
+//! justfile runs `bootstrap.sh`, which imports the sources and checks that the
+//! seed compiles the compiler to itself and the other programs to their
 //! checked-in Fennel, that it gives the expected values for the example
 //! programs in `examples.fnl`, and that the checker accepts every program.
 //!
@@ -20,5 +19,7 @@
 
 pub mod check;
 pub mod compile;
+pub mod export;
 pub mod fennel;
+pub mod outline;
 pub mod show;
