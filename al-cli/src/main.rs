@@ -5,7 +5,7 @@ use clap::{Parser, Subcommand};
 use color_eyre::eyre::WrapErr;
 
 #[derive(Parser)]
-#[command(name = "al")]
+#[command(name = "al", bin_name = "al")]
 #[command(about = "AL language CLI", long_about = None)]
 struct Cli {
     /// Database file path
@@ -95,6 +95,16 @@ enum Commands {
     Fennel(fennel::Command),
 }
 
+/// The error for a command the Al CLI runs: `bin/al` handles it, and
+/// hands `al-rust` only what it doesn't handle, so this runs only when
+/// `al-rust` is run directly. The command stays defined here for `--help`
+/// and for argument errors, which `bin/al` leaves to this binary.
+pub(crate) fn moved_to_al(command: &str) -> color_eyre::Result<()> {
+    Err(color_eyre::eyre::eyre!(
+        "`{command}` runs in the Al CLI; run it with bin/al"
+    ))
+}
+
 fn parse_binding(s: &str) -> Result<(String, i64), String> {
     let (name, id) = s
         .split_once('=')
@@ -126,18 +136,9 @@ async fn main() -> color_eyre::Result<()> {
             let id = db.insert_literal(value).await?;
             println!("{}", id);
         }
-        Commands::Export { entity_id } => {
-            let result = al_bootstrap::export::export(&db, entity_id).await?;
-            println!("{}", result);
-        }
-        Commands::Compile { entity_id } => {
-            let result = al_bootstrap::compile::compile(&db, entity_id).await?;
-            println!("{}", result);
-        }
-        Commands::Show { entity_id } => {
-            let result = al_bootstrap::show::show(&db, entity_id).await?;
-            println!("{}", result);
-        }
+        Commands::Export { .. } => moved_to_al("export")?,
+        Commands::Compile { .. } => moved_to_al("compile")?,
+        Commands::Show { .. } => moved_to_al("show")?,
         Commands::InsertBool { value } => {
             let bool_value = value.parse::<bool>()?;
             let id = db.insert_bool(bool_value).await?;

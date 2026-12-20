@@ -13,9 +13,10 @@
 # In the first two commands, AL is the `al` binary and DIR an al-bootstrap
 # directory: DIR/programs/compiler.al.fnl is the compiler's source and
 # DIR/seed.fnl its generated Fennel, and each other program NAME in
-# `programs` below (the show program, the checker, the export program, and
-# the outline program) has its source in DIR/programs/NAME.al.fnl and its
-# generated Fennel in DIR/NAME.fnl.
+# `programs` below (the show program, the checker, the export program, the
+# outline program, the store, and the CLI) has its source in
+# DIR/programs/NAME.al.fnl and its generated Fennel in DIR/NAME.fnl. AL is
+# bin/al, the Al CLI.
 #
 #   bootstrap.sh bootstrap AL DIR OUT
 #       What `just bootstrap` runs. Empties OUT, imports the programs into
@@ -228,7 +229,7 @@ program() {
 # The Al programs besides the compiler. Each NAME has its source in
 # DIR/programs/NAME.al.fnl and its Fennel, compiled by the seed, in
 # DIR/NAME.fnl.
-programs=(show check export outline)
+programs=(show check export outline store cli)
 
 # export_programs AL DIR OUT: empties OUT, imports DIR's programs into a
 # fresh OUT/al.db, and exports them to OUT/compiler.fnl and

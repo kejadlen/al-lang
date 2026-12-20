@@ -1,7 +1,14 @@
 use std::process::Command;
 
+/// The `al` command, the Al CLI, and the Rust binary it hands the commands
+/// it doesn't handle yet to.
+const AL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../bin/al");
+const AL_RUST: &str = env!("CARGO_BIN_EXE_al-rust");
+
 fn al() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_al"))
+    let mut command = Command::new(AL);
+    command.env("AL_RUST", AL_RUST);
+    command
 }
 
 fn al_with_db(db_path: &str) -> Command {
@@ -241,14 +248,16 @@ fn compile_works_outside_the_repo() {
     // The seed is in the binary, so nothing is read relative to the
     // working directory.
     let dir = tempfile::tempdir().unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_al"))
+    let output = Command::new(AL)
+        .env("AL_RUST", AL_RUST)
         .current_dir(dir.path())
         .args(["--db", "test.db", "insert-literal", "5"])
         .output()
         .unwrap();
     assert!(output.status.success());
     let id = String::from_utf8(output.stdout).unwrap().trim().to_string();
-    let output = Command::new(env!("CARGO_BIN_EXE_al"))
+    let output = Command::new(AL)
+        .env("AL_RUST", AL_RUST)
         .current_dir(dir.path())
         .args(["--db", "test.db", "compile", &id])
         .output()
@@ -267,16 +276,16 @@ fn compile_without_fennel_says_it_is_required() {
     let db = dir.path().join("test.db");
     let db_path = db.to_str().unwrap();
     let id = al_ok(db_path, &["insert-literal", "5"]);
-    // An empty PATH, so `fennel` can't be found.
+    // A PATH without `fennel`.
     let output = al_with_db(db_path)
         .args(["compile", &id])
-        .env("PATH", dir.path())
+        .env("PATH", path_without_fennel(dir.path()))
         .output()
         .unwrap();
     assert!(!output.status.success());
     let err = String::from_utf8_lossy(&output.stderr);
     assert!(
-        err.contains("`fennel` is required to compile, and it isn't on PATH"),
+        err.contains("`fennel` is required to run al, and it isn't on PATH"),
         "{err}"
     );
 }
@@ -810,4 +819,19 @@ fn smallest_integer_stays_an_integer_through_export_compile_show_and_import() {
     let again = al_ok(db, &["import", file.to_str().unwrap()]);
     assert_eq!(al_ok(db, &["export", &again]), table);
     assert_eq!(al_ok(db, &["show", &again]), "(- -9223372036854775807 1)");
+}
+
+/// A directory for PATH with the tools `bin/al` needs to start (bash,
+/// readlink, and dirname) but not `fennel`.
+fn path_without_fennel(dir: &std::path::Path) -> std::path::PathBuf {
+    let bin = dir.join("no-fennel");
+    std::fs::create_dir(&bin).unwrap();
+    for tool in ["bash", "readlink", "dirname"] {
+        let found = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+            .map(|d| d.join(tool))
+            .find(|p| p.is_file())
+            .unwrap_or_else(|| panic!("{tool} on PATH"));
+        std::os::unix::fs::symlink(found, bin.join(tool)).unwrap();
+    }
+    bin
 }

@@ -14,14 +14,20 @@ line and no indentation, which `al import` loads into a database.
   compiled by the seed, and `al export` runs it.
 - `outline.al.fnl` is the outline program. `../outline.fnl` is this program
   compiled by the seed, and `al tree` and `al path` run it.
+- `store.al.fnl` is the store: it opens a database with `lsqlite3`, and
+  loads trees, parents, and chains from it. `../store.fnl` is this program
+  compiled by the seed.
+- `cli.al.fnl` is the CLI, the `al` command. `../cli.fnl` is this program
+  compiled by the seed, and `bin/al` runs it.
 
-Every program but the checker gets its tree from the store as a loaded tree:
+The compiler, the show program, the export program, and the outline program
+get their tree from the store as a loaded tree:
 the node tables this format describes, with each node's entity ID as `:id`
 (see the [export and outline design](../../docs/plans/2026-12-20-export-outline-design.md)).
 
 `just bootstrap` imports the files into a fresh database, exports them, and
 checks that the seed and the other programs' Fennel are what they compile
-to, and that the checker accepts all five programs. The generated files are
+to, and that the checker accepts every program. The generated files are
 checked in, so edit a program, then regenerate them with `just reseed`.
 
 The only comments in the files are the ones `al export` generates:
@@ -55,19 +61,19 @@ cargo build --manifest-path "$R/Cargo.toml"
 
 R=${AL_REPO:-$(git rev-parse --show-toplevel)}
 rm -f "$R/target/edit.db"
-"$R/target/debug/al" --db "$R/target/edit.db" import "$R/al-bootstrap/programs/compiler.al.fnl" | tee "$R/target/edit.root"
+"$R/bin/al" --db "$R/target/edit.db" import "$R/al-bootstrap/programs/compiler.al.fnl" | tee "$R/target/edit.root"
 #  prints the root ID, and keeps it in target/edit.root
 
 R=${AL_REPO:-$(git rev-parse --show-toplevel)}
-"$R/target/debug/al" --db "$R/target/edit.db" tree "$(cat "$R/target/edit.root")" | grep -F '"(length "'
+"$R/bin/al" --db "$R/target/edit.db" tree "$(cat "$R/target/edit.root")" | grep -F '"(length "'
 #  prints the node's line, which starts with its ID
 
 R=${AL_REPO:-$(git rev-parse --show-toplevel)}
-ID=$("$R/target/debug/al" --db "$R/target/edit.db" tree "$(cat "$R/target/edit.root")" | grep -F '"(length "' | awk '{print $1}')
-"$R/target/debug/al" --db "$R/target/edit.db" set-value "$ID" '(# '
+ID=$("$R/bin/al" --db "$R/target/edit.db" tree "$(cat "$R/target/edit.root")" | grep -F '"(length "' | awk '{print $1}')
+"$R/bin/al" --db "$R/target/edit.db" set-value "$ID" '(# '
 
 R=${AL_REPO:-$(git rev-parse --show-toplevel)}
-"$R/target/debug/al" --db "$R/target/edit.db" export "$(cat "$R/target/edit.root")" > "$R/al-bootstrap/programs/compiler.al.fnl"
+"$R/bin/al" --db "$R/target/edit.db" export "$(cat "$R/target/edit.root")" > "$R/al-bootstrap/programs/compiler.al.fnl"
 
 R=${AL_REPO:-$(git rev-parse --show-toplevel)}
 just --justfile "$R/justfile" --working-directory "$R" reseed
@@ -264,6 +270,23 @@ the node indented two spaces per level after its label in its parent
 are left out. The chains `Database::chains` returns give `al path`'s chains
 of ancestors in the same lines, each headed `path N of M` when there are
 several. `render` lines up the IDs.
+
+## The store and the CLI
+
+These two do I/O and the others don't: the store calls SQLite through
+`lsqlite3`, and the CLI reads the command line, writes output, and runs
+`al-rust`, all through Lua's library by name. The CLI `require`s the other
+programs, which Fennel finds on the path that `bin/al` gives it.
+
+The store's value is a table of functions: `open` connects to a database
+file and creates the tables it lacks, and `load`, `parents`, and `chains`
+read it, as `al-lib` does, with the same error messages. `load` builds the
+tree from rows, so it has no depth limit.
+
+The CLI's value is a function of the command line that returns the exit
+code. It runs `export`, `tree`, `path`, `parents`, `compile`, and `show`,
+and hands anything else, including a command line it can't parse, to
+`al-rust` with the same arguments, so clap reports usage errors.
 
 ## The shared helpers
 

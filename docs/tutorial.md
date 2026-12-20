@@ -10,24 +10,25 @@ Al programs are Fennel programs without macros. You never type them as
 text. Instead, you build each one node by node with the `al` command, and
 `al show` prints it back as Fennel.
 
-You need `cargo`, `just`, `fennel`, and `lua` 5.4 on your PATH. Al's compiler
-and its `show` command are Al programs, and `al compile` and `al show` run
-them under `fennel`, so `fennel` is required whenever you compile or show a
-program, not only when you run the result.
+You need `cargo`, `just`, `fennel`, and `lua` 5.4 with the `lsqlite3` module
+on your PATH; the dev shell (`nix develop`) has them all. The `al` command is
+itself an Al program run under `fennel`, so `fennel` is required for every
+command, not only when you run a compiled program.
 
 ## Build the CLI
 
-From the repository root, build the CLI:
+From the repository root, build the part of the CLI that is still Rust:
 
 ```
-cargo build --release
+cargo build
 ```
 
-The binary is at `target/release/al`. Add it to your PATH for this shell, so
-the commands below work as written:
+The `al` command is `bin/al`, which runs the Al CLI and hands the commands
+it doesn't handle yet to `target/debug/al-rust`. Add it to your PATH for this
+shell, so the commands below work as written:
 
 ```
-export PATH="$PWD/target/release:$PATH"
+export PATH="$PWD/bin:$PATH"
 ```
 
 Run every command in this tutorial from the repository root.
@@ -478,16 +479,22 @@ source is a file of the same kind as `fact.fnl`,
 it into a fresh database and exports it. Then it uses the seed to compile the
 compiler (stage 1), uses that result to compile it again (stage 2), and once
 more (stage 3). It runs the example programs in `al-bootstrap/examples.fnl`
-through stage 2, and it checks that `al-bootstrap/show.fnl`, the compiled
-show program, is current:
+through stage 2, checks that the other programs' compiled Fennel is current,
+and runs the checker on every program:
 
 ```
 $ just bootstrap
-cargo build -q --bin al
-al-bootstrap/bootstrap.sh bootstrap 'target/debug/al' al-bootstrap target/bootstrap
+cargo build -q --bin al-rust
+al-bootstrap/bootstrap.sh bootstrap 'bin/al' al-bootstrap target/bootstrap
 bootstrap: the seed, stage2.fnl, and stage3.fnl are identical (target/bootstrap)
 examples: target/bootstrap/stage2.fnl compiles all 26 examples to the right values
 bootstrap: al-bootstrap/show.fnl is current (target/bootstrap/show.fnl)
+bootstrap: al-bootstrap/check.fnl is current (target/bootstrap/check.fnl)
+bootstrap: al-bootstrap/export.fnl is current (target/bootstrap/export.fnl)
+bootstrap: al-bootstrap/outline.fnl is current (target/bootstrap/outline.fnl)
+bootstrap: al-bootstrap/store.fnl is current (target/bootstrap/store.fnl)
+bootstrap: al-bootstrap/cli.fnl is current (target/bootstrap/cli.fnl)
+bootstrap: target/bootstrap/check.fnl accepts the compiler and the other programs
 ```
 
 The outputs match byte for byte, so the compiler reproduces itself, and the

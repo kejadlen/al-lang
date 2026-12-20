@@ -9,7 +9,11 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const AL: &str = env!("CARGO_BIN_EXE_al");
+/// The `al` command, the Al CLI, and the Rust binary it hands the commands
+/// it doesn't handle yet to.
+const AL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../bin/al");
+const AL_RUST: &str = env!("CARGO_BIN_EXE_al-rust");
+
 const AL_BOOTSTRAP: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../al-bootstrap");
 const JUSTFILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../justfile");
 
@@ -29,7 +33,7 @@ fn readme_blocks() -> Vec<String> {
 }
 
 /// A repository laid out like this one: the justfile, the bootstrap files,
-/// a Cargo.toml for `--manifest-path`, and `target/debug/al`.
+/// a Cargo.toml for `--manifest-path`, `bin/al`, and `target/debug/al-rust`.
 fn repo_copy(root: &Path) {
     std::fs::copy(JUSTFILE, root.join("justfile")).unwrap();
     std::fs::write(root.join("Cargo.toml"), "").unwrap();
@@ -44,11 +48,16 @@ fn repo_copy(root: &Path) {
         "check.fnl",
         "export.fnl",
         "outline.fnl",
+        "store.fnl",
+        "cli.fnl",
+        "run-cli.fnl",
         "programs/compiler.al.fnl",
         "programs/show.al.fnl",
         "programs/check.al.fnl",
         "programs/export.al.fnl",
         "programs/outline.al.fnl",
+        "programs/store.al.fnl",
+        "programs/cli.al.fnl",
     ] {
         std::fs::copy(
             Path::new(AL_BOOTSTRAP).join(file),
@@ -56,8 +65,10 @@ fn repo_copy(root: &Path) {
         )
         .unwrap();
     }
+    std::fs::create_dir_all(root.join("bin")).unwrap();
+    std::fs::copy(AL, root.join("bin/al")).unwrap();
     std::fs::create_dir_all(root.join("target/debug")).unwrap();
-    symlink(AL, root.join("target/debug/al")).unwrap();
+    symlink(AL_RUST, root.join("target/debug/al-rust")).unwrap();
 }
 
 /// A directory of stub commands for PATH: `cargo build` succeeds, and given
@@ -130,6 +141,7 @@ fn assert_edit_took_effect(repo: &Path, outputs: &[String]) {
 /// Runs `al` against `db`, returning its trimmed stdout.
 fn al(db: &Path, args: &[&str]) -> String {
     let output = Command::new(AL)
+        .env("AL_RUST", AL_RUST)
         .arg("--db")
         .arg(db)
         .args(args)

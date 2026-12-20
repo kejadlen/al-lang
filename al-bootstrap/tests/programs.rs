@@ -7,12 +7,14 @@ use std::process::Command;
 use al_bootstrap::compile::compile;
 use al_lib::db::Database;
 
-const SOURCES: [&str; 5] = [
+const SOURCES: [&str; 7] = [
     concat!(env!("CARGO_MANIFEST_DIR"), "/programs/compiler.al.fnl"),
     concat!(env!("CARGO_MANIFEST_DIR"), "/programs/show.al.fnl"),
     concat!(env!("CARGO_MANIFEST_DIR"), "/programs/check.al.fnl"),
     concat!(env!("CARGO_MANIFEST_DIR"), "/programs/export.al.fnl"),
     concat!(env!("CARGO_MANIFEST_DIR"), "/programs/outline.al.fnl"),
+    concat!(env!("CARGO_MANIFEST_DIR"), "/programs/store.al.fnl"),
+    concat!(env!("CARGO_MANIFEST_DIR"), "/programs/cli.al.fnl"),
 ];
 
 const EXAMPLES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/examples.fnl");

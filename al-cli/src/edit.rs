@@ -165,20 +165,9 @@ pub async fn run(db: &Database, command: Command) -> color_eyre::Result<()> {
                 .wrap_err_with(|| format!("couldn't import {file}"))?;
             println!("{id}");
         }
-        Command::Tree { entity_id, depth } => {
-            println!(
-                "{}",
-                al_bootstrap::outline::outline(db, entity_id, depth).await?
-            )
-        }
-        Command::Path { entity_id } => {
-            println!("{}", al_bootstrap::outline::path(db, entity_id).await?)
-        }
-        Command::Parents { entity_id } => {
-            for (parent, position) in db.parents(entity_id).await? {
-                println!("{parent} {position}");
-            }
-        }
+        Command::Tree { .. } => crate::moved_to_al("tree")?,
+        Command::Path { .. } => crate::moved_to_al("path")?,
+        Command::Parents { .. } => crate::moved_to_al("parents")?,
         Command::SetChild {
             parent,
             position,
