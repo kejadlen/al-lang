@@ -18,8 +18,8 @@ coverage:
     cargo llvm-cov --workspace --html
     @echo "Coverage report: target/llvm-cov/html/index.html"
 
-# The `al` command: the Al CLI, which hands commands it doesn't handle yet
-# to the Rust binary that `cargo build` makes
+# The `al` command: the Al CLI, which hands `--help` and usage errors to
+# the Rust binary that `cargo build` makes
 al := "bin/al"
 
 # Imports the compiler and the show program from their source,

@@ -229,7 +229,7 @@ program() {
 # The Al programs besides the compiler. Each NAME has its source in
 # DIR/programs/NAME.al.fnl and its Fennel, compiled by the seed, in
 # DIR/NAME.fnl.
-programs=(show check export outline store cli)
+programs=(show check export outline edit store cli)
 
 # export_programs AL DIR OUT: empties OUT, imports DIR's programs into a
 # fresh OUT/al.db, and exports them to OUT/compiler.fnl and

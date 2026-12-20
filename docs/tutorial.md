@@ -17,14 +17,15 @@ command, not only when you run a compiled program.
 
 ## Build the CLI
 
-From the repository root, build the part of the CLI that is still Rust:
+From the repository root, build the part of the CLI that is still Rust,
+which prints `--help` and usage errors:
 
 ```
 cargo build
 ```
 
-The `al` command is `bin/al`, which runs the Al CLI and hands the commands
-it doesn't handle yet to `target/debug/al-rust`. Add it to your PATH for this
+The `al` command is `bin/al`, which runs the Al CLI and hands `--help` and
+command lines it can't parse to `target/debug/al-rust`. Add it to your PATH for this
 shell, so the commands below work as written:
 
 ```

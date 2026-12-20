@@ -1,7 +1,6 @@
 use sqlx::{SqliteConnection, SqlitePool};
 
-use crate::node::Node;
-use crate::symbol::{Symbol, SymbolError};
+use crate::symbol::SymbolError;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -13,23 +12,10 @@ pub enum Error {
     EntityNotFound(i64),
     #[error("no component: entity {0} is not any kind of node")]
     NoComponent(i64),
-    #[error(
-        "duplicate name {0}: each parameter of a function, and each name a let or each binds, must differ"
-    )]
-    DuplicateName(String),
     #[error(transparent)]
     InvalidSymbol(#[from] SymbolError),
-    #[error("duplicate key {0}: each key of a table must differ")]
-    DuplicateKey(String),
-    #[error("empty each: an each must bind at least one name")]
-    EmptyEach,
     #[error("invalid operator: {0} (expected {ops})", ops = crate::operator::spellings())]
     InvalidOperator(String),
-    #[error(
-        "invalid set target: entity {target} is {} `{kind}` node, but set assigns to a `sym` or a `.` node",
-        if kind.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" }
-    )]
-    BadSetTarget { target: i64, kind: &'static str },
     #[error("malformed node: entity {0} has the wrong number of children or names for its kind")]
     MalformedNode(i64),
     #[error(
@@ -323,21 +309,6 @@ impl Database {
         self.insert_marked("sets", &[target, value], NO_NAMES).await
     }
 
-    /// Fails unless `target` can be assigned to by `set`.
-    pub(crate) async fn check_set_target(&self, target: i64) -> Result<()> {
-        let node = match self.node(target).await {
-            Err(Error::EntityNotFound(id)) => return Err(Error::NonexistentChild(id)),
-            other => other?,
-        };
-        match node {
-            Node::Sym(_) | Node::Dot { .. } => Ok(()),
-            other => Err(Error::BadSetTarget {
-                target,
-                kind: other.kind_name(),
-            }),
-        }
-    }
-
     /// Inserts `(each [names... iterator] body...)`, such as
     /// `(each [i v (ipairs xs)] ...)`.
     pub async fn insert_each(&self, names: &[&str], iterator: i64, body: &[i64]) -> Result<i64> {
@@ -459,22 +430,10 @@ async fn new_entity<S: AsRef<str>>(
     Ok(entity_id)
 }
 
-/// Parses names that a Fennel form binds, which must differ.
-pub(crate) fn distinct_bindings(names: &[&str]) -> Result<Vec<Symbol>> {
-    let mut out: Vec<Symbol> = Vec::with_capacity(names.len());
-    for s in names {
-        let symbol = Symbol::binding(s)?;
-        if out.contains(&symbol) {
-            return Err(Error::DuplicateName(symbol.to_string()));
-        }
-        out.push(symbol);
-    }
-    Ok(out)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::node::Node;
     use crate::operator::Operator;
 
     #[tokio::test]

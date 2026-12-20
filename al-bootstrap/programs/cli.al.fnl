@@ -17,6 +17,12 @@
 {:kind :str :value "fennel"}
 ]}
 ]}
+{:kind :local :name "edit" :children [
+{:kind :call :children [
+{:kind :sym :name "require"}
+{:kind :str :value "edit"}
+]}
+]}
 {:kind :fn :name "integer" :params ["s"] :children [
 {:kind :if :children [
 {:kind :and :children [
@@ -1543,8 +1549,317 @@
 ]}
 ]}
 ]}
+{:kind :fn :name "cycle-error" :params ["parent" "child"] :children [
+{:kind ".." :children [
+{:kind :str :value "can't put entity "}
+{:kind :sym :name "child"}
+{:kind :str :value " under entity "}
+{:kind :sym :name "parent"}
+{:kind :str :value ": "}
+{:kind :sym :name "parent"}
+{:kind :str :value " is inside "}
+{:kind :sym :name "child"}
+{:kind :str :value "'s subtree, so the tree would contain itself"}
+]}
+]}
+{:kind :fn :name "checked" :params ["result"] :children [
+{:kind :if :children [
+{:kind :sym :name "result.error"}
+{:kind :call :children [
+{:kind :sym :name "fail"}
+{:kind :sym :name "result.error"}
+]}
+]}
+{:kind :let :names ["unstored"] :children [
+; unstored
+{:kind :table :keys [] :children []}
+; in
+{:kind :each :names ["k" "v"] :children [
+{:kind :call :children [
+{:kind :sym :name "pairs"}
+{:kind :sym :name "result.node"}
+]}
+{:kind :if :children [
+{:kind "not=" :children [
+{:kind :sym :name "k"}
+{:kind :str :value "id"}
+]}
+{:kind :set :children [
+{:kind "." :children [
+{:kind :sym :name "unstored"}
+{:kind :sym :name "k"}
+]}
+{:kind :sym :name "v"}
+]}
+]}
+]}
+{:kind :let :names ["err"] :children [
+; err
+{:kind :call :children [
+{:kind :sym :name "check"}
+{:kind :sym :name "unstored"}
+{:kind :bool :value true}
+]}
+; in
+{:kind :if :children [
+{:kind "not=" :children [
+{:kind :sym :name "err"}
+{:kind :str :value ""}
+]}
+{:kind :call :children [
+{:kind :sym :name "fail"}
+{:kind :sym :name "err"}
+]}
+]}
+]}
+]}
+{:kind :sym :name "result.node"}
+]}
+{:kind :fn :name "edit-one" :params ["s" "id" "request" "child-id"] :children [
+{:kind :set :children [
+{:kind :sym :name "request.node"}
+{:kind :call :children [
+{:kind :sym :name "store.node"}
+{:kind :sym :name "s"}
+{:kind :sym :name "id"}
+]}
+]}
+{:kind :if :children [
+{:kind :sym :name "child-id"}
+{:kind :set :children [
+{:kind :sym :name "request.child"}
+{:kind "." :children [
+{:kind :call :children [
+{:kind :sym :name "store.refs"}
+{:kind :sym :name "s"}
+{:kind :list :children [
+{:kind :sym :name "child-id"}
+]}
+]}
+{:kind :int :value 1}
+]}
+]}
+]}
+{:kind :let :names ["result"] :children [
+; result
+{:kind :call :children [
+{:kind :sym :name "edit"}
+{:kind :sym :name "request"}
+]}
+; in
+{:kind :if :children [
+{:kind :and :children [
+{:kind :sym :name "child-id"}
+{:kind :not :children [
+{:kind :sym :name "result.error"}
+]}
+{:kind :call :children [
+{:kind :sym :name "store.within?"}
+{:kind :sym :name "s"}
+{:kind :sym :name "child-id"}
+{:kind :sym :name "id"}
+]}
+]}
+{:kind :call :children [
+{:kind :sym :name "fail"}
+{:kind :call :children [
+{:kind :sym :name "cycle-error"}
+{:kind :sym :name "id"}
+{:kind :sym :name "child-id"}
+]}
+]}
+]}
+{:kind :call :children [
+{:kind :sym :name "store.update"}
+{:kind :sym :name "s"}
+{:kind :list :children [
+{:kind :call :children [
+{:kind :sym :name "checked"}
+{:kind :sym :name "result"}
+]}
+]}
+]}
+{:kind :int :value 0}
+]}
+]}
+{:kind :fn :name "replace-all" :params ["s" "old" "new"] :children [
+{:kind :let :names ["places" "nodes" "seen"] :children [
+; places
+{:kind :call :children [
+{:kind :sym :name "store.parents"}
+{:kind :sym :name "s"}
+{:kind :sym :name "old"}
+]}
+; nodes
+{:kind :list :children []}
+; seen
+{:kind :table :keys [] :children []}
+; in
+{:kind :if :children [
+{:kind "=" :children [
+{:kind :int :value 0}
+{:kind :length :children [
+{:kind :sym :name "places"}
+]}
+]}
+{:kind :call :children [
+{:kind :sym :name "fail"}
+{:kind ".." :children [
+{:kind :str :value "entity "}
+{:kind :sym :name "old"}
+{:kind :str :value " has no parent; it is a root, so use the other entity's ID in its place"}
+]}
+]}
+]}
+{:kind :let :names ["child"] :children [
+; child
+{:kind "." :children [
+{:kind :call :children [
+{:kind :sym :name "store.refs"}
+{:kind :sym :name "s"}
+{:kind :list :children [
+{:kind :sym :name "new"}
+]}
+]}
+{:kind :int :value 1}
+]}
+; in
+{:kind :each :names ["_" "place"] :children [
+{:kind :call :children [
+{:kind :sym :name "ipairs"}
+{:kind :sym :name "places"}
+]}
+{:kind :let :names ["parent"] :children [
+; parent
+{:kind "." :children [
+{:kind :sym :name "place"}
+{:kind :int :value 1}
+]}
+; in
+{:kind :if :children [
+{:kind :not :children [
+{:kind "." :children [
+{:kind :sym :name "seen"}
+{:kind :sym :name "parent"}
+]}
+]}
+{:kind :do :children [
+{:kind :set :children [
+{:kind "." :children [
+{:kind :sym :name "seen"}
+{:kind :sym :name "parent"}
+]}
+{:kind :bool :value true}
+]}
+{:kind :if :children [
+{:kind :call :children [
+{:kind :sym :name "store.within?"}
+{:kind :sym :name "s"}
+{:kind :sym :name "new"}
+{:kind :sym :name "parent"}
+]}
+{:kind :call :children [
+{:kind :sym :name "fail"}
+{:kind :call :children [
+{:kind :sym :name "cycle-error"}
+{:kind :sym :name "parent"}
+{:kind :sym :name "new"}
+]}
+]}
+]}
+{:kind :call :children [
+{:kind :sym :name "table.insert"}
+{:kind :sym :name "nodes"}
+{:kind :call :children [
+{:kind :sym :name "checked"}
+{:kind :call :children [
+{:kind :sym :name "edit"}
+{:kind :table :keys ["command" "node" "old" "child"] :children [
+; "command"
+{:kind :str :value "replace"}
+; "node"
+{:kind :call :children [
+{:kind :sym :name "store.node"}
+{:kind :sym :name "s"}
+{:kind :sym :name "parent"}
+]}
+; "old"
+{:kind :sym :name "old"}
+; "child"
+{:kind :sym :name "child"}
+]}
+]}
+]}
+]}
+]}
+]}
+]}
+]}
+{:kind :call :children [
+{:kind :sym :name "store.update"}
+{:kind :sym :name "s"}
+{:kind :sym :name "nodes"}
+]}
+{:kind :int :value 0}
+]}
+]}
+]}
+{:kind :fn :name "editor" :params ["spec" "build"] :children [
+{:kind :fn :params ["args"] :children [
+{:kind :let :names ["parsed"] :children [
+; parsed
+{:kind :call :children [
+{:kind :sym :name "parse-args"}
+{:kind :sym :name "args"}
+{:kind :sym :name "spec"}
+]}
+; in
+{:kind :if :children [
+{:kind :sym :name "parsed"}
+{:kind :call :children [
+{:kind :sym :name "build"}
+{:kind :sym :name "parsed.positional"}
+{:kind :sym :name "parsed.options"}
+]}
+]}
+]}
+]}
+]}
+{:kind :fn :name "id-position" :params ["p"] :children [
+{:kind :let :names ["id" "position"] :children [
+; id
+{:kind :call :children [
+{:kind :sym :name "integer"}
+{:kind "." :children [
+{:kind :sym :name "p"}
+{:kind :int :value 1}
+]}
+]}
+; position
+{:kind :call :children [
+{:kind :sym :name "depth"}
+{:kind "." :children [
+{:kind :sym :name "p"}
+{:kind :int :value 2}
+]}
+]}
+; in
+{:kind :if :children [
+{:kind :and :children [
+{:kind :sym :name "id"}
+{:kind :sym :name "position"}
+]}
+{:kind :table :keys ["id" "position"] :children [
+; "id"
+{:kind :sym :name "id"}
+; "position"
+{:kind :sym :name "position"}
+]}
+]}
+]}
+]}
 {:kind :local :name "writers" :children [
-{:kind :table :keys ["import" "insert-literal" "insert-bool" "insert-string" "insert-nil" "insert-sym" "insert-if" "insert-call" "insert-list" "insert-length" "insert-do" "insert-dot" "insert-set" "insert-local" "insert-var" "insert-fn" "insert-let" "insert-each" "insert-for" "insert-table" "insert-op"] :children [
+{:kind :table :keys ["import" "insert-literal" "insert-bool" "insert-string" "insert-nil" "insert-sym" "insert-if" "insert-call" "insert-list" "insert-length" "insert-do" "insert-dot" "insert-set" "insert-local" "insert-var" "insert-fn" "insert-let" "insert-each" "insert-for" "insert-table" "insert-op" "set-child" "insert-child" "remove-child" "replace" "set-value" "set-name" "set-op" "set-params" "set-names"] :children [
 ; "import"
 {:kind :fn :params ["args"] :children [
 {:kind :let :names ["file"] :children [
@@ -2218,6 +2533,433 @@
 {:kind :str :value "invalid operator: "}
 {:kind :sym :name "op"}
 {:kind :str :value " (expected +, -, *, /, //, %, .., =, not=, <, >, <=, >=, and, or, or not (and length, the length kind))"}
+]}
+]}
+]}
+]}
+]}
+]}
+]}
+; "set-child"
+{:kind :call :children [
+{:kind :sym :name "editor"}
+{:kind :sym :name "no-options"}
+{:kind :fn :params ["p" "o"] :children [
+{:kind :let :names ["at" "child"] :children [
+; at
+{:kind :call :children [
+{:kind :sym :name "id-position"}
+{:kind :sym :name "p"}
+]}
+; child
+{:kind :call :children [
+{:kind :sym :name "integer"}
+{:kind "." :children [
+{:kind :sym :name "p"}
+{:kind :int :value 3}
+]}
+]}
+; in
+{:kind :if :children [
+{:kind :and :children [
+{:kind "=" :children [
+{:kind :int :value 3}
+{:kind :length :children [
+{:kind :sym :name "p"}
+]}
+]}
+{:kind :sym :name "at"}
+{:kind :sym :name "child"}
+]}
+{:kind :fn :params ["s"] :children [
+{:kind :call :children [
+{:kind :sym :name "edit-one"}
+{:kind :sym :name "s"}
+{:kind :sym :name "at.id"}
+{:kind :table :keys ["command" "position"] :children [
+; "command"
+{:kind :str :value "set-child"}
+; "position"
+{:kind :sym :name "at.position"}
+]}
+{:kind :sym :name "child"}
+]}
+]}
+]}
+]}
+]}
+]}
+; "insert-child"
+{:kind :call :children [
+{:kind :sym :name "editor"}
+{:kind :table :keys ["options"] :children [
+; "options"
+{:kind :table :keys ["--name"] :children [
+; "--name"
+{:kind :str :value "one"}
+]}
+]}
+{:kind :fn :params ["p" "o"] :children [
+{:kind :let :names ["at" "child" "names"] :children [
+; at
+{:kind :call :children [
+{:kind :sym :name "id-position"}
+{:kind :sym :name "p"}
+]}
+; child
+{:kind :call :children [
+{:kind :sym :name "integer"}
+{:kind "." :children [
+{:kind :sym :name "p"}
+{:kind :int :value 3}
+]}
+]}
+; names
+{:kind "." :children [
+{:kind :sym :name "o"}
+{:kind :str :value "--name"}
+]}
+; in
+{:kind :if :children [
+{:kind :and :children [
+{:kind "=" :children [
+{:kind :int :value 3}
+{:kind :length :children [
+{:kind :sym :name "p"}
+]}
+]}
+{:kind :sym :name "at"}
+{:kind :sym :name "child"}
+]}
+{:kind :fn :params ["s"] :children [
+{:kind :call :children [
+{:kind :sym :name "edit-one"}
+{:kind :sym :name "s"}
+{:kind :sym :name "at.id"}
+{:kind :table :keys ["command" "position" "name"] :children [
+; "command"
+{:kind :str :value "insert-child"}
+; "position"
+{:kind :sym :name "at.position"}
+; "name"
+{:kind :if :children [
+{:kind :sym :name "names"}
+{:kind "." :children [
+{:kind :sym :name "names"}
+{:kind :int :value 1}
+]}
+]}
+]}
+{:kind :sym :name "child"}
+]}
+]}
+]}
+]}
+]}
+]}
+; "remove-child"
+{:kind :call :children [
+{:kind :sym :name "editor"}
+{:kind :sym :name "no-options"}
+{:kind :fn :params ["p" "o"] :children [
+{:kind :let :names ["at"] :children [
+; at
+{:kind :call :children [
+{:kind :sym :name "id-position"}
+{:kind :sym :name "p"}
+]}
+; in
+{:kind :if :children [
+{:kind :and :children [
+{:kind "=" :children [
+{:kind :int :value 2}
+{:kind :length :children [
+{:kind :sym :name "p"}
+]}
+]}
+{:kind :sym :name "at"}
+]}
+{:kind :fn :params ["s"] :children [
+{:kind :call :children [
+{:kind :sym :name "edit-one"}
+{:kind :sym :name "s"}
+{:kind :sym :name "at.id"}
+{:kind :table :keys ["command" "position"] :children [
+; "command"
+{:kind :str :value "remove-child"}
+; "position"
+{:kind :sym :name "at.position"}
+]}
+]}
+]}
+]}
+]}
+]}
+]}
+; "replace"
+{:kind :call :children [
+{:kind :sym :name "editor"}
+{:kind :sym :name "no-options"}
+{:kind :fn :params ["p" "o"] :children [
+{:kind :let :names ["ids"] :children [
+; ids
+{:kind :call :children [
+{:kind :sym :name "ints"}
+{:kind :sym :name "p"}
+]}
+; in
+{:kind :if :children [
+{:kind :and :children [
+{:kind :sym :name "ids"}
+{:kind "=" :children [
+{:kind :int :value 2}
+{:kind :length :children [
+{:kind :sym :name "ids"}
+]}
+]}
+]}
+{:kind :fn :params ["s"] :children [
+{:kind :call :children [
+{:kind :sym :name "replace-all"}
+{:kind :sym :name "s"}
+{:kind "." :children [
+{:kind :sym :name "ids"}
+{:kind :int :value 1}
+]}
+{:kind "." :children [
+{:kind :sym :name "ids"}
+{:kind :int :value 2}
+]}
+]}
+]}
+]}
+]}
+]}
+]}
+; "set-value"
+{:kind :call :children [
+{:kind :sym :name "editor"}
+{:kind :sym :name "with-hyphens"}
+{:kind :fn :params ["p" "o"] :children [
+{:kind :let :names ["id"] :children [
+; id
+{:kind :call :children [
+{:kind :sym :name "integer"}
+{:kind "." :children [
+{:kind :sym :name "p"}
+{:kind :int :value 1}
+]}
+]}
+; in
+{:kind :if :children [
+{:kind :and :children [
+{:kind "=" :children [
+{:kind :int :value 2}
+{:kind :length :children [
+{:kind :sym :name "p"}
+]}
+]}
+{:kind :sym :name "id"}
+]}
+{:kind :fn :params ["s"] :children [
+{:kind :call :children [
+{:kind :sym :name "edit-one"}
+{:kind :sym :name "s"}
+{:kind :sym :name "id"}
+{:kind :table :keys ["command" "value"] :children [
+; "command"
+{:kind :str :value "set-value"}
+; "value"
+{:kind "." :children [
+{:kind :sym :name "p"}
+{:kind :int :value 2}
+]}
+]}
+]}
+]}
+]}
+]}
+]}
+]}
+; "set-name"
+{:kind :call :children [
+{:kind :sym :name "editor"}
+{:kind :sym :name "no-options"}
+{:kind :fn :params ["p" "o"] :children [
+{:kind :let :names ["id"] :children [
+; id
+{:kind :call :children [
+{:kind :sym :name "integer"}
+{:kind "." :children [
+{:kind :sym :name "p"}
+{:kind :int :value 1}
+]}
+]}
+; in
+{:kind :if :children [
+{:kind :and :children [
+{:kind :sym :name "id"}
+{:kind :or :children [
+{:kind "=" :children [
+{:kind :int :value 1}
+{:kind :length :children [
+{:kind :sym :name "p"}
+]}
+]}
+{:kind "=" :children [
+{:kind :int :value 2}
+{:kind :length :children [
+{:kind :sym :name "p"}
+]}
+]}
+]}
+]}
+{:kind :fn :params ["s"] :children [
+{:kind :call :children [
+{:kind :sym :name "edit-one"}
+{:kind :sym :name "s"}
+{:kind :sym :name "id"}
+{:kind :table :keys ["command" "name"] :children [
+; "command"
+{:kind :str :value "set-name"}
+; "name"
+{:kind "." :children [
+{:kind :sym :name "p"}
+{:kind :int :value 2}
+]}
+]}
+]}
+]}
+]}
+]}
+]}
+]}
+; "set-op"
+{:kind :call :children [
+{:kind :sym :name "editor"}
+{:kind :sym :name "with-hyphens"}
+{:kind :fn :params ["p" "o"] :children [
+{:kind :let :names ["id"] :children [
+; id
+{:kind :call :children [
+{:kind :sym :name "integer"}
+{:kind "." :children [
+{:kind :sym :name "p"}
+{:kind :int :value 1}
+]}
+]}
+; in
+{:kind :if :children [
+{:kind :and :children [
+{:kind "=" :children [
+{:kind :int :value 2}
+{:kind :length :children [
+{:kind :sym :name "p"}
+]}
+]}
+{:kind :sym :name "id"}
+]}
+{:kind :fn :params ["s"] :children [
+{:kind :call :children [
+{:kind :sym :name "edit-one"}
+{:kind :sym :name "s"}
+{:kind :sym :name "id"}
+{:kind :table :keys ["command" "op"] :children [
+; "command"
+{:kind :str :value "set-op"}
+; "op"
+{:kind "." :children [
+{:kind :sym :name "p"}
+{:kind :int :value 2}
+]}
+]}
+]}
+]}
+]}
+]}
+]}
+]}
+; "set-params"
+{:kind :call :children [
+{:kind :sym :name "editor"}
+{:kind :sym :name "no-options"}
+{:kind :fn :params ["p" "o"] :children [
+{:kind :let :names ["id"] :children [
+; id
+{:kind :call :children [
+{:kind :sym :name "integer"}
+{:kind "." :children [
+{:kind :sym :name "p"}
+{:kind :int :value 1}
+]}
+]}
+; in
+{:kind :if :children [
+{:kind :sym :name "id"}
+{:kind :fn :params ["s"] :children [
+{:kind :call :children [
+{:kind :sym :name "edit-one"}
+{:kind :sym :name "s"}
+{:kind :sym :name "id"}
+{:kind :table :keys ["command" "params"] :children [
+; "command"
+{:kind :str :value "set-params"}
+; "params"
+{:kind :list :children [
+{:kind :call :children [
+{:kind :sym :name "table.unpack"}
+{:kind :sym :name "p"}
+{:kind :int :value 2}
+]}
+]}
+]}
+]}
+]}
+]}
+]}
+]}
+]}
+; "set-names"
+{:kind :call :children [
+{:kind :sym :name "editor"}
+{:kind :sym :name "no-options"}
+{:kind :fn :params ["p" "o"] :children [
+{:kind :let :names ["id"] :children [
+; id
+{:kind :call :children [
+{:kind :sym :name "integer"}
+{:kind "." :children [
+{:kind :sym :name "p"}
+{:kind :int :value 1}
+]}
+]}
+; in
+{:kind :if :children [
+{:kind :and :children [
+{:kind :sym :name "id"}
+{:kind "<" :children [
+{:kind :int :value 1}
+{:kind :length :children [
+{:kind :sym :name "p"}
+]}
+]}
+]}
+{:kind :fn :params ["s"] :children [
+{:kind :call :children [
+{:kind :sym :name "edit-one"}
+{:kind :sym :name "s"}
+{:kind :sym :name "id"}
+{:kind :table :keys ["command" "names"] :children [
+; "command"
+{:kind :str :value "set-names"}
+; "names"
+{:kind :list :children [
+{:kind :call :children [
+{:kind :sym :name "table.unpack"}
+{:kind :sym :name "p"}
+{:kind :int :value 2}
+]}
+]}
 ]}
 ]}
 ]}

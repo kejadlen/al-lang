@@ -28,9 +28,9 @@ Inspired by Unison's content-addressed code storage.
 - The toolchain is moving out of Rust into Al. The `al` command
   (`bin/al`) is an Al program run under `fennel`, which reads the store
   through an Al store program on `lsqlite3` and runs the compiler, show,
-  check, export, and outline programs. It reads and writes the store itself,
-  `import` and the inserts included. The edits, not yet moved, go to the
-  Rust binary `al-rust`, until Rust goes away; see the [checker](docs/plans/2026-12-20-checker-design.md),
+  check, export, outline, and edit programs. It runs every command itself.
+  The Rust binary `al-rust` only parses the command line, for `--help` and
+  usage errors, until Rust goes away; see the [checker](docs/plans/2026-12-20-checker-design.md),
   [export and outline](docs/plans/2026-12-20-export-outline-design.md), and
   [phase B](docs/plans/2026-12-20-phase-b-design.md) designs
 - Programs are store data. The Al programs are kept as checked-in
@@ -127,15 +127,16 @@ A file inserts whole or not at all.
 ## Bootstrap
 
 The Al-to-Fennel compiler is itself an Al program, and so are the programs
-behind `al show`, `al import`'s checks, `al export`, `al tree`, and `al
-path`. Stage 0 is not Rust: it is `al-bootstrap/seed.fnl`, a checked-in copy
+behind `al show`, the checks, `al export`, `al tree`, `al path`, and the
+edits, and so are the store and the CLI. Stage 0 is not Rust: it is `al-bootstrap/seed.fnl`, a checked-in copy
 of that compiler, compiled to Fennel by itself. The pieces are:
 
 - `al-bootstrap/seed.fnl` is the seed. `al compile` embeds it, loads the
   subtree from the store, and runs the seed on it under `fennel`.
 - `al-bootstrap/show.fnl`, `check.fnl`, `export.fnl`, `outline.fnl`,
-  `store.fnl`, and `cli.fnl` are the show program, the checker, the export
-  program, the outline program, the store, and the CLI, compiled by the seed.
+  `edit.fnl`, `store.fnl`, and `cli.fnl` are the show program, the checker,
+  the export program, the outline program, the edit program, the store, and
+  the CLI, compiled by the seed.
   `bin/al` runs the CLI (through `al-bootstrap/run-cli.fnl`), which
   `require`s the others.
   `fennel` is therefore required at runtime; without it, `al` fails and says
@@ -146,7 +147,7 @@ of that compiler, compiled to Fennel by itself. The pieces are:
   [al-bootstrap/programs/README.md](al-bootstrap/programs/README.md) says how
   to edit it.
 - `al-bootstrap/programs/show.al.fnl`, `check.al.fnl`, `export.al.fnl`,
-  `outline.al.fnl`, `store.al.fnl`, and `cli.al.fnl` are the other
+  `outline.al.fnl`, `edit.al.fnl`, `store.al.fnl`, and `cli.al.fnl` are the other
   programs' source, kept the same way.
 - `al-bootstrap/driver.fnl` loads a compiled compiler and an exported tree,
   calls one on the other, and prints the result.
@@ -165,7 +166,7 @@ second means the seed is current. Both compare the compiler only with itself,
 so it also compiles and runs the examples with stage 2 and fails unless each
 gives its expected value. It then compiles each of the other programs with
 the seed and fails unless the result equals its checked-in Fennel, such as
-`al-bootstrap/show.fnl`, and runs the checker on all five programs, failing
+`al-bootstrap/show.fnl`, and runs the checker on every program, failing
 if it rejects one. Comparisons ignore the generated files' `;;` header.
 
 ### Changing an Al program

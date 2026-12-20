@@ -196,3 +196,71 @@ The `al-cli/tests` already run the insert commands and `import` through
 `bin/al`. `al-bootstrap/tests/fennel` gains `insert.fnl` for the store's
 writes and the checker's one-node mode. The `db.rs` tests of the removed
 checks go; the CLI tests cover the same refusals.
+
+## B3 contracts
+
+### Scope, as found at B3
+
+`node.rs` uses `Symbol` and `Operator`, and `load.rs` needs `node.rs` for
+the test harness, so `symbol.rs` and `operator.rs` stay until B4. The
+program tests in `al-bootstrap/tests` also call `parents`, `set_child`,
+`replace`, and `insert_child`. So B3 moves the edit commands and their
+rules, and Rust keeps only what the harness calls:
+
+- Every edit command runs in Al, so `al-rust` runs no command at all. It
+  parses the command line, for `--help` and clap's usage errors, and says
+  any command it parsed runs in the Al CLI. It no longer opens a database.
+- `al-lib`'s `edit.rs` keeps `parents`, `set_child`, `replace`, and
+  `insert_child` (with no name) as plain writes for the harness, with no
+  checks; the rest of it goes, with its tests. `db.rs` loses the helpers
+  only `edit.rs` used.
+
+### The edit program
+
+`al-bootstrap/programs/edit.al.fnl`, compiled to `al-bootstrap/edit.fnl`,
+is pure like the checker. Its value is a function of a request that returns
+`{:node NODE}`, the node as the edit leaves it, or `{:error MESSAGE}`:
+
+```fennel
+{:command "set-child" :node NODE :position N :child REF}
+{:command "insert-child" :node NODE :position N :child REF :name NAME}
+{:command "remove-child" :node NODE :position N}
+{:command "replace" :node NODE :old ID :child REF}  ; every child that is OLD
+{:command "set-value" :node NODE :value TEXT}
+{:command "set-name" :node NODE :name NAME}         ; no name: a fn goes anonymous
+{:command "set-op" :node NODE :op OP}
+{:command "set-params" :node NODE :params [NAME ...]}
+{:command "set-names" :node NODE :names [NAME ...]}
+```
+
+NODE is a node as `store.node` gives it, and a REF is one of `store.refs`.
+The program refuses what `edit.rs` refused about the command: a kind the
+command doesn't work on, a position the kind doesn't have, a `--name` that
+is missing or extra, a value that doesn't parse, a name count that doesn't
+match, and `length` or an unknown operator for `set-op`, with `edit.rs`'s
+messages. What it refused about the tree, the checker now refuses: the CLI
+checks the edited node with `(check node true)`, so a child count, a name,
+a duplicate, or a `set` target reads as it does for the inserts.
+
+### The store
+
+```fennel
+(store.node s id)          ; the node's fields, :id, and its children as refs
+(store.within? s root id)  ; whether id is root or in root's subtree
+(store.update s nodes)     ; rewrites each node's fields, children, and names
+                           ; in place, in one transaction
+```
+
+### The CLI
+
+Each edit command parses its arguments as clap does, loads the node with
+`store.node`, runs the edit program, refuses a child that would contain its
+new parent with `edit.rs`'s message, checks the node, and writes it with
+`store.update`. `replace` does that for each parent of OLD, and refuses a
+root with `edit.rs`'s message.
+
+### Tests
+
+`al-bootstrap/tests/fennel/edit.fnl` holds the edit program's cases, from
+`edit.rs`'s tests, and the store's update. The `al-cli/tests` run the
+commands end to end, as now.

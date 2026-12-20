@@ -2,7 +2,6 @@ mod edit;
 mod fennel;
 
 use clap::{Parser, Subcommand};
-use color_eyre::eyre::WrapErr;
 
 #[derive(Parser)]
 #[command(name = "al", bin_name = "al")]
@@ -115,36 +114,21 @@ fn parse_binding(s: &str) -> Result<(String, i64), String> {
     Ok((name.to_string(), id))
 }
 
-#[tokio::main]
-async fn main() -> color_eyre::Result<()> {
+fn main() -> color_eyre::Result<()> {
     color_eyre::install()?;
-    // Logs go to stderr, so that stdout holds only what a command prints,
-    // such as the new entity ID that scripts read.
-    tracing_subscriber::fmt()
-        .with_writer(std::io::stderr)
-        .init();
-
     let cli = Cli::parse();
-
-    let db_url = format!("sqlite:{}?mode=rwc", cli.db);
-    let db = al_lib::db::Database::open(&db_url)
-        .await
-        .wrap_err_with(|| format!("couldn't open {}", cli.db))?;
-
     match cli.command {
-        Commands::InsertLiteral { .. } => moved_to_al("insert-literal")?,
-        Commands::Export { .. } => moved_to_al("export")?,
-        Commands::Compile { .. } => moved_to_al("compile")?,
-        Commands::Show { .. } => moved_to_al("show")?,
-        Commands::InsertBool { .. } => moved_to_al("insert-bool")?,
-        Commands::InsertIf { .. } => moved_to_al("insert-if")?,
-        Commands::InsertCall { .. } => moved_to_al("insert-call")?,
-        Commands::InsertString { .. } => moved_to_al("insert-string")?,
-        Commands::InsertList { .. } => moved_to_al("insert-list")?,
-        Commands::InsertLength { .. } => moved_to_al("insert-length")?,
-        Commands::Edit(command) => edit::run(&db, command).await?,
-        Commands::Fennel(command) => fennel::run(command)?,
+        Commands::InsertLiteral { .. } => moved_to_al("insert-literal"),
+        Commands::Export { .. } => moved_to_al("export"),
+        Commands::Compile { .. } => moved_to_al("compile"),
+        Commands::Show { .. } => moved_to_al("show"),
+        Commands::InsertBool { .. } => moved_to_al("insert-bool"),
+        Commands::InsertIf { .. } => moved_to_al("insert-if"),
+        Commands::InsertCall { .. } => moved_to_al("insert-call"),
+        Commands::InsertString { .. } => moved_to_al("insert-string"),
+        Commands::InsertList { .. } => moved_to_al("insert-list"),
+        Commands::InsertLength { .. } => moved_to_al("insert-length"),
+        Commands::Edit(command) => edit::run(command),
+        Commands::Fennel(command) => fennel::run(command),
     }
-
-    Ok(())
 }

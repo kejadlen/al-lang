@@ -1416,7 +1416,272 @@
 ]}
 ]}
 ]}
-{:kind :table :keys ["open" "load" "parents" "chains" "refs" "insert"] :children [
+{:kind :fn :name "node" :params ["s" "id"] :children [
+{:kind :let :names ["found" "out"] :children [
+; found
+{:kind :call :children [
+{:kind :sym :name "head"}
+{:kind :sym :name "s"}
+{:kind :sym :name "id"}
+]}
+; out
+{:kind :sym :name "found.node"}
+; in
+{:kind :if :children [
+{:kind :not :children [
+{:kind :call :children [
+{:kind :sym :name "leaf?"}
+{:kind :sym :name "out.kind"}
+]}
+]}
+{:kind :set :children [
+{:kind :sym :name "out.children"}
+{:kind :call :children [
+{:kind :sym :name "refs"}
+{:kind :sym :name "s"}
+{:kind :sym :name "found.children"}
+]}
+]}
+]}
+{:kind :sym :name "out"}
+]}
+]}
+{:kind :fn :name "within?" :params ["s" "root" "id"] :children [
+{:kind :let :names ["stmt"] :children [
+; stmt
+{:kind :call :children [
+{:kind :sym :name "s.prepare"}
+{:kind :sym :name "s"}
+{:kind :str :value "WITH RECURSIVE subtree(id) AS (SELECT ? UNION SELECT child_id FROM children JOIN subtree ON parent_id = subtree.id) SELECT id FROM subtree WHERE id = ?"}
+]}
+; in
+{:kind :call :children [
+{:kind :sym :name "stmt.bind_values"}
+{:kind :sym :name "stmt"}
+{:kind :sym :name "root"}
+{:kind :sym :name "id"}
+]}
+{:kind :var :name "found" :children [
+{:kind :bool :value false}
+]}
+{:kind :each :names ["row"] :children [
+{:kind :call :children [
+{:kind :sym :name "stmt.nrows"}
+{:kind :sym :name "stmt"}
+]}
+{:kind :set :children [
+{:kind :sym :name "found"}
+{:kind :bool :value true}
+]}
+]}
+{:kind :call :children [
+{:kind :sym :name "stmt.finalize"}
+{:kind :sym :name "stmt"}
+]}
+{:kind :sym :name "found"}
+]}
+]}
+{:kind :fn :name "update-row" :params ["s" "node"] :children [
+{:kind :let :names ["id" "kind"] :children [
+; id
+{:kind :sym :name "node.id"}
+; kind
+{:kind :sym :name "node.kind"}
+; in
+{:kind :if :children [
+{:kind "=" :children [
+{:kind :sym :name "kind"}
+{:kind :str :value "int"}
+]}
+{:kind :call :children [
+{:kind :sym :name "write"}
+{:kind :sym :name "s"}
+{:kind :str :value "UPDATE literals SET value = ? WHERE entity_id = ?"}
+{:kind :list :children [
+{:kind :sym :name "node.value"}
+{:kind :sym :name "id"}
+]}
+]}
+{:kind "=" :children [
+{:kind :sym :name "kind"}
+{:kind :str :value "bool"}
+]}
+{:kind :call :children [
+{:kind :sym :name "write"}
+{:kind :sym :name "s"}
+{:kind :str :value "UPDATE booleans SET value = ? WHERE entity_id = ?"}
+{:kind :list :children [
+{:kind :if :children [
+{:kind :sym :name "node.value"}
+{:kind :int :value 1}
+{:kind :int :value 0}
+]}
+{:kind :sym :name "id"}
+]}
+]}
+{:kind "=" :children [
+{:kind :sym :name "kind"}
+{:kind :str :value "str"}
+]}
+{:kind :call :children [
+{:kind :sym :name "write"}
+{:kind :sym :name "s"}
+{:kind :str :value "UPDATE strings SET value = ? WHERE entity_id = ?"}
+{:kind :list :children [
+{:kind :sym :name "node.value"}
+{:kind :sym :name "id"}
+]}
+]}
+{:kind "=" :children [
+{:kind :sym :name "kind"}
+{:kind :str :value "fn"}
+]}
+{:kind :call :children [
+{:kind :sym :name "write"}
+{:kind :sym :name "s"}
+{:kind :str :value "UPDATE fns SET name = ? WHERE entity_id = ?"}
+{:kind :list :children [
+{:kind :sym :name "node.name"}
+{:kind :sym :name "id"}
+]}
+]}
+{:kind "=" :children [
+{:kind :nil}
+{:kind :call :children [
+{:kind :sym :name "marker-table"}
+{:kind :sym :name "kind"}
+]}
+]}
+{:kind :call :children [
+{:kind :sym :name "write"}
+{:kind :sym :name "s"}
+{:kind :str :value "UPDATE operators SET operator = ? WHERE entity_id = ?"}
+{:kind :list :children [
+{:kind :sym :name "kind"}
+{:kind :sym :name "id"}
+]}
+]}
+]}
+{:kind :call :children [
+{:kind :sym :name "write"}
+{:kind :sym :name "s"}
+{:kind :str :value "DELETE FROM children WHERE parent_id = ?"}
+{:kind :list :children [
+{:kind :sym :name "id"}
+]}
+]}
+{:kind :each :names ["i" "child"] :children [
+{:kind :call :children [
+{:kind :sym :name "ipairs"}
+{:kind :or :children [
+{:kind :sym :name "node.children"}
+{:kind :list :children []}
+]}
+]}
+{:kind :call :children [
+{:kind :sym :name "write"}
+{:kind :sym :name "s"}
+{:kind :str :value "INSERT INTO children (parent_id, child_id, position) VALUES (?, ?, ?)"}
+{:kind :list :children [
+{:kind :sym :name "id"}
+{:kind :sym :name "child.id"}
+{:kind :- :children [
+{:kind :sym :name "i"}
+{:kind :int :value 1}
+]}
+]}
+]}
+]}
+{:kind :call :children [
+{:kind :sym :name "write"}
+{:kind :sym :name "s"}
+{:kind :str :value "DELETE FROM names WHERE entity_id = ?"}
+{:kind :list :children [
+{:kind :sym :name "id"}
+]}
+]}
+{:kind :each :names ["i" "name"] :children [
+{:kind :call :children [
+{:kind :sym :name "ipairs"}
+{:kind :call :children [
+{:kind :sym :name "names-for"}
+{:kind :sym :name "node"}
+]}
+]}
+{:kind :call :children [
+{:kind :sym :name "write"}
+{:kind :sym :name "s"}
+{:kind :str :value "INSERT INTO names (entity_id, position, name) VALUES (?, ?, ?)"}
+{:kind :list :children [
+{:kind :sym :name "id"}
+{:kind :- :children [
+{:kind :sym :name "i"}
+{:kind :int :value 1}
+]}
+{:kind :sym :name "name"}
+]}
+]}
+]}
+]}
+]}
+{:kind :fn :name "update" :params ["s" "nodes"] :children [
+{:kind :call :children [
+{:kind :sym :name "write"}
+{:kind :sym :name "s"}
+{:kind :str :value "BEGIN"}
+{:kind :list :children []}
+]}
+{:kind :let :names ["outcome"] :children [
+; outcome
+{:kind :list :children [
+{:kind :call :children [
+{:kind :sym :name "pcall"}
+{:kind :fn :params [] :children [
+{:kind :each :names ["_" "n"] :children [
+{:kind :call :children [
+{:kind :sym :name "ipairs"}
+{:kind :sym :name "nodes"}
+]}
+{:kind :call :children [
+{:kind :sym :name "update-row"}
+{:kind :sym :name "s"}
+{:kind :sym :name "n"}
+]}
+]}
+]}
+]}
+]}
+; in
+{:kind :if :children [
+{:kind "." :children [
+{:kind :sym :name "outcome"}
+{:kind :int :value 1}
+]}
+{:kind :call :children [
+{:kind :sym :name "write"}
+{:kind :sym :name "s"}
+{:kind :str :value "COMMIT"}
+{:kind :list :children []}
+]}
+{:kind :do :children [
+{:kind :call :children [
+{:kind :sym :name "s.exec"}
+{:kind :sym :name "s"}
+{:kind :str :value "ROLLBACK"}
+]}
+{:kind :call :children [
+{:kind :sym :name "error"}
+{:kind "." :children [
+{:kind :sym :name "outcome"}
+{:kind :int :value 2}
+]}
+{:kind :int :value 0}
+]}
+]}
+]}
+]}
+]}
+{:kind :table :keys ["open" "load" "parents" "chains" "refs" "insert" "node" "within?" "update"] :children [
 ; "open"
 {:kind :sym :name "open"}
 ; "load"
@@ -1429,5 +1694,11 @@
 {:kind :sym :name "refs"}
 ; "insert"
 {:kind :sym :name "insert"}
+; "node"
+{:kind :sym :name "node"}
+; "within?"
+{:kind :sym :name "within?"}
+; "update"
+{:kind :sym :name "update"}
 ]}
 ]}

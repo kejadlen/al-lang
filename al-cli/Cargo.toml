@@ -8,11 +8,8 @@ name = "al-rust"
 path = "src/main.rs"
 
 [dependencies]
-al-lib = { path = "../al-lib" }
 clap = { version = "*", features = ["derive"] }
 color-eyre = "*"
-tokio.workspace = true
-tracing-subscriber = "*"
 
 [dev-dependencies]
 tempfile = "*"

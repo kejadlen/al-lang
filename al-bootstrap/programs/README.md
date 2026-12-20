@@ -14,6 +14,8 @@ line and no indentation, which `al import` loads into a database.
   compiled by the seed, and `al export` runs it.
 - `outline.al.fnl` is the outline program. `../outline.fnl` is this program
   compiled by the seed, and `al tree` and `al path` run it.
+- `edit.al.fnl` is the edit program. `../edit.fnl` is this program compiled
+  by the seed, and the `al` edit commands run it.
 - `store.al.fnl` is the store: it opens a database with `lsqlite3`, loads
   trees, parents, and chains from it, and inserts trees into it. `../store.fnl` is this program
   compiled by the seed.
@@ -273,6 +275,22 @@ are left out. The chains `Database::chains` returns give `al path`'s chains
 of ancestors in the same lines, each headed `path N of M` when there are
 several. `render` lines up the IDs.
 
+## The edit program
+
+The program's value is a function of a request, such as `{:command
+"set-child" :node NODE :position 2 :child REF}`, that returns `{:node
+NODE}`, the node as the edit leaves it, or `{:error MESSAGE}`. NODE is a
+node as `store.node` gives it, with its children as refs, `{:id ID :kind
+KIND}`. It refuses only what is wrong with the command: a kind the command
+doesn't work on, a position the node doesn't have, a missing or extra
+`--name`, a value that doesn't parse, or a name count that doesn't match.
+The CLI checks the node it returns with the checker's one-node mode, so a
+child count, a name, or a `set` target reads as it does for the inserts.
+`runs` gives the stretches of a node's children whose length can change,
+which `insert-child` and `remove-child` place positions in. The request's
+`:command` picks `set-child`, `insert-child`, `remove-child`, `replace`,
+`set-value`, `set-name`, `set-op`, `set-params`, or `set-names`.
+
 ## The store and the CLI
 
 These two do I/O and the others don't: the store calls SQLite through
@@ -286,14 +304,20 @@ read it, as `al-lib` does, with the same error messages. `load` builds the
 tree from rows, so it has no depth limit. `refs` gives the kinds of stored
 entities, for a new node's children, and `insert` writes a checked tree in
 one transaction, children first, reusing any node that has an `:id`.
+`node` gives a node with its children as refs, for the edit program,
+`within?` says whether a node is in another's subtree, and `update`
+rewrites nodes in place in one transaction.
 
 The CLI's value is a function of the command line that returns the exit
 code. It runs `export`, `tree`, `path`, `parents`, `compile`, `show`,
-`import`, and the `insert-*` commands, and hands anything else, including a
-command line it can't parse, to `al-rust` with the same arguments, so clap
-reports usage errors. `import` reads its file with `fennel.parser` and
+`import`, the `insert-*` commands, and the edit commands, and hands
+`--help` and a command line it can't parse to `al-rust` with the same
+arguments, so clap reports usage errors. `import` reads its file with `fennel.parser` and
 `plain` turns the forms into data; each insert command builds its node with
 `refs` as the children and checks it with the checker's one-node mode.
+Each edit command runs the edit program on `store.node`, refuses a child
+that would contain its new parent, checks the result, and writes it with
+`update`.
 
 ## The shared helpers
 
@@ -310,7 +334,7 @@ top-level `do`:
 - `(as-written name)` is `name`, for `bindings` to print a let's names
   unquoted.
 
-`string->fennel` is also in the checker, the export program, and the
-outline program; `label-in` is in the checker and the outline program; and
-`leaf?` is in the checker and the export program. A test checks that every
-copy is the same, so change them all when you change one.
+`string->fennel` is also in the checker, the export program, the outline
+program, and the edit program; `label-in` is in the checker and the outline
+program; and `leaf?` is in the checker and the export program. A test
+checks that every copy is the same, so change them all when you change one.

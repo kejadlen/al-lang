@@ -149,7 +149,7 @@ impl Database {
     /// the next node in the chain sits among its children. A node with
     /// several parents is reached by several chains. Past [`MAX_PATHS`]
     /// chains, the rest are left out and `:more` is true.
-    pub async fn chains(&self, entity_id: i64) -> crate::edit::Result<String> {
+    pub async fn chains(&self, entity_id: i64) -> crate::db::Result<String> {
         self.node(entity_id).await?;
         // Chains are built leaf first, each entry the node and its position
         // in the next entry. Explicit stack, as in `load`.
@@ -241,7 +241,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn chains_give_each_path_root_first() -> crate::edit::Result<()> {
+    async fn chains_give_each_path_root_first() -> crate::db::Result<()> {
         let db = Database::open_in_memory().await?;
         let x = db.insert_sym("x").await?;
         let pair = db.insert_list(&[x, x]).await?;
@@ -280,10 +280,7 @@ mod tests {
     async fn a_missing_or_malformed_entity_fails() -> Result<()> {
         let db = Database::open_in_memory().await?;
         assert!(matches!(db.load(99).await, Err(Error::EntityNotFound(99))));
-        assert!(matches!(
-            db.chains(5).await,
-            Err(crate::edit::Error::Db(Error::EntityNotFound(5)))
-        ));
+        assert!(matches!(db.chains(5).await, Err(Error::EntityNotFound(5))));
         sqlx::query("INSERT INTO entities DEFAULT VALUES")
             .execute(&db.pool)
             .await?;

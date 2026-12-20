@@ -1,5 +1,6 @@
-//! `al import`, `al tree`, `al parents`, and the commands that edit stored
-//! trees in place. See `al_lib::edit` for what each edit allows.
+//! `al import`, `al tree`, `al path`, `al parents`, and the commands that edit
+//! stored trees in place, which run in the Al CLI; they stay defined here for
+//! `--help` and argument errors.
 //!
 //! The workflow for a large program kept as an export file:
 //!
@@ -10,7 +11,6 @@
 //! al --db x.db export "$root" > program.fnl
 //! ```
 
-use al_lib::db::Database;
 use clap::Subcommand;
 
 #[derive(Subcommand)]
@@ -133,44 +133,21 @@ pub enum Command {
     },
 }
 
-fn strs(v: &[String]) -> Vec<&str> {
-    v.iter().map(String::as_str).collect()
-}
-
-pub async fn run(db: &Database, command: Command) -> color_eyre::Result<()> {
-    match command {
-        Command::Import { .. } => crate::moved_to_al("import")?,
-        Command::Tree { .. } => crate::moved_to_al("tree")?,
-        Command::Path { .. } => crate::moved_to_al("path")?,
-        Command::Parents { .. } => crate::moved_to_al("parents")?,
-        Command::SetChild {
-            parent,
-            position,
-            child,
-        } => db.set_child(parent, position, child).await?,
-        Command::Replace { old, new } => {
-            db.replace(old, new).await?;
-        }
-        Command::InsertChild {
-            parent,
-            position,
-            child,
-            name,
-        } => {
-            db.insert_child(parent, position, child, name.as_deref())
-                .await?
-        }
-        Command::RemoveChild { parent, position } => db.remove_child(parent, position).await?,
-        Command::SetValue { entity_id, value } => db.set_value(entity_id, &value).await?,
-        Command::SetName { entity_id, name } => match name {
-            Some(name) => db.set_name(entity_id, &name).await?,
-            None => db.clear_name(entity_id).await?,
-        },
-        Command::SetOp { entity_id, op } => db.set_op(entity_id, &op).await?,
-        Command::SetParams { entity_id, params } => {
-            db.set_params(entity_id, &strs(&params)).await?
-        }
-        Command::SetNames { entity_id, names } => db.set_names(entity_id, &strs(&names)).await?,
-    }
-    Ok(())
+/// Every command here runs in the Al CLI; see [`crate::moved_to_al`].
+pub fn run(command: Command) -> color_eyre::Result<()> {
+    crate::moved_to_al(match command {
+        Command::Import { .. } => "import",
+        Command::Tree { .. } => "tree",
+        Command::Path { .. } => "path",
+        Command::Parents { .. } => "parents",
+        Command::SetChild { .. } => "set-child",
+        Command::Replace { .. } => "replace",
+        Command::InsertChild { .. } => "insert-child",
+        Command::RemoveChild { .. } => "remove-child",
+        Command::SetValue { .. } => "set-value",
+        Command::SetName { .. } => "set-name",
+        Command::SetOp { .. } => "set-op",
+        Command::SetParams { .. } => "set-params",
+        Command::SetNames { .. } => "set-names",
+    })
 }

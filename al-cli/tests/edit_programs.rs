@@ -30,6 +30,7 @@ impl Copy {
             "programs/check.al.fnl",
             "programs/export.al.fnl",
             "programs/outline.al.fnl",
+            "programs/edit.al.fnl",
             "programs/store.al.fnl",
             "programs/cli.al.fnl",
             "seed.fnl",
@@ -37,6 +38,7 @@ impl Copy {
             "check.fnl",
             "export.fnl",
             "outline.fnl",
+            "edit.fnl",
             "store.fnl",
             "cli.fnl",
         ] {

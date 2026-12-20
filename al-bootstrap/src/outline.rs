@@ -25,8 +25,6 @@ pub enum Error {
     Fennel(#[from] crate::fennel::Error),
     #[error(transparent)]
     Db(#[from] al_lib::db::Error),
-    #[error(transparent)]
-    Edit(#[from] al_lib::edit::Error),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

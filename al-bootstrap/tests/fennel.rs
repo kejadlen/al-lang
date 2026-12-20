@@ -7,7 +7,7 @@ const DIR: &str = env!("CARGO_MANIFEST_DIR");
 
 #[test]
 fn the_fennel_tests_pass() {
-    let tests: Vec<String> = ["store", "insert"]
+    let tests: Vec<String> = ["store", "insert", "edit"]
         .iter()
         .map(|name| format!("{DIR}/tests/fennel/{name}.fnl"))
         .collect();

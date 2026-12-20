@@ -48,6 +48,7 @@ fn repo_copy(root: &Path) {
         "check.fnl",
         "export.fnl",
         "outline.fnl",
+        "edit.fnl",
         "store.fnl",
         "cli.fnl",
         "run-cli.fnl",
@@ -56,6 +57,7 @@ fn repo_copy(root: &Path) {
         "programs/check.al.fnl",
         "programs/export.al.fnl",
         "programs/outline.al.fnl",
+        "programs/edit.al.fnl",
         "programs/store.al.fnl",
         "programs/cli.al.fnl",
     ] {

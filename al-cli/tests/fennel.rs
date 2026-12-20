@@ -471,7 +471,7 @@ fn edit_commands_change_fennel_forms_in_place() {
     let set = id_of("body: set");
     let err = al_err(db, &["set-child", &set, "1", &nil]);
     assert!(
-        err.contains("set assigns to a `sym` or a `.` node"),
+        err.contains("a :set node assigns to a :sym or a :. node, but its target is a :nil node"),
         "{err}"
     );
 }

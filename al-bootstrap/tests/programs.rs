@@ -7,12 +7,13 @@ use std::process::Command;
 use al_bootstrap::compile::compile;
 use al_lib::db::Database;
 
-const SOURCES: [&str; 7] = [
+const SOURCES: [&str; 8] = [
     concat!(env!("CARGO_MANIFEST_DIR"), "/programs/compiler.al.fnl"),
     concat!(env!("CARGO_MANIFEST_DIR"), "/programs/show.al.fnl"),
     concat!(env!("CARGO_MANIFEST_DIR"), "/programs/check.al.fnl"),
     concat!(env!("CARGO_MANIFEST_DIR"), "/programs/export.al.fnl"),
     concat!(env!("CARGO_MANIFEST_DIR"), "/programs/outline.al.fnl"),
+    concat!(env!("CARGO_MANIFEST_DIR"), "/programs/edit.al.fnl"),
     concat!(env!("CARGO_MANIFEST_DIR"), "/programs/store.al.fnl"),
     concat!(env!("CARGO_MANIFEST_DIR"), "/programs/cli.al.fnl"),
 ];
@@ -191,8 +192,8 @@ async fn adding_an_arm_to_the_compilers_dispatch_only_adds_its_lines() {
     let is_frob = db.insert_op("=", &[kind, frob]).await.unwrap();
     let unknown = db.insert_sym("unknown").await.unwrap();
     let compiled = db.insert_call(unknown, &[kind]).await.unwrap();
-    db.insert_child(dispatch, 1, is_frob, None).await.unwrap();
-    db.insert_child(dispatch, 2, compiled, None).await.unwrap();
+    db.insert_child(dispatch, 1, is_frob).await.unwrap();
+    db.insert_child(dispatch, 2, compiled).await.unwrap();
     let after = al_bootstrap::export::export(&db, root).await.unwrap() + "\n";
 
     let mut expected = vec![
