@@ -19,6 +19,9 @@ use color_eyre::eyre::WrapErr;
 #[derive(Subcommand)]
 pub enum Command {
     /// Insert a tree from an `al export` file and print the root's entity ID
+    ///
+    /// The checker (runs under `fennel`) checks the whole tree first, so a
+    /// bad file inserts nothing, and the error names the path to the node.
     Import {
         /// The file to read, or `-` for stdin
         file: String,
@@ -137,6 +140,14 @@ fn strs(v: &[String]) -> Vec<&str> {
     v.iter().map(String::as_str).collect()
 }
 
+/// Reads `src`, checks it with the checker, and inserts it, returning the
+/// root's ID. The store is unchanged when reading or checking fails.
+async fn import(db: &Database, src: &str) -> color_eyre::Result<i64> {
+    let data = al_lib::import::read(src)?;
+    al_bootstrap::check::check(&data)?;
+    Ok(db.insert(&data).await?)
+}
+
 pub async fn run(db: &Database, command: Command) -> color_eyre::Result<()> {
     match command {
         Command::Import { file } => {
@@ -149,8 +160,7 @@ pub async fn run(db: &Database, command: Command) -> color_eyre::Result<()> {
             } else {
                 std::fs::read_to_string(&file).wrap_err_with(|| format!("couldn't read {file}"))?
             };
-            let id = db
-                .import(&src)
+            let id = import(db, &src)
                 .await
                 .wrap_err_with(|| format!("couldn't import {file}"))?;
             println!("{id}");

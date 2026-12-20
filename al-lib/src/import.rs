@@ -1,19 +1,20 @@
-//! Read an `al export` literal back into the store.
+//! Read an `al export` file back into the store.
 //!
-//! [`parse`] reads the text in two passes. The reader turns it into generic
-//! data (tables, sequences, strings, integers, booleans), and the converter
-//! checks that data against the export format (see [`Database::export`]):
-//! every node kind, its fields, its child count, and its names. Only a tree
-//! that passes both is inserted, so a mistake in a large file leaves the
-//! store unchanged and the error names the line and column. A file holds
-//! one tree.
+//! [`read`] turns the text into plain data (tables, sequences, strings,
+//! integers, booleans) and refuses anything else, so the text it accepts is
+//! safe to hand to Fennel. That is how `al import` works: it reads a file,
+//! runs the checker (`al-bootstrap/programs/check.al.fnl`) on the [`Data`],
+//! and only then calls [`Database::insert`]. The checker holds the rules
+//! for a valid tree. This module knows only enough of the format to insert
+//! a tree that passed them, and calls anything else a [`Error::MalformedTree`].
 //!
 //! The reader accepts the subset of Fennel that the format needs, in any
 //! layout: `{}` tables with string keys (`:kind` or `"kind"`), `[]`
-//! sequences, double-quoted strings with Lua's escapes, `:keyword` strings,
-//! decimal integers (and `(- -9223372036854775807 1)` for the smallest),
-//! `true`, `false`, and `;` comments. Fennel itself would
-//! read the same text to the same value.
+//! sequences, double-quoted strings with Lua's escapes, `:keyword` strings
+//! of symbol characters, decimal integers (and `(- -9223372036854775807 1)`
+//! for the smallest), `true`, `false`, and `;` comments. Fennel itself
+//! reads the same text to the same value. A table can't repeat a key, since
+//! the Lua table Fennel makes of it would keep only one.
 
 use crate::db::{self, Database};
 use crate::operator::Operator;
@@ -27,19 +28,49 @@ const MAX_DEPTH: usize = 512;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("line {line}, column {column}: {message}")]
-    Syntax {
-        line: usize,
-        column: usize,
-        message: String,
-    },
+    #[error("{0}")]
+    Syntax(String),
+    /// A tree that doesn't fit the export format, which the checker would
+    /// have refused.
+    #[error("malformed tree: {0}")]
+    MalformedTree(String),
     #[error(transparent)]
     Db(#[from] db::Error),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// One node read from an export, checked, with its children.
+/// The text of an export file and the data [`read`] read from it. Only
+/// [`read`] makes one, so its text is always plain data.
+pub struct Data {
+    src: String,
+    datum: Datum,
+}
+
+impl Data {
+    /// The text that was read.
+    pub fn source(&self) -> &str {
+        &self.src
+    }
+}
+
+/// Reads the tree in `src` as plain data, without checking it.
+pub fn read(src: &str) -> Result<Data> {
+    let mut reader = Reader { src, pos: 0 };
+    let datum = reader.datum(0).map_err(Error::Syntax)?;
+    reader.skip_space();
+    if reader.pos < src.len() {
+        return Err(Error::Syntax(
+            "unexpected text after the tree: a file holds one tree".to_string(),
+        ));
+    }
+    Ok(Data {
+        src: src.to_string(),
+        datum,
+    })
+}
+
+/// One node read from an export, with its children.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tree {
     pub kind: Kind,
@@ -103,14 +134,24 @@ impl Kind {
 }
 
 impl Database {
-    /// Inserts the tree in `src`, an export file as `al export` prints it,
-    /// and returns the root's entity ID. Nodes are inserted children first,
-    /// left to right, as the `al insert-*` commands would build them, so
-    /// exporting the root gives back `src` exactly when `src` came from
-    /// `al export`.
-    pub async fn import(&self, src: &str) -> Result<i64> {
-        let tree = parse(src)?;
+    /// Inserts the tree in `data` and returns the root's entity ID. Nodes
+    /// are inserted children first, left to right, as the `al insert-*`
+    /// commands would build them, so exporting the root gives back the
+    /// text exactly when it came from `al export`.
+    ///
+    /// The tree should have passed the checker. One that doesn't fit the
+    /// export format fails, with nothing inserted when the problem is in
+    /// its fields; a node the store refuses can leave the nodes inserted
+    /// before it.
+    pub async fn insert(&self, data: &Data) -> Result<i64> {
+        let tree = convert(&data.datum).map_err(Error::MalformedTree)?;
         self.insert_tree(&tree).await
+    }
+
+    /// [`read`] then [`Database::insert`], without the checker: for a
+    /// tree that came from [`Database::export`].
+    pub async fn import(&self, src: &str) -> Result<i64> {
+        self.insert(&read(src)?).await
     }
 
     /// Inserts in post-order with an explicit stack rather than by async
@@ -136,114 +177,76 @@ impl Database {
         Ok(ids[0])
     }
 
-    async fn insert_node(&self, kind: &Kind, ids: &[i64]) -> db::Result<i64> {
-        match kind {
-            Kind::Int(v) => self.insert_literal(*v).await,
-            Kind::Bool(v) => self.insert_bool(*v).await,
-            Kind::Str(v) => self.insert_string(v).await,
-            Kind::If => self.insert_if_branches(ids).await,
-            Kind::Call => self.insert_call(ids[0], &ids[1..]).await,
-            Kind::List => self.insert_list(ids).await,
-            Kind::Length => self.insert_length(ids[0]).await,
-            Kind::Nil => self.insert_nil().await,
-            Kind::Sym(name) => self.insert_sym(name.as_str()).await,
-            Kind::Fn { name, params } => {
+    async fn insert_node(&self, kind: &Kind, ids: &[i64]) -> Result<i64> {
+        let wrong = || {
+            Error::MalformedTree(format!(
+                "a :{} node has the wrong number of children",
+                kind.name()
+            ))
+        };
+        Ok(match (kind, ids) {
+            (Kind::Int(v), []) => self.insert_literal(*v).await?,
+            (Kind::Bool(v), []) => self.insert_bool(*v).await?,
+            (Kind::Str(v), []) => self.insert_string(v).await?,
+            (Kind::Nil, []) => self.insert_nil().await?,
+            (Kind::Sym(name), []) => self.insert_sym(name.as_str()).await?,
+            (Kind::If, _) => self.insert_if_branches(ids).await?,
+            (Kind::Call, [callee, args @ ..]) => self.insert_call(*callee, args).await?,
+            (Kind::List, _) => self.insert_list(ids).await?,
+            (Kind::Length, [list]) => self.insert_length(*list).await?,
+            (Kind::Fn { name, params }, _) => {
                 let params: Vec<&str> = params.iter().map(Symbol::as_str).collect();
                 self.insert_fn(name.as_ref().map(Symbol::as_str), &params, ids)
-                    .await
+                    .await?
             }
-            Kind::Let(names) => {
+            (Kind::Let(names), _) if ids.len() >= names.len() => {
                 let bindings: Vec<(&str, i64)> = names
                     .iter()
                     .map(Symbol::as_str)
                     .zip(ids.iter().copied())
                     .collect();
-                self.insert_let(&bindings, &ids[names.len()..]).await
+                self.insert_let(&bindings, &ids[names.len()..]).await?
             }
-            Kind::Do => self.insert_do(ids).await,
-            Kind::Local(name) => self.insert_local(name.as_str(), ids[0]).await,
-            Kind::Var(name) => self.insert_var(name.as_str(), ids[0]).await,
-            Kind::Set => self.insert_set(ids[0], ids[1]).await,
-            Kind::Each(names) => {
+            (Kind::Do, _) => self.insert_do(ids).await?,
+            (Kind::Local(name), [value]) => self.insert_local(name.as_str(), *value).await?,
+            (Kind::Var(name), [value]) => self.insert_var(name.as_str(), *value).await?,
+            (Kind::Set, [target, value]) => self.insert_set(*target, *value).await?,
+            (Kind::Each(names), [iterator, body @ ..]) => {
                 let names: Vec<&str> = names.iter().map(Symbol::as_str).collect();
-                self.insert_each(&names, ids[0], &ids[1..]).await
+                self.insert_each(&names, *iterator, body).await?
             }
-            Kind::For(name) => {
-                self.insert_for(name.as_str(), ids[0], ids[1], ids[2], &ids[3..])
-                    .await
+            (Kind::For(name), [start, stop, step, body @ ..]) => {
+                self.insert_for(name.as_str(), *start, *stop, *step, body)
+                    .await?
             }
-            Kind::Table(keys) => {
+            (Kind::Table(keys), _) if ids.len() == keys.len() => {
                 let entries: Vec<(&str, i64)> = keys
                     .iter()
                     .map(String::as_str)
                     .zip(ids.iter().copied())
                     .collect();
-                self.insert_table(&entries).await
+                self.insert_table(&entries).await?
             }
-            Kind::Dot => self.insert_dot(ids[0], &ids[1..]).await,
-            Kind::Operator(op) => self.insert_op(op.as_str(), ids).await,
-        }
+            (Kind::Dot, [table, keys @ ..]) => self.insert_dot(*table, keys).await?,
+            (Kind::Operator(op), _) => self.insert_op(op.as_str(), ids).await?,
+            _ => return Err(wrong()),
+        })
     }
 }
 
-/// Reads and checks the tree in `src` without touching a store.
-pub fn parse(src: &str) -> Result<Tree> {
-    let mut reader = Reader { src, pos: 0 };
-    let result = reader.datum(0).and_then(|datum| {
-        reader.skip_space();
-        if reader.pos < src.len() {
-            return Located::error(
-                reader.pos,
-                "unexpected text after the tree: a file holds one tree",
-            );
-        }
-        node(&datum, 0)
-    });
-    result.map_err(|err| {
-        let before = &src[..err.at];
-        let line = before.matches('\n').count() + 1;
-        let column = before.rsplit('\n').next().unwrap_or("").chars().count() + 1;
-        Error::Syntax {
-            line,
-            column,
-            message: err.message,
-        }
-    })
-}
-
-/// A syntax error at a byte offset; [`parse`] turns it into a line and column.
-struct SyntaxError {
-    at: usize,
-    message: String,
-}
-
-type Parsed<T> = std::result::Result<T, SyntaxError>;
-
 /// Generic data as the reader sees it, before it means a node.
+#[derive(Debug)]
 enum Datum {
     Int(i64),
     Bool(bool),
     Str(String),
-    Seq(Vec<Located>),
-    Table(Vec<(Located, Located)>),
+    Seq(Vec<Datum>),
+    Table(Vec<(String, Datum)>),
 }
 
-struct Located {
-    /// Byte offset of the datum's first character.
-    at: usize,
-    datum: Datum,
-}
-
-impl Located {
-    fn error<T>(at: usize, message: impl Into<String>) -> Parsed<T> {
-        Err(SyntaxError {
-            at,
-            message: message.into(),
-        })
-    }
-
+impl Datum {
     fn describe(&self) -> &'static str {
-        match self.datum {
+        match self {
             Datum::Int(_) => "an integer",
             Datum::Bool(_) => "a boolean",
             Datum::Str(_) => "a string",
@@ -253,6 +256,8 @@ impl Located {
     }
 }
 
+type Read<T> = std::result::Result<T, String>;
+
 struct Reader<'a> {
     src: &'a str,
     pos: usize,
@@ -260,6 +265,14 @@ struct Reader<'a> {
 
 fn is_delimiter(c: char) -> bool {
     c.is_whitespace() || "()[]{}\";".contains(c)
+}
+
+/// The characters a `:keyword` may have after its `:`: those of a symbol,
+/// and `.`. Fennel reads some other characters, such as `,` and `'`, as the
+/// start of another form, so allowing them would let Fennel read a file
+/// differently from this reader.
+fn is_keyword_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || "_-!?*+<>=/%.".contains(c)
 }
 
 impl Reader<'_> {
@@ -288,33 +301,31 @@ impl Reader<'_> {
         }
     }
 
-    fn datum(&mut self, depth: usize) -> Parsed<Located> {
+    fn datum(&mut self, depth: usize) -> Read<Datum> {
         self.skip_space();
-        let at = self.pos;
         if depth > MAX_DEPTH && matches!(self.peek(), Some('{' | '[')) {
-            return Located::error(
-                at,
-                format!("tables and sequences nest more than {MAX_DEPTH} deep"),
-            );
+            return Err(format!(
+                "tables and sequences nest more than {MAX_DEPTH} deep"
+            ));
         }
-        let datum = match self.peek() {
-            None => return Located::error(at, "unexpected end of file: expected a value"),
+        Ok(match self.peek() {
+            None => return Err("unexpected end of file: expected a value".to_string()),
             Some('{') => {
                 self.bump();
-                let mut entries = Vec::new();
-                while let Some(key) = self.item(at, '{', '}', depth)? {
-                    let Datum::Str(_) = key.datum else {
-                        return Located::error(
-                            key.at,
-                            format!(
-                                "table keys must be strings such as :kind, not {}",
-                                key.describe()
-                            ),
-                        );
+                let mut entries: Vec<(String, Datum)> = Vec::new();
+                while let Some(key) = self.item('{', '}', depth)? {
+                    let Datum::Str(key) = key else {
+                        return Err(format!(
+                            "table keys must be strings such as :kind, not {}",
+                            key.describe()
+                        ));
                     };
-                    let Some(value) = self.item(at, '{', '}', depth)? else {
-                        return Located::error(key.at, "this key has no value after it");
+                    let Some(value) = self.item('{', '}', depth)? else {
+                        return Err(format!("the key :{key} has no value after it"));
                     };
+                    if entries.iter().any(|(seen, _)| *seen == key) {
+                        return Err(format!("duplicate key :{key}"));
+                    }
                     entries.push((key, value));
                 }
                 Datum::Table(entries)
@@ -322,32 +333,23 @@ impl Reader<'_> {
             Some('[') => {
                 self.bump();
                 let mut items = Vec::new();
-                while let Some(item) = self.item(at, '[', ']', depth)? {
+                while let Some(item) = self.item('[', ']', depth)? {
                     items.push(item);
                 }
                 Datum::Seq(items)
             }
             Some('"') => Datum::Str(self.string()?),
             Some('(') => self.min_int()?,
-            Some(c @ (']' | '}' | ')')) => {
-                return Located::error(at, format!("unexpected `{c}`"));
-            }
+            Some(c @ (']' | '}' | ')')) => return Err(format!("unexpected `{c}`")),
             Some(_) => self.atom()?,
-        };
-        Ok(Located { at, datum })
+        })
     }
 
     /// Reads the next element of a table or sequence, or `None` at `close`.
-    fn item(
-        &mut self,
-        open_at: usize,
-        open: char,
-        close: char,
-        depth: usize,
-    ) -> Parsed<Option<Located>> {
+    fn item(&mut self, open: char, close: char, depth: usize) -> Read<Option<Datum>> {
         self.skip_space();
         match self.peek() {
-            None => Located::error(open_at, format!("this `{open}` is never closed")),
+            None => Err(format!("a `{open}` is never closed")),
             Some(c) if c == close => {
                 self.bump();
                 Ok(None)
@@ -357,18 +359,17 @@ impl Reader<'_> {
     }
 
     /// Reads a double-quoted string, decoding the escapes Lua accepts.
-    fn string(&mut self) -> Parsed<String> {
-        let start = self.pos;
+    fn string(&mut self) -> Read<String> {
+        const UNCLOSED: &str = "a string is never closed";
         self.bump();
         let mut bytes = Vec::new();
         loop {
-            let at = self.pos;
             match self.bump() {
-                None => return Located::error(start, "this string is never closed"),
+                None => return Err(UNCLOSED.to_string()),
                 Some('"') => break,
                 Some('\\') => {
                     let Some(c) = self.bump() else {
-                        return Located::error(start, "this string is never closed");
+                        return Err(UNCLOSED.to_string());
                     };
                     let simple = match c {
                         'a' => Some(7),
@@ -397,10 +398,7 @@ impl Reader<'_> {
                             }
                         }
                         let Ok(b) = u8::try_from(value) else {
-                            return Located::error(
-                                at,
-                                format!("escape \\{value} is past 255, the largest byte"),
-                            );
+                            return Err(format!("escape \\{value} is past 255, the largest byte"));
                         };
                         bytes.push(b);
                     } else if c == 'x' {
@@ -409,7 +407,7 @@ impl Reader<'_> {
                             .then(|| u8::from_str_radix(&hex, 16).ok())
                             .flatten()
                         else {
-                            return Located::error(at, "\\x needs two hex digits, as in \\x41");
+                            return Err("\\x needs two hex digits, as in \\x41".to_string());
                         };
                         self.pos += 2;
                         bytes.push(b);
@@ -421,68 +419,69 @@ impl Reader<'_> {
                             .and_then(|(hex, _)| u32::from_str_radix(hex, 16).ok())
                             .and_then(char::from_u32);
                         let Some(c) = c else {
-                            return Located::error(
-                                at,
-                                "\\u needs a code point in braces, as in \\u{e9}",
+                            return Err(
+                                "\\u needs a code point in braces, as in \\u{e9}".to_string()
                             );
                         };
                         self.pos += rest.find('}').unwrap() + 1;
                         bytes.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
                     } else {
-                        return Located::error(at, format!("unknown escape \\{c}"));
+                        return Err(format!("unknown escape \\{c}"));
                     }
                 }
                 Some(c) => bytes.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes()),
             }
         }
-        String::from_utf8(bytes).or_else(|_| {
-            Located::error(start, "this string's escapes don't spell valid UTF-8 text")
-        })
+        String::from_utf8(bytes)
+            .map_err(|_| "a string's escapes don't spell valid UTF-8 text".to_string())
     }
 
     /// Reads `(- -9223372036854775807 1)`, how export spells the smallest
     /// integer, which Lua would otherwise read as a float. No other list is
-    /// accepted. Running out of input inside it reports the `(` as never
-    /// closed, as for `{` and `[`.
-    fn min_int(&mut self) -> Parsed<Datum> {
+    /// accepted.
+    fn min_int(&mut self) -> Read<Datum> {
         const MESSAGE: &str =
             "the only list accepted is (- -9223372036854775807 1), the smallest integer";
-        const UNCLOSED: &str = "this `(` is never closed";
-        let at = self.pos;
+        const UNCLOSED: &str = "a `(` is never closed";
         self.bump();
         for word in ["-", "-9223372036854775807", "1"] {
             self.skip_space();
             if self.peek().is_none() {
-                return Located::error(at, UNCLOSED);
+                return Err(UNCLOSED.to_string());
             }
             let start = self.pos;
             while self.peek().is_some_and(|c| !is_delimiter(c)) {
                 self.bump();
             }
             if &self.src[start..self.pos] != word {
-                return Located::error(at, MESSAGE);
+                return Err(MESSAGE.to_string());
             }
         }
         self.skip_space();
         match self.peek() {
-            None => return Located::error(at, UNCLOSED),
+            None => return Err(UNCLOSED.to_string()),
             Some(')') => {}
-            Some(_) => return Located::error(at, MESSAGE),
+            Some(_) => return Err(MESSAGE.to_string()),
         }
         self.bump();
         Ok(Datum::Int(i64::MIN))
     }
 
     /// Reads a `:keyword`, `true`, `false`, or a decimal integer.
-    fn atom(&mut self) -> Parsed<Datum> {
-        let at = self.pos;
+    fn atom(&mut self) -> Read<Datum> {
+        let start = self.pos;
         while self.peek().is_some_and(|c| !is_delimiter(c)) {
             self.bump();
         }
-        let text = &self.src[at..self.pos];
+        let text = &self.src[start..self.pos];
         if let Some(word) = text.strip_prefix(':') {
             if word.is_empty() {
-                return Located::error(at, "a `:` needs a word after it, as in :kind");
+                return Err("a `:` needs a word after it, as in :kind".to_string());
+            }
+            if !word.chars().all(is_keyword_char) {
+                return Err(format!(
+                    "unexpected `{text}`: a :keyword has letters, digits, and _-!?*+<>=/%. after the `:`; write other text as a string"
+                ));
             }
             return Ok(Datum::Str(word.to_string()));
         }
@@ -493,382 +492,115 @@ impl Reader<'_> {
         }
         let digits = text.strip_prefix('-').unwrap_or(text);
         if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-            return Located::error(
-                at,
-                format!(
-                    "unexpected `{text}`: expected a table, sequence, string, :keyword, integer, true, or false"
-                ),
-            );
+            return Err(format!(
+                "unexpected `{text}`: expected a table, sequence, string, :keyword, integer, true, or false"
+            ));
         }
         text.parse()
             .map(Datum::Int)
-            .or_else(|_| Located::error(at, format!("integer {text} doesn't fit in 64 bits")))
+            .map_err(|_| format!("integer {text} doesn't fit in 64 bits"))
     }
 }
 
-const KINDS: &str = "int, bool, str, nil, sym, if, call, list, length, fn, let, do, local, var, set, each, for, table, \".\", or a Fennel operator such as \"+\"";
-
-/// The fields of one node table, consumed as the converter reads them.
-struct Fields<'a> {
-    kind: String,
-    at: usize,
-    entries: Vec<(&'a str, &'a Located, &'a Located)>,
-}
-
-/// Parses one name of a sequence, or explains why it isn't one.
-type ParseName<T> = fn(&str) -> std::result::Result<T, String>;
-
-fn binding(s: &str) -> std::result::Result<Symbol, String> {
-    Symbol::binding(s).map_err(|err| err.to_string())
-}
-
-fn any_key(s: &str) -> std::result::Result<String, String> {
-    Ok(s.to_string())
-}
-
-impl<'a> Fields<'a> {
-    fn take(&mut self, key: &str) -> Option<&'a Located> {
-        let i = self.entries.iter().position(|(k, _, _)| *k == key)?;
-        Some(self.entries.remove(i).2)
-    }
-
-    fn required(&mut self, key: &str) -> Parsed<&'a Located> {
-        match self.take(key) {
-            Some(value) => Ok(value),
-            None => Located::error(
-                self.at,
-                format!("this :{} node needs a :{key} field", self.kind),
-            ),
-        }
-    }
-
-    fn string_of(&self, key: &str, value: &'a Located) -> Parsed<(usize, &'a str)> {
-        match &value.datum {
-            Datum::Str(s) => Ok((value.at, s)),
-            _ => Located::error(
-                value.at,
-                format!(":{key} must be a string, not {}", value.describe()),
-            ),
-        }
-    }
-
-    fn string(&mut self, key: &str) -> Parsed<(usize, &'a str)> {
-        let value = self.required(key)?;
-        self.string_of(key, value)
-    }
-
-    fn parsed<T>(&mut self, key: &str, parse: ParseName<T>) -> Parsed<T> {
-        let (at, s) = self.string(key)?;
-        parse(s).or_else(|message| Located::error(at, message))
-    }
-
-    /// An optional field such as a `fn`'s `:name`.
-    fn optional<T>(&mut self, key: &str, parse: ParseName<T>) -> Parsed<Option<T>> {
-        let Some(value) = self.take(key) else {
-            return Ok(None);
-        };
-        let (at, s) = self.string_of(key, value)?;
-        parse(s)
-            .map(Some)
-            .or_else(|message| Located::error(at, message))
-    }
-
-    /// A sequence of distinct strings, each checked by `parse`, such as a
-    /// function's `:params`.
-    fn sequence<T: PartialEq>(&mut self, key: &str, parse: ParseName<T>) -> Parsed<Vec<T>> {
-        let value = self.required(key)?;
-        let Datum::Seq(items) = &value.datum else {
-            return Located::error(
-                value.at,
-                format!(
-                    ":{key} must be a sequence of {} such as [\"n\"], not {}",
-                    if key == "keys" { "strings" } else { "names" },
-                    value.describe()
-                ),
-            );
-        };
-        let mut out: Vec<T> = Vec::with_capacity(items.len());
-        for item in items {
-            let Datum::Str(s) = &item.datum else {
-                return Located::error(
-                    item.at,
-                    format!("a name must be a string, not {}", item.describe()),
-                );
-            };
-            let parsed = parse(s).or_else(|message| Located::error(item.at, message))?;
-            if out.contains(&parsed) {
-                return Located::error(
-                    item.at,
-                    if key == "keys" {
-                        format!(
-                            "duplicate key {}: the keys in :keys must differ",
-                            crate::strings::fennel_string(s)
-                        )
-                    } else {
-                        format!("duplicate name {s}: the names in :{key} must differ")
-                    },
-                );
-            }
-            out.push(parsed);
-        }
-        Ok(out)
-    }
-
-    fn children(&mut self, depth: usize) -> Parsed<Vec<Tree>> {
-        let value = self.required("children")?;
-        let Datum::Seq(items) = &value.datum else {
-            return Located::error(
-                value.at,
-                format!(":children must be a sequence, not {}", value.describe()),
-            );
-        };
-        items.iter().map(|item| node(item, depth + 1)).collect()
-    }
-
-    /// Fails on any field the kind doesn't have.
-    fn finish(self) -> Parsed<()> {
-        match self.entries.first() {
-            None => Ok(()),
-            Some((key, key_at, _)) => Located::error(
-                key_at.at,
-                format!("a :{} node has no :{key} field", self.kind),
-            ),
-        }
-    }
-}
-
-/// Checks one node table and converts it and its children.
+/// Converts checked data to a [`Tree`], or says how it doesn't fit.
 ///
 /// This recurses once per level of the tree, so the work for one node is
-/// in functions that aren't inlined, keeping each level's stack frame
+/// in [`kind_of`], which isn't inlined, keeping each level's stack frame
 /// small enough for [`MAX_DEPTH`] on a 2 MB stack.
-fn node(located: &Located, depth: usize) -> Parsed<Tree> {
-    let (mut fields, kind, has_children) = kind_of(located)?;
-    let mut children = Vec::new();
-    if has_children {
-        // Where the first child starts, for an error about a set's target.
-        let first_at = fields
-            .entries
-            .iter()
-            .find(|(key, _, _)| *key == "children")
-            .and_then(|(_, _, value)| match &value.datum {
-                Datum::Seq(items) => items.first().map(|item| item.at),
-                _ => None,
-            })
-            .unwrap_or(located.at);
-        children = fields.children(depth)?;
-        check_node(&kind, &children, &fields, first_at)?;
-    }
-    fields.finish()?;
+fn convert(datum: &Datum) -> Read<Tree> {
+    let Datum::Table(fields) = datum else {
+        return Err(format!("a node is {}, not a table", datum.describe()));
+    };
+    let kind = kind_of(fields)?;
+    let children = match field(fields, "children") {
+        None => Vec::new(),
+        Some(Datum::Seq(items)) => items.iter().map(convert).collect::<Read<_>>()?,
+        Some(other) => return Err(format!(":children is {}", other.describe())),
+    };
     Ok(Tree { kind, children })
 }
 
-/// Reads a node table's kind and fields other than `:children`, and says
-/// whether the kind has children.
-#[inline(never)]
-fn kind_of(located: &Located) -> Parsed<(Fields<'_>, Kind, bool)> {
-    let Datum::Table(entries) = &located.datum else {
-        return Located::error(
-            located.at,
-            format!(
-                "expected a node table such as {{:kind :int :value 1}}, not {}",
-                located.describe()
-            ),
-        );
-    };
-    let mut fields = Fields {
-        kind: String::new(),
-        at: located.at,
-        entries: Vec::with_capacity(entries.len()),
-    };
-    for (key, value) in entries {
-        let Datum::Str(k) = &key.datum else {
-            unreachable!("the reader only accepts string keys")
-        };
-        if fields.entries.iter().any(|(seen, _, _)| seen == k) {
-            return Located::error(key.at, format!("duplicate key :{k}"));
-        }
-        fields.entries.push((k, key, value));
-    }
-    let Some(kind_value) = fields.take("kind") else {
-        return Located::error(located.at, "this table has no :kind, so it isn't a node");
-    };
-    let Datum::Str(kind) = &kind_value.datum else {
-        return Located::error(
-            kind_value.at,
-            format!(
-                ":kind must be a string such as :int, not {}",
-                kind_value.describe()
-            ),
-        );
-    };
-    let (kind_at, kind) = (kind_value.at, kind.as_str());
-    fields.kind = kind.to_string();
-
-    let leaf = |kind: Kind| (kind, false);
-    let (kind, has_children) = match kind {
-        "int" | "bool" | "str" => {
-            let value = fields.required("value")?;
-            let kind = match (kind, &value.datum) {
-                ("int", Datum::Int(v)) => Kind::Int(*v),
-                ("bool", Datum::Bool(v)) => Kind::Bool(*v),
-                ("str", Datum::Str(v)) => Kind::Str(v.clone()),
-                _ => {
-                    let expected = match kind {
-                        "int" => "an integer",
-                        "bool" => "true or false",
-                        _ => "a string",
-                    };
-                    return Located::error(
-                        value.at,
-                        format!(
-                            "the :value of a :{kind} node must be {expected}, not {}",
-                            value.describe()
-                        ),
-                    );
-                }
-            };
-            leaf(kind)
-        }
-        "nil" => leaf(Kind::Nil),
-        "sym" => leaf(Kind::Sym(fields.parsed("name", |s| {
-            Symbol::reference(s).map_err(|e| e.to_string())
-        })?)),
-        _ => {
-            let kind = match kind {
-                "if" => Kind::If,
-                "call" => Kind::Call,
-                "let" => {
-                    let names = fields.sequence("names", binding)?;
-                    if names.is_empty() {
-                        return Located::error(
-                            located.at,
-                            "a :let node needs at least one name in :names",
-                        );
-                    }
-                    Kind::Let(names)
-                }
-                "list" => Kind::List,
-                "length" => Kind::Length,
-                "fn" => Kind::Fn {
-                    name: fields.optional("name", binding)?,
-                    params: fields.sequence("params", binding)?,
-                },
-                "do" => Kind::Do,
-                "local" => Kind::Local(fields.parsed("name", binding)?),
-                "var" => Kind::Var(fields.parsed("name", binding)?),
-                "set" => Kind::Set,
-                "each" => {
-                    let names = fields.sequence("names", binding)?;
-                    if names.is_empty() {
-                        return Located::error(
-                            located.at,
-                            "an :each node needs at least one name in :names",
-                        );
-                    }
-                    Kind::Each(names)
-                }
-                "for" => Kind::For(fields.parsed("name", binding)?),
-                "table" => Kind::Table(fields.sequence("keys", any_key)?),
-                "." => Kind::Dot,
-                _ => match kind.parse::<Operator>() {
-                    Ok(op) => Kind::Operator(op),
-                    Err(()) => {
-                        return Located::error(
-                            kind_at,
-                            format!("unknown node kind :{kind}: expected {KINDS}"),
-                        );
-                    }
-                },
-            };
-            (kind, true)
-        }
-    };
-    Ok((fields, kind, has_children))
+fn field<'a>(fields: &'a [(String, Datum)], key: &str) -> Option<&'a Datum> {
+    fields.iter().find(|(k, _)| k == key).map(|(_, v)| v)
 }
 
-/// Checks a node's children against its kind.
-#[inline(never)]
-fn check_node(kind: &Kind, children: &[Tree], fields: &Fields<'_>, first_at: usize) -> Parsed<()> {
-    check_children(kind, children.len()).or_else(|expected| {
-        Located::error(
-            fields.at,
-            format!(
-                "a :{} node has {expected}, but this one has {} children",
-                fields.kind,
-                children.len()
-            ),
-        )
-    })?;
-    if *kind == Kind::Set && !matches!(children[0].kind, Kind::Sym(_) | Kind::Dot) {
-        return Located::error(
-            first_at,
-            format!(
-                "a :set node assigns to a :sym or a :. node, but its target is a :{} node",
-                children[0].kind.name()
-            ),
-        );
+fn string<'a>(fields: &'a [(String, Datum)], key: &str) -> Read<&'a str> {
+    match field(fields, key) {
+        Some(Datum::Str(s)) => Ok(s),
+        _ => Err(format!(":{key} isn't a string")),
     }
-    Ok(())
 }
 
-/// Checks a child count against the kind, or describes the count it needs.
-fn check_children(kind: &Kind, count: usize) -> std::result::Result<(), String> {
-    let exactly = |n: usize, what: &str| {
-        if count == n {
-            Ok(())
-        } else {
-            Err(format!("{n} {what}"))
-        }
+fn strings<'a>(fields: &'a [(String, Datum)], key: &str) -> Read<Vec<&'a str>> {
+    let Some(Datum::Seq(items)) = field(fields, key) else {
+        return Err(format!(":{key} isn't a sequence"));
     };
-    let at_least = |n: usize, what: &str| {
-        if count >= n {
-            Ok(())
-        } else {
-            Err(format!("at least {n} {what}"))
-        }
-    };
-    match kind {
-        Kind::If => at_least(
-            2,
-            "children (a condition and a branch, more pairs, then an optional else)",
-        ),
-        Kind::Call => at_least(1, "child (the callee)"),
-        Kind::Length => exactly(1, "child (the list)"),
-        Kind::Fn { .. } | Kind::Do => at_least(1, "child (the body)"),
-        Kind::Let(names) => at_least(
-            names.len() + 1,
-            "children (one value per name, then at least one body expression)",
-        ),
-        Kind::Local(_) | Kind::Var(_) => exactly(1, "child (the value)"),
-        Kind::Set => exactly(2, "children (target, value)"),
-        Kind::Each(_) => at_least(2, "children (the iterator, then the body)"),
-        Kind::For(_) => at_least(4, "children (start, stop, step, then the body)"),
-        Kind::Table(keys) => exactly(keys.len(), "children (one value per key)"),
-        Kind::Dot => at_least(2, "children (the table, then the keys)"),
-        Kind::Operator(op) => match op.arity() {
-            arity if arity.allows(count) => Ok(()),
-            arity if arity.max == Some(arity.min) => exactly(
-                arity.min,
-                if arity.min == 1 {
-                    "child (the operand)"
-                } else {
-                    "children (the operands)"
-                },
-            ),
-            arity => at_least(
-                arity.min,
-                if arity.min == 1 {
-                    "child (the operand)"
-                } else {
-                    "children (the operands)"
-                },
-            ),
+    items
+        .iter()
+        .map(|item| match item {
+            Datum::Str(s) => Ok(s.as_str()),
+            _ => Err(format!(":{key} holds {}", item.describe())),
+        })
+        .collect()
+}
+
+fn binding(s: &str) -> Read<Symbol> {
+    Symbol::binding(s).map_err(|err| err.to_string())
+}
+
+fn bindings(fields: &[(String, Datum)], key: &str) -> Read<Vec<Symbol>> {
+    strings(fields, key)?.into_iter().map(binding).collect()
+}
+
+#[inline(never)]
+fn kind_of(fields: &[(String, Datum)]) -> Read<Kind> {
+    let kind = string(fields, "kind")?;
+    let value = field(fields, "value");
+    Ok(match kind {
+        "int" => match value {
+            Some(Datum::Int(v)) => Kind::Int(*v),
+            _ => return Err("an :int node's :value isn't an integer".to_string()),
         },
-        Kind::Int(_) | Kind::Bool(_) | Kind::Str(_) | Kind::List | Kind::Nil | Kind::Sym(_) => {
-            Ok(())
+        "bool" => match value {
+            Some(Datum::Bool(v)) => Kind::Bool(*v),
+            _ => return Err("a :bool node's :value isn't a boolean".to_string()),
+        },
+        "str" => Kind::Str(string(fields, "value")?.to_string()),
+        "nil" => Kind::Nil,
+        "sym" => {
+            Kind::Sym(Symbol::reference(string(fields, "name")?).map_err(|err| err.to_string())?)
         }
-    }
+        "if" => Kind::If,
+        "call" => Kind::Call,
+        "list" => Kind::List,
+        "length" => Kind::Length,
+        "fn" => Kind::Fn {
+            name: match field(fields, "name") {
+                None => None,
+                Some(_) => Some(binding(string(fields, "name")?)?),
+            },
+            params: bindings(fields, "params")?,
+        },
+        "let" => Kind::Let(bindings(fields, "names")?),
+        "do" => Kind::Do,
+        "local" => Kind::Local(binding(string(fields, "name")?)?),
+        "var" => Kind::Var(binding(string(fields, "name")?)?),
+        "set" => Kind::Set,
+        "each" => Kind::Each(bindings(fields, "names")?),
+        "for" => Kind::For(binding(string(fields, "name")?)?),
+        "table" => Kind::Table(
+            strings(fields, "keys")?
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+        ),
+        "." => Kind::Dot,
+        other => Kind::Operator(
+            other
+                .parse()
+                .map_err(|()| format!("unknown node kind :{other}"))?,
+        ),
+    })
 }
 
 #[cfg(test)]
@@ -936,15 +668,20 @@ mod tests {
             .await
     }
 
-    fn syntax_error(src: &str) -> (usize, usize, String) {
-        match parse(src) {
-            Err(Error::Syntax {
-                line,
-                column,
-                message,
-            }) => (line, column, message),
-            other => panic!("expected a syntax error for {src:?}, got {other:?}"),
+    /// The message of the syntax error that reading `src` fails with.
+    fn syntax_error(src: &str) -> String {
+        match read(src) {
+            Err(Error::Syntax(message)) => message,
+            other => panic!(
+                "expected a syntax error for {src:?}, got {:?}",
+                other.map(|_| ())
+            ),
         }
+    }
+
+    /// Reads `src` and converts it, as [`Database::insert`] does.
+    fn parse(src: &str) -> Result<Tree> {
+        convert(&read(src)?.datum).map_err(Error::MalformedTree)
     }
 
     async fn entity_count(db: &Database) -> i64 {
@@ -1047,149 +784,97 @@ mod tests {
     }
 
     #[test]
-    fn reports_where_the_input_is_wrong() {
-        let cases: &[(&str, (usize, usize), &str)] = &[
-            ("", (1, 1), "unexpected end of file"),
-            ("{:kind :int :value 1", (1, 1), "this `{` is never closed"),
+    fn reports_what_is_wrong_with_the_text() {
+        let cases: &[(&str, &str)] = &[
+            ("", "unexpected end of file"),
+            ("{:kind :int :value 1", "a `{` is never closed"),
+            ("{:kind :list :children [", "a `[` is never closed"),
+            ("{:kind :str :value \"ab", "a string is never closed"),
+            ("{:kind :int :value 1} x", "unexpected text after the tree"),
+            ("{:kind :int :value 1}}", "unexpected text after the tree"),
             (
-                "{:kind :list :children [",
-                (1, 24),
-                "this `[` is never closed",
+                "{:kind :int :value}",
+                "the key :value has no value after it",
             ),
-            (
-                "{:kind :str :value \"ab",
-                (1, 20),
-                "this string is never closed",
-            ),
-            (
-                "{:kind :int :value 1} x",
-                (1, 23),
-                "unexpected text after the tree",
-            ),
-            (
-                "{:kind :int :value 1}}",
-                (1, 22),
-                "unexpected text after the tree",
-            ),
-            ("{:kind :int :value}", (1, 13), "has no value after it"),
-            ("{:kind :int 1 2}", (1, 13), "table keys must be strings"),
+            ("{:kind :int 1 2}", "table keys must be strings"),
             (
                 "(+ 1 2)",
-                (1, 1),
                 "the only list accepted is (- -9223372036854775807 1)",
             ),
-            ("(", (1, 1), "this `(` is never closed"),
+            ("(", "a `(` is never closed"),
             (
                 "{:kind :int :value (- -9223372036854775807 1",
-                (1, 20),
-                "this `(` is never closed",
+                "a `(` is never closed",
             ),
             (
                 "{:kind :int :value (- -9223372036854775807 2)}",
-                (1, 20),
                 "the only list accepted",
             ),
-            ("{:kind :int :value )}", (1, 20), "unexpected `)`"),
-            ("{:kind :int :value 1.5}", (1, 20), "unexpected `1.5`"),
-            ("{:kind :int :value nil}", (1, 20), "unexpected `nil`"),
-            ("{:kind : :value 1}", (1, 8), "needs a word after it"),
+            ("{:kind :int :value )}", "unexpected `)`"),
+            ("{:kind :int :value 1.5}", "unexpected `1.5`"),
+            ("{:kind :int :value nil}", "unexpected `nil`"),
+            ("{:kind : :value 1}", "needs a word after it"),
+            ("{:kind :a,b}", "unexpected `:a,b`: a :keyword has letters"),
+            ("{:kind :a'b}", "unexpected `:a'b`"),
             (
                 "{:kind :int :value 99999999999999999999}",
-                (1, 20),
                 "doesn't fit in 64 bits",
             ),
-            ("{:kind :str :value \"\\q\"}", (1, 21), "unknown escape \\q"),
-            ("{:kind :str :value \"\\256\"}", (1, 21), "past 255"),
-            ("{:kind :str :value \"\\xg0\"}", (1, 21), "two hex digits"),
-            (
-                "{:kind :str :value \"\\u{zz}\"}",
-                (1, 21),
-                "code point in braces",
-            ),
-            ("{:kind :str :value \"\\255\"}", (1, 20), "valid UTF-8"),
-            ("[1 2]", (1, 1), "expected a node table"),
-            ("{:value 1}", (1, 1), "has no :kind"),
-            ("{:kind 3}", (1, 8), ":kind must be a string"),
-            (
-                "{:kind :float :value 1}",
-                (1, 8),
-                "unknown node kind :float",
-            ),
-            (
-                "{:kind :int :kind :int :value 1}",
-                (1, 13),
-                "duplicate key :kind",
-            ),
-            ("{:kind :int}", (1, 1), "needs a :value field"),
-            (
-                "{:kind :int :value true}",
-                (1, 20),
-                "must be an integer, not a boolean",
-            ),
-            ("{:kind :bool :value 1}", (1, 21), "must be true or false"),
-            (
-                "{:kind :str :value :s :extra 1}",
-                (1, 23),
-                "has no :extra field",
-            ),
-            (
-                "{:kind :int :value 1 :children []}",
-                (1, 22),
-                "a :int node has no :children field",
-            ),
-            ("{:kind :if}", (1, 1), "needs a :children field"),
-            (
-                "{:kind :if :children {}}",
-                (1, 22),
-                ":children must be a sequence",
-            ),
-            (
-                "{:kind :if :children [{:kind :int :value 1}]}",
-                (1, 1),
-                "a :if node has at least 2 children (a condition and a branch, more pairs, then an optional else), but this one has 1",
-            ),
-            (
-                "{:kind :call :children []}",
-                (1, 1),
-                "at least 1 child (the callee)",
-            ),
-            (
-                "{:kind :fn :params \"n\" :children []}",
-                (1, 20),
-                "sequence of names",
-            ),
-            (
-                "{:kind :fn :params [1] :children []}",
-                (1, 21),
-                "a name must be a string",
-            ),
-            (
-                "{:kind :fn :params [\"n\" \"n\"] :children [{:kind :int :value 1}]}",
-                (1, 25),
-                "duplicate name n",
-            ),
-            (
-                "{:kind :let :names [] :children [{:kind :int :value 1}]}",
-                (1, 1),
-                "at least one name",
-            ),
-            (
-                "{:kind :list\n :children [{:kind :int :value 1}\n            {:kind :int}]}",
-                (3, 13),
-                "needs a :value field",
-            ),
+            ("{:kind :str :value \"\\q\"}", "unknown escape \\q"),
+            ("{:kind :str :value \"\\256\"}", "past 255"),
+            ("{:kind :str :value \"\\xg0\"}", "two hex digits"),
+            ("{:kind :str :value \"\\u{zz}\"}", "code point in braces"),
+            ("{:kind :str :value \"\\255\"}", "valid UTF-8"),
+            ("{:kind :int :kind :int :value 1}", "duplicate key :kind"),
+            ("{\"kind\" :int :kind :int :value 1}", "duplicate key :kind"),
         ];
-        for (src, (line, column), needle) in cases {
-            let (l, c, message) = syntax_error(src);
+        for (src, needle) in cases {
+            let message = syntax_error(src);
             assert!(message.contains(needle), "{src:?}: {message:?}");
-            assert_eq!((l, c), (*line, *column), "{src:?}: {message}");
         }
     }
 
     #[test]
-    fn columns_count_characters_not_bytes() {
-        let (line, column, _) = syntax_error("{:kind :str :value \"\u{e9}\" :x 1}");
-        assert_eq!((line, column), (1, 24));
+    fn keywords_read_as_fennel_reads_them() {
+        let value = |src: &str| match parse(&format!("{{:kind :str :value {src}}}")) {
+            Ok(Tree {
+                kind: Kind::Str(s), ..
+            }) => s,
+            other => panic!("{src}: {other:?}"),
+        };
+        for word in ["a.b", "a/b", "+", "<=", "x?", "a-b", "%", "not="] {
+            assert_eq!(value(&format!(":{word}")), word);
+        }
+    }
+
+    #[tokio::test]
+    async fn insert_refuses_a_tree_that_does_not_fit_the_format() -> Result<()> {
+        let db = Database::open_in_memory().await?;
+        for (src, needle) in [
+            ("[1 2]", "a node is a sequence, not a table"),
+            ("{:kind :nope}", "unknown node kind :nope"),
+            (
+                "{:kind :int :value true}",
+                ":int node's :value isn't an integer",
+            ),
+            ("{:kind :sym :name \"2x\"}", "invalid symbol"),
+            (
+                "{:kind :call :children []}",
+                "a :call node has the wrong number of children",
+            ),
+            (
+                "{:kind :int :value 1 :children [{:kind :nil}]}",
+                "a :int node has the wrong number of children",
+            ),
+        ] {
+            match db.import(src).await {
+                Err(Error::MalformedTree(message)) => {
+                    assert!(message.contains(needle), "{src}: {message}")
+                }
+                other => panic!("{src}: {:?}", other.map(|_| ())),
+            }
+        }
+        Ok(())
     }
 
     /// `levels` nested one-element lists around an int.
@@ -1211,28 +896,19 @@ mod tests {
 
     #[test]
     fn rejects_nesting_past_the_limit() {
-        let (_, _, message) = syntax_error(&nested_lists(MAX_DEPTH / 2 + 1));
+        let message = syntax_error(&nested_lists(MAX_DEPTH / 2 + 1));
         assert!(message.contains("nest more than 512 deep"), "{message}");
-        let (_, _, message) = syntax_error(&"[".repeat(100_000));
+        let message = syntax_error(&"[".repeat(100_000));
         assert!(message.contains("nest more than 512 deep"), "{message}");
     }
 
     #[tokio::test]
-    async fn a_bad_tree_inserts_nothing() -> Result<()> {
+    async fn a_bad_field_inserts_nothing() -> Result<()> {
         let db = Database::open_in_memory().await?;
         let bad = "{:kind :list :children [{:kind :int :value 1} {:kind :sym :name \"2x\"}]}";
-        assert!(matches!(db.import(bad).await, Err(Error::Syntax { .. })));
+        assert!(matches!(db.import(bad).await, Err(Error::MalformedTree(_))));
         assert_eq!(entity_count(&db).await, 0);
         Ok(())
-    }
-
-    #[test]
-    fn error_message_names_line_and_column() {
-        let err = parse("{:kind :nope}").unwrap_err();
-        assert_eq!(
-            err.to_string(),
-            "line 1, column 8: unknown node kind :nope: expected int, bool, str, nil, sym, if, call, list, length, fn, let, do, local, var, set, each, for, table, \".\", or a Fennel operator such as \"+\""
-        );
     }
 
     /// Builds a tree that holds every Fennel-form kind and every Fennel
@@ -1383,127 +1059,5 @@ mod tests {
             "let\tk=v\tcount-up"
         );
         Ok(())
-    }
-
-    #[test]
-    fn refuses_macro_forms_wherever_a_symbol_goes() {
-        let body = "{:kind :nil}";
-        let cases = [
-            "{:kind :sym :name \"macro\"}".to_string(),
-            "{:kind :sym :name \"macros.x\"}".to_string(),
-            "{:kind :call :children [{:kind :sym :name \"import-macros\"}]}".to_string(),
-            format!("{{:kind :fn :name \"eval-compiler\" :params [] :children [{body}]}}"),
-            format!("{{:kind :fn :params [\"macros\"] :children [{body}]}}"),
-            format!("{{:kind :let :names [\"macro\"] :children [{body} {body}]}}"),
-            format!("{{:kind :local :name \"import-macros\" :children [{body}]}}"),
-            format!("{{:kind :var :name \"eval-compiler\" :children [{body}]}}"),
-            format!("{{:kind :each :names [\"macro\"] :children [{body} {body}]}}"),
-            format!("{{:kind :for :name \"macros\" :children [{body} {body} {body} {body}]}}"),
-        ];
-        for src in cases {
-            let (_, _, message) = syntax_error(&src);
-            assert!(message.contains("Al has no macros"), "{src}: {message}");
-        }
-        // A macro form as a kind is just an unknown kind.
-        let (_, _, message) = syntax_error("{:kind :macro :children []}");
-        assert!(message.contains("unknown node kind :macro"), "{message}");
-    }
-
-    #[test]
-    fn reports_bad_fennel_forms() {
-        let nil = "{:kind :nil}";
-        let cases: Vec<(String, (usize, usize), &str)> = vec![
-            ("{:kind :sym :name \"if\"}".into(), (1, 19), "special form"),
-            (
-                "{:kind :sym :name \"2x\"}".into(),
-                (1, 19),
-                "invalid symbol",
-            ),
-            (
-                "{:kind :sym :name \"nil\"}".into(),
-                (1, 19),
-                "Fennel literal",
-            ),
-            (
-                format!("{{:kind :local :name \"a.b\" :children [{nil}]}}"),
-                (1, 21),
-                "multi-symbol",
-            ),
-            (
-                format!("{{:kind :set :children [{{:kind :int :value 1}} {nil}]}}"),
-                (1, 24),
-                "its target is a :int node",
-            ),
-            (
-                format!("{{:kind :set :children [{nil}]}}"),
-                (1, 1),
-                "2 children (target, value)",
-            ),
-            (
-                format!("{{:kind :table :keys [\"a\" \"a\"] :children [{nil} {nil}]}}"),
-                (1, 26),
-                "duplicate key \"a\"",
-            ),
-            (
-                "{:kind :table :keys [\"a\"] :children []}".to_string(),
-                (1, 1),
-                "1 children (one value per key)",
-            ),
-            (
-                format!("{{:kind :each :names [] :children [{nil} {nil}]}}"),
-                (1, 1),
-                "at least one name",
-            ),
-            (
-                format!("{{:kind :for :name \"i\" :children [{nil} {nil} {nil}]}}"),
-                (1, 1),
-                "at least 4 children (start, stop, step, then the body)",
-            ),
-            (
-                "{:kind :fn :params [] :children []}".into(),
-                (1, 1),
-                "at least 1 child (the body)",
-            ),
-            (
-                format!("{{:kind :let :names [\"a\"] :children [{nil}]}}"),
-                (1, 1),
-                "then at least one body expression",
-            ),
-            (
-                format!("{{:kind \"%\" :children [{nil}]}}"),
-                (1, 1),
-                "has 2 children (the operands)",
-            ),
-            (
-                format!("{{:kind :not :children [{nil} {nil}]}}"),
-                (1, 1),
-                "has 1 child (the operand)",
-            ),
-            (
-                format!("{{:kind \".\" :children [{nil}]}}"),
-                (1, 1),
-                "the table, then the keys",
-            ),
-            (
-                "{:kind \"==\" :children []}".into(),
-                (1, 8),
-                "unknown node kind :==: expected int,",
-            ),
-            (
-                format!("{{:kind :fn :name 3 :params [] :children [{nil}]}}"),
-                (1, 18),
-                ":name must be a string",
-            ),
-            (
-                "{:kind :nil :value 1}".into(),
-                (1, 13),
-                "has no :value field",
-            ),
-        ];
-        for (src, (line, column), needle) in &cases {
-            let (l, c, message) = syntax_error(src);
-            assert!(message.contains(needle), "{src:?}: {message:?}");
-            assert_eq!((l, c), (*line, *column), "{src:?}: {message}");
-        }
     }
 }

@@ -319,10 +319,10 @@ but every hunk of a wrap adds lines and removes none.
 `al import FILE` reads an export file (`-` reads stdin), inserts a new node
 for every occurrence, and prints the root's entity ID. A tree that shared
 nodes comes back as an equivalent tree with more entities, and its export is
-identical. A small Rust reader parses the file, not `fennel`, so import
-needs no `fennel` on `PATH` and reports errors with a line and column. The
-whole tree is checked before the first insert, so a bad file leaves the store
-unchanged.
+identical. A small Rust reader reads the file as plain data, then the
+checker, an Al program run under `fennel`, checks the whole tree before the
+first insert, so a bad file leaves the store unchanged. An error names the
+path to the node; see the [checker design](2026-12-20-checker-design.md).
 
 `al import` reads only the export format. The reader accepts the Fennel
 syntax that the format needs, in any layout: tables with string keys,
@@ -433,3 +433,7 @@ replaced Al's own node kinds, and the Al-only semantics went with them: the
 the string operations. The compiler and the show program were rewritten in
 the subset. The commits of that change record why, and the
 [Contracts](#contracts) above describe the result.
+
+The rules for a valid tree then moved out of Rust into a third Al program,
+the checker, as the first step of moving Al's tooling out of Rust; see the
+[checker design](2026-12-20-checker-design.md).

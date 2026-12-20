@@ -11,20 +11,22 @@
 # al-cli/tests/edit_programs.rs run the commands on modified copies.
 #
 # In the first two commands, AL is the `al` binary and DIR an al-bootstrap
-# directory: DIR/programs/compiler.al.fnl and DIR/programs/show.al.fnl are
-# the sources, and DIR/seed.fnl and DIR/show.fnl their generated Fennel.
+# directory: DIR/programs/compiler.al.fnl is the compiler's source and
+# DIR/seed.fnl its generated Fennel, and each other program NAME in
+# `programs` below (the show program and the checker) has its source in
+# DIR/programs/NAME.al.fnl and its generated Fennel in DIR/NAME.fnl.
 #
 #   bootstrap.sh bootstrap AL DIR OUT
-#       What `just bootstrap` runs. Empties OUT, imports both programs into
+#       What `just bootstrap` runs. Empties OUT, imports the programs into
 #       a fresh OUT/al.db, and exports them to OUT/compiler.fnl and
-#       OUT/show-tree.fnl. Then runs check on the compiler with DIR/seed.fnl,
-#       and check-program on the show program with DIR/seed.fnl and
-#       DIR/show.fnl.
+#       OUT/NAME-tree.fnl. Then runs check on the compiler with DIR/seed.fnl,
+#       check-program on each other program with DIR/seed.fnl and
+#       DIR/NAME.fnl, and the compiled checker on every program's tree.
 #
 #   bootstrap.sh regenerate AL DIR OUT FROM
-#       What `just reseed` runs. Exports both programs as bootstrap does,
+#       What `just reseed` runs. Exports the programs as bootstrap does,
 #       runs reseed on the compiler from FROM into DIR/seed.fnl, and then
-#       program on the show program with the new seed into DIR/show.fnl.
+#       program on each other program with the new seed into DIR/NAME.fnl.
 #
 #   bootstrap.sh check SEED TREE OUT
 #       Compiles TREE (the compiler, as `al export` prints it) with SEED to
@@ -222,38 +224,77 @@ program() {
     echo "reseed: wrote $dest"
 }
 
+# The Al programs besides the compiler. Each NAME has its source in
+# DIR/programs/NAME.al.fnl and its Fennel, compiled by the seed, in
+# DIR/NAME.fnl.
+programs=(show check)
+
 # export_programs AL DIR OUT: empties OUT, imports DIR's programs into a
 # fresh OUT/al.db, and exports them to OUT/compiler.fnl and
-# OUT/show-tree.fnl, the trees the stages compile. Compiling the export of
-# what was imported, not the source file itself, checks that the source
-# loads and keeps the stages' input in one layout.
+# OUT/NAME-tree.fnl for each of the other programs, the trees the stages
+# compile. Compiling the export of what was imported, not the source file
+# itself, checks that the source loads and keeps the stages' input in one
+# layout.
 export_programs() {
-    local al=$1 dir=$2 out=$3 program source id
+    local al=$1 dir=$2 out=$3 name tree id
     rm -rf "$out"
     mkdir -p "$out"
-    for program in compiler:compiler.fnl show:show-tree.fnl; do
-        source=$dir/programs/${program%%:*}.al.fnl
-        if ! id=$("$al" --db "$out/al.db" import "$source"); then
-            echo "bootstrap: couldn't import $source (al's error is above)" >&2
+    for name in compiler "${programs[@]}"; do
+        tree=$(tree_of "$out" "$name")
+        if ! id=$("$al" --db "$out/al.db" import "$dir/programs/$name.al.fnl"); then
+            echo "bootstrap: couldn't import $dir/programs/$name.al.fnl (al's error is above)" >&2
             return 1
         fi
-        "$al" --db "$out/al.db" export "$id" >"$out/${program#*:}" || return 1
+        "$al" --db "$out/al.db" export "$id" >"$tree" || return 1
     done
 }
 
+# tree_of OUT NAME: where export_programs writes program NAME's tree.
+tree_of() {
+    if [[ $2 == compiler ]]; then
+        echo "$1/compiler.fnl"
+    else
+        echo "$1/$2-tree.fnl"
+    fi
+}
+
+# check_trees CHECKER OUT: runs CHECKER, the compiled checker, on each
+# program's tree in OUT, and fails unless it accepts them all.
+check_trees() {
+    local checker=$1 out=$2 name tree result
+    for name in compiler "${programs[@]}"; do
+        tree=$(tree_of "$out" "$name")
+        if ! result=$(fennel "$driver" "$checker" "$tree"); then
+            echo "bootstrap: $checker failed on $tree (Fennel's error is above)" >&2
+            return 1
+        fi
+        if [[ -n $result ]]; then
+            echo "bootstrap: $checker rejects $tree: $result" >&2
+            return 1
+        fi
+    done
+    echo "bootstrap: $checker accepts the compiler and the other programs"
+}
+
 bootstrap() {
-    local al=$1 dir=$2 out=$3
+    local al=$1 dir=$2 out=$3 name
     export_programs "$al" "$dir" "$out" || return 1
     check "$dir/seed.fnl" "$out/compiler.fnl" "$out" || return 1
-    check_program "$dir/seed.fnl" "$out/show-tree.fnl" "$out/show.fnl" "$dir/show.fnl"
+    for name in "${programs[@]}"; do
+        check_program "$dir/seed.fnl" "$out/$name-tree.fnl" "$out/$name.fnl" "$dir/$name.fnl" ||
+            return 1
+    done
+    check_trees "$out/check.fnl" "$out"
 }
 
 regenerate() {
-    local al=$1 dir=$2 out=$3 from=$4
+    local al=$1 dir=$2 out=$3 from=$4 name
     export_programs "$al" "$dir" "$out" || return 1
     reseed "$from" "$out/compiler.fnl" "$out" "$dir/seed.fnl" || return 1
-    program "$dir/seed.fnl" "$out/show-tree.fnl" "$out/show.fnl" "$dir/show.fnl" \
-        al-bootstrap/programs/show.al.fnl
+    for name in "${programs[@]}"; do
+        program "$dir/seed.fnl" "$out/$name-tree.fnl" "$out/$name.fnl" "$dir/$name.fnl" \
+            "al-bootstrap/programs/$name.al.fnl" || return 1
+    done
 }
 
 case "${1-}" in

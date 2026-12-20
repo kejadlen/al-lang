@@ -8,11 +8,13 @@ line and no indentation, which `al import` loads into a database.
   by itself, and `al compile` runs it.
 - `show.al.fnl` is the show program. `../show.fnl` is this program compiled
   by the seed, and `al show` runs it.
+- `check.al.fnl` is the checker. `../check.fnl` is this program compiled by
+  the seed, and `al import` runs it.
 
-`just bootstrap` imports both files into a fresh database, exports them, and
-checks that the seed and `show.fnl` are what they compile to. Both generated
-files are checked in, so edit a program, then regenerate them with
-`just reseed`.
+`just bootstrap` imports the files into a fresh database, exports them, and
+checks that the seed, `show.fnl`, and `check.fnl` are what they compile to,
+and that the checker accepts all three programs. The generated files are
+checked in, so edit a program, then regenerate them with `just reseed`.
 
 The only comments in the files are the ones `al export` generates:
 `; NAME` before each value of a let, `; in` before its body, and the key,
@@ -106,8 +108,8 @@ The last two blocks regenerate and check:
 
 1. `just reseed` compiles the changed compiler until it reaches a fixed
    point, then runs the examples in `../examples.fnl` with it, and only then
-   writes `../seed.fnl`. It then compiles the show program with the new seed
-   into `../show.fnl`. If the seed can't compile the change, see "When the
+   writes `../seed.fnl`. It then compiles the show program and the checker
+   with the new seed into `../show.fnl` and `../check.fnl`. If the seed can't compile the change, see "When the
    seed can't compile the compiler" in `../bootstrap.sh`.
 2. `just bootstrap` checks the result from a fresh database, and runs the
    examples again.
@@ -135,7 +137,7 @@ The last two blocks regenerate and check:
    also changes the exact text that `../tests/compile.rs`,
    `../tests/show.rs`, and `../tests/fennel_forms.rs` expect.
 
-Commit the source with the regenerated `seed.fnl` and `show.fnl`.
+Commit the source with the regenerated `seed.fnl`, `show.fnl`, and `check.fnl`.
 `al-cli/tests/edit_programs.rs` runs this procedure on a copy.
 
 ## How the programs are written
@@ -145,9 +147,9 @@ top-level `do`: a definition per form, `(fn name [params] ...)` or
 `(local name value)`, and the program's function as the last expression. A
 named `fn` binds its name for the forms after it, as Fennel's `fn`
 does. The node functions and their helpers call each other, so the node
-function is declared first with `(var compile-node nil)` (or `show-node`)
+function is declared first with `(var compile-node nil)` (or `show-node`, or `check-node`)
 and set with `(set compile-node (fn [node] ...))` once the helpers it calls
-are defined. They use Lua's library by name: `table.concat`,
+are defined. They use Lua's library by name, such as `table.concat`,
 `table.insert`, `ipairs`, `tostring`, and `string.gsub`.
 
 ## The compiler
@@ -204,10 +206,38 @@ pairs of a let or a table, `show-fn`, `show-let`, and
 `show-table` handle those kinds, and `show-node` dispatches on `:kind`,
 laid out as the compiler's dispatch is.
 
+## The checker
+
+The program's value is a function of one tree, in the shape `al export`
+prints, that returns `""` when the tree is valid. Otherwise it returns the
+first error: a message, a newline, and the path from the root to the node,
+one line per node as `al path` prints them without IDs. It checks a node's
+own fields and child count before its children, and the children in order,
+so every ancestor on the path has passed and its fields can be shown. The
+rules and their messages are in the
+[checker design](../../docs/plans/2026-12-20-checker-design.md#the-checker).
+
+Fennel reads `[]` and `{}` as the same empty table, so `sequence?` calls a
+table a sequence when its keys are exactly 1 to n. The reader in Rust has
+already refused duplicate keys, which a Lua table can't hold.
+
+Its definitions: `quote-string` (the shared `string->fennel` under another
+name), the tables of macro forms, special forms, literals, operator
+arities, and known kinds, then `describe` for a value in a message, the
+symbol checks (`well-formed?`, `classify`, `reference-error`,
+`binding-error`), the field checks (`string-field`, `value-field`,
+`sequence-field`, `sequence-items`, `fields-error`, `children-error`,
+`unknown-field`), the child counts (`count-error` with `at-least`,
+`exactly`, and `operands`), `target-error` for a `set`, `own-error`,
+which runs them in order, the path lines (`detail`, `label-in`, `fail`),
+and `check-node`, which walks the tree. The path is a stack that
+`check-node` pushes an ancestor's line onto before its children and pops
+after.
+
 ## The shared helpers
 
-Al has no library, so each program defines the same four things first in
-its top-level `do`:
+Al has no library, so the compiler and the show program define the same
+four things first in their top-level `do`:
 
 - `(map f xs)` is `f` applied to each element of `xs`.
 - `(string->fennel s)` is `s` as a Fennel string literal, escaped as

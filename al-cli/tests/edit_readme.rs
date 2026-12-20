@@ -41,8 +41,10 @@ fn repo_copy(root: &Path) {
         "run-examples.fnl",
         "seed.fnl",
         "show.fnl",
+        "check.fnl",
         "programs/compiler.al.fnl",
         "programs/show.al.fnl",
+        "programs/check.al.fnl",
     ] {
         std::fs::copy(
             Path::new(AL_BOOTSTRAP).join(file),

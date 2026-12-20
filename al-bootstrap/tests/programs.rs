@@ -1,16 +1,19 @@
 //! The checked-in program sources, programs/*.al.fnl: each is exactly what
-//! `al export` prints for it, the two programs bind the same helpers, and
-//! neither uses nor handles Al's original node kinds.
+//! `al export` prints for it, the compiler and the show program bind the
+//! same helpers, and the checker accepts every program and example.
 
 use std::process::Command;
 
 use al_bootstrap::compile::compile;
 use al_lib::db::Database;
 
-const SOURCES: [&str; 2] = [
+const SOURCES: [&str; 3] = [
     concat!(env!("CARGO_MANIFEST_DIR"), "/programs/compiler.al.fnl"),
     concat!(env!("CARGO_MANIFEST_DIR"), "/programs/show.al.fnl"),
+    concat!(env!("CARGO_MANIFEST_DIR"), "/programs/check.al.fnl"),
 ];
+
+const EXAMPLES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/examples.fnl");
 
 /// Import then export gives back each file byte for byte, so a program
 /// edited through the store and exported over its file changes only where
@@ -65,12 +68,13 @@ fn fennel_lines(source: &str) -> Vec<String> {
         .collect()
 }
 
-/// Each program's top-level `do` starts with the same four definitions
-/// (see programs/README.md). Al has no library to share them through, so
-/// this checks that an edit to one copy was made to the other.
+/// The compiler's and the show program's top-level `do` start with the
+/// same four definitions (see programs/README.md). Al has no library to
+/// share them through, so this checks that an edit to one copy was made
+/// to the other.
 #[test]
 fn both_programs_bind_the_same_helpers() {
-    let [compiler, show] = SOURCES;
+    let [compiler, show, _] = SOURCES;
     let mut lines = fennel_lines(&format!(
         r#"(local fennel (require :fennel))
 (fn helpers [path]
@@ -92,6 +96,28 @@ fn both_programs_bind_the_same_helpers() {
         lines.join("\n")
     );
     assert_eq!(helpers, "map string->fennel plain-forms as-written");
+}
+
+/// The checker accepts each program, itself included, and the program of
+/// every example but the one whose kind is unknown on purpose.
+#[test]
+fn the_checker_accepts_the_programs_and_the_examples() {
+    for source in SOURCES {
+        let data = al_lib::import::read(&std::fs::read_to_string(source).unwrap()).unwrap();
+        if let Err(err) = al_bootstrap::check::check(&data) {
+            panic!("the checker rejects {source}: {err}");
+        }
+    }
+    let rejected = fennel_lines(&format!(
+        r#"(local fennel (require :fennel))
+(local check (fennel.dofile {checker:?}))
+(each [_ example (ipairs (fennel.dofile {EXAMPLES:?}))]
+  (let [result (check example.program)]
+    (when (not= result "") (print example.name))))
+(print "checked")"#,
+        checker = concat!(env!("CARGO_MANIFEST_DIR"), "/check.fnl"),
+    ));
+    assert_eq!(rejected, ["unknown kind", "checked"]);
 }
 
 /// Adding a node kind to the compiler is a new condition and branch in

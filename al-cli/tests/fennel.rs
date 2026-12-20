@@ -219,7 +219,7 @@ fn insert_commands_refuse_macro_forms() {
 }
 
 #[test]
-fn import_refuses_macro_forms_with_a_line_and_column() {
+fn import_refuses_macro_forms_naming_the_node() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("a.db");
     let db = db.to_str().unwrap();
@@ -229,16 +229,13 @@ fn import_refuses_macro_forms_with_a_line_and_column() {
     let err = String::from_utf8(output.stderr).unwrap();
     assert!(
         err.contains(
-            "line 2, column 19: `import-macros` is a Fennel macro form, and Al has no macros"
+            "`import-macros` is a Fennel macro form, and Al has no macros: a program is the tree in the store, and a macro would run a different program from the one stored"
         ),
         "{err}"
     );
     let src = "{:kind :fn :name \"macro\" :params [] :children [{:kind :nil}]}";
     let err = String::from_utf8(import(db, src).stderr).unwrap();
-    assert!(
-        err.contains("line 1, column 18: `macro` is a Fennel macro form"),
-        "{err}"
-    );
+    assert!(err.contains("`macro` is a Fennel macro form"), "{err}");
     // A failed import leaves the store empty.
     assert_eq!(al_ok(db, &["insert-nil"]), "1");
 }

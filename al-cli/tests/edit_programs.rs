@@ -23,8 +23,10 @@ impl Copy {
         for file in [
             "programs/compiler.al.fnl",
             "programs/show.al.fnl",
+            "programs/check.al.fnl",
             "seed.fnl",
             "show.fnl",
+            "check.fnl",
         ] {
             std::fs::copy(Path::new(AL_BOOTSTRAP).join(file), dir.path().join(file)).unwrap();
         }

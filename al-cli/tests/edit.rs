@@ -184,10 +184,9 @@ fn import_reports_where_a_file_is_wrong() {
     let path = file.to_str().unwrap();
     let err = al_err(&db, &["import", path]);
     assert!(err.contains(&format!("couldn't import {path}")), "{err}");
-    assert!(
-        err.contains("line 3, column 31: invalid symbol \"2x\""),
-        "{err}"
-    );
+    // The checker names the node by its path from the root.
+    assert!(err.contains("invalid symbol \"2x\""), "{err}");
+    assert!(path_follows(&err, &["list", "  2: sym"]), "{err}");
     // Nothing was inserted.
     assert_eq!(al_ok(&db, &["insert-literal", "1"]), "1");
 
@@ -421,4 +420,31 @@ fn path_of_a_missing_entity_fails() {
     let (_dir, db) = temp_db();
     let err = al_err(&db, &["path", "99"]);
     assert!(err.contains("99"), "{err}");
+}
+
+/// `s` without its ANSI color codes, such as `\x1b[0m`.
+fn without_colors(s: &str) -> String {
+    let mut out = String::new();
+    let mut rest = s;
+    while let Some(start) = rest.find("\x1b[") {
+        out.push_str(&rest[..start]);
+        rest = &rest[start..];
+        rest = rest.find('m').map_or("", |end| &rest[end + 1..]);
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Whether `err` has `path`'s lines in a row, each with the same
+/// indentation added (the error report indents a multi-line cause), so the
+/// path's own indentation is kept.
+fn path_follows(err: &str, path: &[&str]) -> bool {
+    let err = without_colors(err);
+    let lines: Vec<&str> = err.lines().collect();
+    lines.windows(path.len()).any(|window| {
+        let indent = window[0].len() - window[0].trim_start().len();
+        window.iter().zip(path).all(|(line, want)| {
+            line.get(indent..) == Some(want) && line[..indent].trim().is_empty()
+        })
+    })
 }
