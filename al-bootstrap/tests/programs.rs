@@ -94,39 +94,6 @@ fn both_programs_bind_the_same_helpers() {
     assert_eq!(helpers, "map string->fennel plain-forms as-written");
 }
 
-/// Both programs are written only in the Fennel-form kinds and the kinds
-/// both families share, so no node in either has one of Al's original
-/// kinds that the Fennel forms replaced. Nor do they handle one: no string
-/// in either is an old kind's name, as a dispatch arm `(= kind "op")` would
-/// have, or holds the `al-` prefix that the old kinds' names compiled with.
-/// Nor does any string or name use the `fennel-` prefix that `fn`, `let`,
-/// and `var` had while the old kinds of those names still existed.
-#[test]
-fn the_programs_use_and_handle_no_old_kinds() {
-    for source in SOURCES {
-        let mut found = fennel_lines(&format!(
-            r#"(local fennel (require :fennel))
-(local old {{:op true :strop true :index true :field true :concat true}})
-(local found {{}})
-(fn walk [node]
-  (when (. old node.kind) (tset found (.. "a " node.kind " node") true))
-  (when (and (= node.kind :str) (. old node.value))
-    (tset found (.. "the string " (fennel.view node.value)) true))
-  (when (and (= node.kind :str) (or (node.value:find "al-" 1 true)
-                                    (node.value:find "fennel-" 1 true)))
-    (tset found (.. "the string " (fennel.view node.value)) true))
-  (when (and node.name (node.name:find "fennel-" 1 true))
-    (tset found (.. "the name " node.name) true))
-  (each [_ child (ipairs (or node.children []))] (walk child)))
-(walk (fennel.dofile {source:?}))
-(each [what (pairs found)] (print what))
-(print "checked")"#
-        ));
-        assert_eq!(found.pop().as_deref(), Some("checked"));
-        assert!(found.is_empty(), "{source} has old kinds: {found:?}");
-    }
-}
-
 /// Adding a node kind to the compiler is a new condition and branch in
 /// compile-node's dispatch, one multi-branch if. Inserted with
 /// insert-child and exported over the source, they add only their own

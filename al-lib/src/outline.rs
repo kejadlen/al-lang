@@ -216,7 +216,7 @@ mod tests {
     async fn outlines_every_kind_with_ids_and_positions() -> Result<()> {
         let db = Database::open_in_memory().await?;
         let root = db
-            .import_tree(
+            .import(
                 r#"{:kind :let :names ["f" "s"]
                     :children [{:kind :fn :params ["x" "y"]
                                 :children [{:kind :if
@@ -295,7 +295,7 @@ mod path_tests {
     async fn path_labels_let_bindings_and_stops_at_the_cap() -> crate::edit::Result<()> {
         let db = Database::open_in_memory().await?;
         let root = db
-            .import_tree(
+            .import(
                 r#"{:kind :let :names ["f"]
                     :children [{:kind :fn :params ["x"]
                                 :children [{:kind :sym :name "x"}]}
@@ -329,7 +329,7 @@ mod path_tests {
     async fn outlines_fennel_forms_with_their_roles() -> crate::edit::Result<()> {
         let db = Database::open_in_memory().await?;
         let root = db
-            .import_tree(
+            .import(
                 r#"{:kind :fn :name "f" :params ["xs"] :children [
 {:kind :var :name "n" :children [{:kind :int :value 0}]}
 {:kind :each :names ["_" "v"] :children [

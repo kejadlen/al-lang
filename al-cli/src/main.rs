@@ -1,7 +1,6 @@
 mod edit;
 mod fennel;
 
-use clap::error::{ContextKind, ContextValue, ErrorKind};
 use clap::{Parser, Subcommand};
 use color_eyre::eyre::WrapErr;
 
@@ -25,7 +24,7 @@ enum Commands {
         #[arg(allow_negative_numbers = true)]
         value: i64,
     },
-    /// Print an entity's subtree as an export file: a header line, then a Fennel table literal
+    /// Print an entity's subtree as an export file, a Fennel table literal
     Export {
         /// The entity ID to export
         #[arg(allow_negative_numbers = true)]
@@ -96,49 +95,6 @@ enum Commands {
     Fennel(fennel::Command),
 }
 
-/// What to use instead of an insert command that went with Al's old node
-/// kinds, or `None` for any other name.
-///
-/// They are checked when clap finds no such subcommand, rather than kept
-/// as hidden subcommands, so a removed name costs nothing in the command
-/// list, and a later command that reuses one, as the Fennel `insert-let`
-/// reuses the old let's name, simply takes precedence and needs no entry.
-fn removed_command(name: &str) -> Option<&'static str> {
-    Some(match name {
-        "insert-operation" => {
-            "use insert-op, which takes Fennel's operators: = and not= for == and !=, and // for Al's flooring /"
-        }
-        "insert-function" => "use insert-fn, with --name to recurse and --body before the body IDs",
-        "insert-variable" => "a reference is now a symbol, so use insert-sym",
-        "insert-string-operation" => {
-            "use insert-op .. for .., a call to tostring (insert-sym tostring, then insert-call) for int->string, and for string->fennel, which Fennel lacks, a function that quotes with string.gsub as the compiler's string->fennel does"
-        }
-        "insert-index" => "use insert-dot LIST INDEX",
-        "insert-concat" => {
-            "Fennel has no ++, so build the new list with insert-each and a call to table.insert"
-        }
-        "insert-field" => "use insert-dot TABLE KEY, with KEY an insert-string of the field's name",
-        _ => return None,
-    })
-}
-
-/// Parses the command line, explaining a removed insert command by what
-/// replaces it, and exiting on any error as clap does.
-fn parse_cli() -> Cli {
-    let err = match Cli::try_parse() {
-        Ok(cli) => return cli,
-        Err(err) => err,
-    };
-    if err.kind() == ErrorKind::InvalidSubcommand
-        && let Some(ContextValue::String(name)) = err.get(ContextKind::InvalidSubcommand)
-        && let Some(instead) = removed_command(name)
-    {
-        eprintln!("error: `{name}` is gone, along with Al's old node kinds: {instead}");
-        std::process::exit(2);
-    }
-    err.exit()
-}
-
 fn parse_binding(s: &str) -> Result<(String, i64), String> {
     let (name, id) = s
         .split_once('=')
@@ -158,7 +114,7 @@ async fn main() -> color_eyre::Result<()> {
         .with_writer(std::io::stderr)
         .init();
 
-    let cli = parse_cli();
+    let cli = Cli::parse();
 
     let db_url = format!("sqlite:{}?mode=rwc", cli.db);
     let db = al_lib::db::Database::open(&db_url)

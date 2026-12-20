@@ -21,7 +21,7 @@ const PRINTER: Program = Program {
 
 /// Returns the text for the subtree rooted at `entity_id`.
 pub async fn show(db: &Database, entity_id: i64) -> Result<String> {
-    show_tree(&db.export_tree(entity_id).await?)
+    show_tree(&db.export(entity_id).await?)
 }
 
 /// Shows `tree`, a Fennel table in the shape `al export` prints. The result

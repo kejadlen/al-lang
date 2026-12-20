@@ -173,11 +173,7 @@ fn edit_programs_through_the_store_then_reseed() {
     };
     let head = copy.al_with_input(
         &["import", "-"],
-        &format!(
-            "{}\n{}",
-            al_lib::import::HEADER,
-            r#"{:kind ".." :children [{:kind :str :value "(len"} {:kind :str :value "gth "}]}"#
-        ),
+        r#"{:kind ".." :children [{:kind :str :value "(len"} {:kind :str :value "gth "}]}"#,
     );
     copy.al(&["set-child", parent, position, &head]);
     let exported = copy.al(&["export", &show]) + "\n";

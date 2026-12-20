@@ -746,7 +746,7 @@ mod tests {
 
     async fn setup() -> Database {
         let db = Database::open_in_memory().await.unwrap();
-        assert_eq!(db.import_tree(TREE).await.unwrap(), LET);
+        assert_eq!(db.import(TREE).await.unwrap(), LET);
         db
     }
 
@@ -754,10 +754,10 @@ mod tests {
     /// export literal in any layout.
     async fn assert_tree(db: &Database, id: i64, expected: &str) {
         let scratch = Database::open_in_memory().await.unwrap();
-        let want = scratch.import_tree(expected).await.unwrap();
+        let want = scratch.import(expected).await.unwrap();
         assert_eq!(
-            db.export_tree(id).await.unwrap(),
-            scratch.export_tree(want).await.unwrap()
+            db.export(id).await.unwrap(),
+            scratch.export(want).await.unwrap()
         );
     }
 
@@ -1143,13 +1143,13 @@ mod tests {
         let db = setup().await;
         db.set_value(ONE, "2").await?;
         db.set_op(PLUS, "*").await?;
-        let exported = db.export_tree(LET).await?;
+        let exported = db.export(LET).await?;
         assert!(exported.contains(r#"{:kind "*""#), "{exported}");
         assert!(exported.contains("{:kind :int :value 2}"), "{exported}");
         // The edited tree imports back unchanged.
         let copy = Database::open_in_memory().await?;
-        let root = copy.import_tree(&exported).await.unwrap();
-        assert_eq!(copy.export_tree(root).await?, exported);
+        let root = copy.import(&exported).await.unwrap();
+        assert_eq!(copy.export(root).await?, exported);
         Ok(())
     }
 
@@ -1334,7 +1334,7 @@ mod tests {
             db.set_names(f.each, &[]).await,
             Err(Error::Db(db::Error::EmptyEach))
         ));
-        let exported = db.export_tree(f.fn_).await?;
+        let exported = db.export(f.fn_).await?;
         assert!(
             exported.starts_with(
                 "{:kind :fn :params [\"p\" \"q?\"] :children [\n{:kind :let :names [\"tbl\"]"

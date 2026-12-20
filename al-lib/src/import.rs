@@ -5,17 +5,8 @@
 //! checks that data against the export format (see [`Database::export`]):
 //! every node kind, its fields, its child count, and its names. Only a tree
 //! that passes both is inserted, so a mistake in a large file leaves the
-//! store unchanged and the error names the line and column. Al's old node
-//! kinds (`op`, `strop`, `index`, `concat`, and `field`) are refused with
-//! the Fennel form to write instead; see [`removed_kind`].
-//!
-//! A file holds one tree after a [`HEADER`] line, which `al export` writes
-//! first and [`Database::import`] requires. Al's exports from before the
-//! Fennel subset have no header, and they used `fn`, `let`, and `var` with
-//! other meanings (a `let` whose names all saw each other, a `var` that
-//! was a reference), so the header is what keeps such a file from loading
-//! with a changed meaning. [`Database::import_tree`] and [`parse`] read a
-//! tree without the header.
+//! store unchanged and the error names the line and column. A file holds
+//! one tree.
 //!
 //! The reader accepts the subset of Fennel that the format needs, in any
 //! layout: `{}` tables with string keys (`:kind` or `"kind"`), `[]`
@@ -42,38 +33,11 @@ pub enum Error {
         column: usize,
         message: String,
     },
-    #[error(
-        "this file doesn't start with the line `{HEADER}`, so it isn't an `al export` file, and `al import` reads only those, not Fennel source. If it's an export from before the Fennel subset, this al can't load it, because its fn, let, and var nodes meant something else then (a let's names all saw each other, and a var was a reference). To port it, rewrite it in the Fennel-form kinds (`al help` lists their insert commands) and start it with that line. A tree written by hand needs the line too."
-    )]
-    MissingHeader,
-    #[error("this file is in al export format {0}, but this al reads only `{HEADER}`")]
-    OtherFormat(String),
     #[error(transparent)]
     Db(#[from] db::Error),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
-
-/// The first line of an export file, which [`Database::export`] writes
-/// and [`Database::import`] requires. Fennel reads it as a comment.
-///
-/// Al's exports from before the Fennel subset had no header, so its absence
-/// is how import refuses one, whose `fn`, `let`, and `var` nodes it would
-/// otherwise read with their new meaning. The number is for a later format
-/// change to bump; format 1 is the headerless one.
-pub const HEADER: &str = ";; al export format 2";
-
-/// Checks that `src` starts with [`HEADER`] on a line of its own.
-pub fn check_header(src: &str) -> Result<()> {
-    let first = src.split('\n').next().unwrap_or("");
-    if first == HEADER {
-        return Ok(());
-    }
-    match first.strip_prefix(";; al export format ") {
-        Some(version) => Err(Error::OtherFormat(version.to_string())),
-        None => Err(Error::MissingHeader),
-    }
-}
 
 /// One node read from an export, checked, with its children.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -140,18 +104,11 @@ impl Kind {
 
 impl Database {
     /// Inserts the tree in `src`, an export file as `al export` prints it,
-    /// starting with [`HEADER`], and returns the root's entity ID. Nodes
-    /// are inserted children first, left to right, as the `al insert-*`
-    /// commands would build them, so exporting the root gives back `src`
-    /// exactly when `src` came from `al export`.
+    /// and returns the root's entity ID. Nodes are inserted children first,
+    /// left to right, as the `al insert-*` commands would build them, so
+    /// exporting the root gives back `src` exactly when `src` came from
+    /// `al export`.
     pub async fn import(&self, src: &str) -> Result<i64> {
-        check_header(src)?;
-        self.import_tree(src).await
-    }
-
-    /// [`Database::import`] without the header check, for a tree that
-    /// isn't read from a file, such as [`Database::export_tree`]'s.
-    pub async fn import_tree(&self, src: &str) -> Result<i64> {
         let tree = parse(src)?;
         self.insert_tree(&tree).await
     }
@@ -551,61 +508,6 @@ impl Reader<'_> {
 
 const KINDS: &str = "int, bool, str, nil, sym, if, call, list, length, fn, let, do, local, var, set, each, for, table, \".\", or a Fennel operator such as \"+\"";
 
-/// Why `kind` is refused, with the Fennel form to write instead, when it
-/// is one of Al's old node kinds (or `==` or `!=`, Al's spellings of two
-/// operators); `None` for any other kind. `op` is the node's `:op` field,
-/// when it has one, so the message can name the one operator to use.
-///
-/// The old kinds had Al's semantics (an `al-` prefix on every name, a
-/// flooring `/`), so a tree that used them can't be read as Fennel forms
-/// without a decision only its author can make. The message says what to
-/// write, and the tree stays out of the store. Three old kinds, `fn`,
-/// `let`, and `var`, share their names with Fennel forms, so they aren't
-/// here: a file from before the Fennel subset is refused by its missing
-/// [`HEADER`] instead, and an old `var` reference by its missing value.
-pub fn removed_kind(kind: &str, op: Option<&str>) -> Option<String> {
-    const FORMS: &str = "{:kind \"+\" :children [...]}";
-    let operator = |op: &str| -> Option<String> {
-        let (fennel, why) = match op {
-            "==" => ("=", ", since Fennel spells == as ="),
-            "!=" => ("not=", ", since Fennel spells != as not="),
-            "/" => (
-                "//",
-                ", since Al's / floored and Fennel's / divides to a float",
-            ),
-            "+" | "-" | "*" | "<" | ">" | "<=" | ">=" => (op, ""),
-            _ => return None,
-        };
-        Some(format!(
-            "use the operator as the kind, here {{:kind \"{fennel}\" :children [...]}}{why}"
-        ))
-    };
-    let instead = match kind {
-        "==" | "!=" => {
-            let fennel = if kind == "==" { "=" } else { "not=" };
-            return Some(format!(
-                "unknown node kind :{kind}: Fennel spells it {fennel}, as in {{:kind \"{fennel}\" :children [...]}}"
-            ));
-        }
-        "op" => op.and_then(operator).unwrap_or_else(|| {
-            format!(
-                "use the operator as the kind, as in {FORMS}, with = and not= for == and !=, and // for Al's flooring /"
-            )
-        }),
-        "strop" => match op {
-            Some("..") => "use the operator as the kind, here {:kind \"..\" :children [...]}".to_string(),
-            Some("int->string") => "Fennel has no int->string, so call tostring: {:kind :call :children [{:kind :sym :name \"tostring\"} ...]}".to_string(),
-            Some("string->fennel") => "Fennel has no string->fennel, so define a function that quotes with string.gsub, as the compiler's own string->fennel does".to_string(),
-            _ => "use {:kind \"..\" ...} for .., a call to tostring for int->string, and a function using string.gsub (as the compiler's string->fennel) for string->fennel".to_string(),
-        },
-        "index" => "use \".\": {:kind \".\" :children [list index]}".to_string(),
-        "field" => "use \".\" with a :str key: {:kind \".\" :children [table {:kind :str :value \"name\"}]}".to_string(),
-        "concat" => "Fennel has no ++, so build a new list with each and table.insert, as in (let [out []] (each [_ x (ipairs a)] (table.insert out x)) (each [_ x (ipairs b)] (table.insert out x)) out)".to_string(),
-        _ => return None,
-    };
-    Some(format!("Al's `{kind}` node kind is gone: {instead}"))
-}
-
 /// The fields of one node table, consumed as the converter reads them.
 struct Fields<'a> {
     kind: String,
@@ -854,15 +756,6 @@ fn kind_of(located: &Located) -> Parsed<(Fields<'_>, Kind, bool)> {
                 },
                 "do" => Kind::Do,
                 "local" => Kind::Local(fields.parsed("name", binding)?),
-                // Al's old var was a reference, a :name with no children.
-                // A file that says it is in this format can still hold one
-                // when it was ported by hand, so say what it is now.
-                "var" if !fields.entries.iter().any(|(key, _, _)| *key == "children") => {
-                    return Located::error(
-                        kind_at,
-                        "a :var declares a variable, with a :name and its value as the one child; Al's old var, a reference with no value, is now a sym: {:kind :sym :name \"x\"}",
-                    );
-                }
                 "var" => Kind::Var(fields.parsed("name", binding)?),
                 "set" => Kind::Set,
                 "each" => {
@@ -881,15 +774,9 @@ fn kind_of(located: &Located) -> Parsed<(Fields<'_>, Kind, bool)> {
                 _ => match kind.parse::<Operator>() {
                     Ok(op) => Kind::Operator(op),
                     Err(()) => {
-                        let op = fields.take("op").and_then(|value| match &value.datum {
-                            Datum::Str(op) => Some(op.as_str()),
-                            _ => None,
-                        });
                         return Located::error(
                             kind_at,
-                            removed_kind(kind, op).unwrap_or_else(|| {
-                                format!("unknown node kind :{kind}: expected {KINDS}")
-                            }),
+                            format!("unknown node kind :{kind}: expected {KINDS}"),
                         );
                     }
                 },
@@ -1094,7 +981,7 @@ mod tests {
     async fn import_numbers_children_first() -> Result<()> {
         let db = Database::open_in_memory().await?;
         let root = db
-            .import_tree("{:kind \"+\" :children [{:kind :int :value 1} {:kind :int :value 2}]}")
+            .import("{:kind \"+\" :children [{:kind :int :value 1} {:kind :int :value 2}]}")
             .await?;
         assert_eq!(root, 3);
         assert_eq!(db.parents(1).await.unwrap(), [(3, 1)]);
@@ -1314,8 +1201,8 @@ mod tests {
     #[tokio::test]
     async fn imports_and_exports_trees_at_the_depth_limit() -> Result<()> {
         let db = Database::open_in_memory().await?;
-        let root = db.import_tree(&nested_lists(MAX_DEPTH / 2)).await?;
-        assert!(db.export_tree(root).await?.ends_with(&format!(
+        let root = db.import(&nested_lists(MAX_DEPTH / 2)).await?;
+        assert!(db.export(root).await?.ends_with(&format!(
             "{{:kind :int :value 1}}{}",
             "\n]}".repeat(MAX_DEPTH / 2)
         )));
@@ -1334,128 +1221,9 @@ mod tests {
     async fn a_bad_tree_inserts_nothing() -> Result<()> {
         let db = Database::open_in_memory().await?;
         let bad = "{:kind :list :children [{:kind :int :value 1} {:kind :sym :name \"2x\"}]}";
-        assert!(matches!(
-            db.import_tree(bad).await,
-            Err(Error::Syntax { .. })
-        ));
-        // An old kind deep in a tree is refused the same way.
-        let old = "{:kind :list :children [{:kind :int :value 1} {:kind :var :name \"x\"}]}";
-        assert!(matches!(
-            db.import_tree(old).await,
-            Err(Error::Syntax { .. })
-        ));
+        assert!(matches!(db.import(bad).await, Err(Error::Syntax { .. })));
         assert_eq!(entity_count(&db).await, 0);
         Ok(())
-    }
-
-    #[tokio::test]
-    async fn import_needs_the_header_that_export_writes() -> Result<()> {
-        let db = Database::open_in_memory().await?;
-        let tree = "{:kind :let :names [\"a\"] :children [{:kind :int :value 1} {:kind :sym :name \"a\"}]}";
-        // Without the header, a let reads as one from before the Fennel
-        // subset, however it is laid out, and nothing is inserted.
-        for src in [
-            tree.to_string(),
-            format!("\n{HEADER}\n{tree}"),
-            format!("; {tree}"),
-        ] {
-            assert!(
-                matches!(db.import(&src).await, Err(Error::MissingHeader)),
-                "{src}"
-            );
-        }
-        assert!(matches!(
-            db.import(&format!(";; al export format 3\n{tree}")).await,
-            Err(Error::OtherFormat(v)) if v == "3"
-        ));
-        assert_eq!(entity_count(&db).await, 0);
-
-        let root = db.import(&format!("{HEADER}\n{tree}")).await?;
-        let exported = db.export(root).await?;
-        assert_eq!(
-            exported,
-            format!("{HEADER}\n{}", db.export_tree(root).await?)
-        );
-        assert!(exported.starts_with(&format!("{HEADER}\n{{:kind :let ")));
-        let message = Error::MissingHeader.to_string();
-        assert!(
-            message.contains(
-                "so it isn't an `al export` file, and `al import` reads only those, not Fennel source"
-            ),
-            "{message}"
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn refuses_old_kinds_naming_the_fennel_form_to_use() {
-        let int = "{:kind :int :value 1}";
-        let two = format!("[{int} {int}]");
-        let cases: Vec<(String, &str)> = vec![
-            (
-                format!("{{:kind :op :op \"+\" :children {two}}}"),
-                "Al's `op` node kind is gone: use the operator as the kind, here {:kind \"+\" :children [...]}",
-            ),
-            (
-                format!("{{:kind :op :op \"==\" :children {two}}}"),
-                "here {:kind \"=\" :children [...]}, since Fennel spells == as =",
-            ),
-            (
-                format!("{{:kind :op :op \"!=\" :children {two}}}"),
-                "here {:kind \"not=\" :children [...]}, since Fennel spells != as not=",
-            ),
-            (
-                format!("{{:kind :op :op \"/\" :children {two}}}"),
-                "here {:kind \"//\" :children [...]}, since Al's / floored and Fennel's / divides to a float",
-            ),
-            (
-                format!("{{:kind :op :op \"%\" :children {two}}}"),
-                "as in {:kind \"+\" :children [...]}, with = and not= for == and !=, and // for Al's flooring /",
-            ),
-            (
-                format!("{{:kind :strop :op \"..\" :children {two}}}"),
-                "Al's `strop` node kind is gone: use the operator as the kind, here {:kind \"..\" :children [...]}",
-            ),
-            (
-                format!("{{:kind :strop :op \"int->string\" :children [{int}]}}"),
-                "Fennel has no int->string, so call tostring: {:kind :call :children [{:kind :sym :name \"tostring\"} ...]}",
-            ),
-            (
-                format!("{{:kind :strop :op \"string->fennel\" :children [{int}]}}"),
-                "Fennel has no string->fennel, so define a function that quotes with string.gsub",
-            ),
-            (
-                // Al's var was a reference, with no value.
-                "{:kind :var :name \"x\"}".to_string(),
-                "Al's old var, a reference with no value, is now a sym: {:kind :sym :name \"x\"}",
-            ),
-            (
-                format!("{{:kind :index :children {two}}}"),
-                "Al's `index` node kind is gone: use \".\": {:kind \".\" :children [list index]}",
-            ),
-            (
-                format!("{{:kind :field :name \"kind\" :children [{int}]}}"),
-                "Al's `field` node kind is gone: use \".\" with a :str key",
-            ),
-            (
-                format!("{{:kind :concat :children {two}}}"),
-                "Al's `concat` node kind is gone: Fennel has no ++, so build a new list with each and table.insert",
-            ),
-            (
-                format!("{{:kind \"==\" :children {two}}}"),
-                "unknown node kind :==: Fennel spells it =, as in {:kind \"=\" :children [...]}",
-            ),
-            (
-                format!("{{:kind \"!=\" :children {two}}}"),
-                "unknown node kind :!=: Fennel spells it not=",
-            ),
-        ];
-        for (src, needle) in &cases {
-            let (line, column, message) = syntax_error(src);
-            assert!(message.contains(needle), "{src}: {message}");
-            // The error points at the kind.
-            assert_eq!((line, column), (1, 8), "{src}: {message}");
-        }
     }
 
     #[test]
@@ -1719,7 +1487,7 @@ mod tests {
             (
                 "{:kind \"==\" :children []}".into(),
                 (1, 8),
-                "unknown node kind :==: Fennel spells it =",
+                "unknown node kind :==: expected int,",
             ),
             (
                 format!("{{:kind :fn :name 3 :params [] :children [{nil}]}}"),

@@ -93,25 +93,12 @@ The [node-kind contract](docs/plans/2026-12-18-bootstrap-design.md#contracts)
 gives each kind's `show` form, Fennel output, and `export` shape. The
 [tutorial](docs/tutorial.md) builds programs from them.
 
-### Files and databases
+### Files
 
-`al import` reads only the format that `al export` writes, which starts
-with the line `;; al export format 2`. It doesn't read Fennel source text,
-so a `.fnl` file of ordinary Fennel can't be imported. Build such a program
-with the insert commands, or write it in the export format.
-
-Databases and export files made before the Fennel subset won't load. Their
-`fn`, `let`, and `var` nodes meant something else: a `let`'s names all saw
-each other, and a `var` was a reference. An old export file has no header
-line, so `al import` refuses it, as it does any file without that line,
-Fennel source included. An old database has a schema version other
-than 2, so any command given it with `--db` fails before changing anything.
-The database error says it is from before the Fennel subset. The import error
-says the file isn't an `al export` file and tells the holder of an old export
-how to port it. To port a
-program, export it with the older `al` that made it, rewrite the export in
-the Fennel-form kinds, start it with the header line, and import it into a
-new database.
+`al import` reads only the format that `al export` writes. It doesn't read
+Fennel source text, so a `.fnl` file of ordinary Fennel can't be imported.
+Build such a program with the insert commands, or write it in the export
+format.
 
 ## Bootstrap
 

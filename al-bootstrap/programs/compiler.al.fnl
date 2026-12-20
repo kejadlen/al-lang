@@ -1,4 +1,3 @@
-;; al export format 2
 {:kind :do :children [
 {:kind :fn :name "map" :params ["f" "xs"] :children [
 {:kind :let :names ["ys"] :children [

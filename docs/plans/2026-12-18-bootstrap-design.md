@@ -235,11 +235,9 @@ that tooling built on `al-lib` generates.
 
 ### `export(entity_id: i64) -> Result<String>`
 
-Returns the subtree as an export file: the header line
-`;; al export format 2`, then the tree as a Fennel table literal. Fennel
-reads the header as a comment. This format is the input contract of the
-self-hosted compiler and of the show program. `export_tree` returns the
-tree without the header.
+Returns the subtree as an export file: the tree as a Fennel table literal.
+This format is the input contract of the self-hosted compiler and of the
+show program.
 
 Every node is a table with a `:kind`, the Fennel form it is. A kind that is
 a word is a keyword, such as `:each`. Any other kind is a quoted string,
@@ -280,7 +278,6 @@ keys use the escaping above. For example,
 `(let [double (fn [n] (* n 2))] (double 21))` exports as:
 
 ```fennel
-;; al export format 2
 {:kind :let :names ["double"] :children [
 ; double
 {:kind :fn :params ["n"] :children [
@@ -299,7 +296,7 @@ keys use the escaping above. For example,
 
 The layout keeps the diff of an edit to the nodes the edit touched. No
 line's text depends on where its node sits in the tree, so nothing is
-indented. After the header, each line is one of:
+indented. Each line is one of:
 
 - A leaf, such as `{:kind :int :value 2}`.
 - A node's head, ending in `:children [`, or the whole node when it has no
@@ -332,31 +329,6 @@ syntax that the format needs, in any layout: tables with string keys,
 sequences, strings, keywords, decimal integers, the smallest-integer
 subtraction, `true`, `false`, and `;` comments. It doesn't read Fennel
 source text, so an ordinary `.fnl` program can't be imported.
-
-The file's first line must be the header, `;; al export format 2`:
-
-- A file without the header is refused as an export from before the Fennel
-  subset. Its `fn`, `let`, and `var` nodes meant something else then: a
-  `let`'s names all saw each other, and a `var` was a reference. The error
-  says how to port it.
-- A header with another format number is refused, and the error names the
-  format this `al` reads.
-- A hand-written file needs the header too.
-
-Al's removed kinds (`op`, `strop`, `index`, `field`, and `concat`) fail at
-their `:kind`, and the error names the Fennel form to write instead. A
-`:var` with no value, which is Al's old reference, fails with an error saying
-that a reference is now a `sym`.
-
-### Databases
-
-The store sets SQLite's `PRAGMA user_version` to 2 when it creates a
-database's tables. Opening a database that has tables and any other version
-fails before anything is written, with an error saying that the database is
-from before the Fennel subset. Every `al` before the Fennel subset left the
-version at 0. The error says how to port the database: export each program
-with the older `al` that made it, rewrite the export in the Fennel-form
-kinds, start it with the header line, and import it into a new database.
 
 ### CLI
 
@@ -419,8 +391,7 @@ import, edit, export, `reseed`, and `bootstrap`. Import and the editing
 commands have their own tests in `al-lib/src` and `al-cli/tests/edit.rs`.
 `al-cli/tests/fennel.rs` builds programs from the node kinds with the insert
 commands, runs their compiled and shown text, and checks that the macro forms
-are refused. `al-cli/tests/old_formats.rs` checks that an export file and a
-database from before the Fennel subset are refused.
+are refused.
 
 ## Seed
 

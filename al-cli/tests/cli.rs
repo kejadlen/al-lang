@@ -565,11 +565,7 @@ fn awkward_strings_round_trip_through_compile_and_export() {
     let table = al_ok(db, &["export", &id]);
     assert_eq!(
         table,
-        format!(
-            "{}\n{}",
-            al_lib::import::HEADER,
-            r#"{:kind :str :value "say \"hi\"\\ \\n\nnext\009line"}"#
-        )
+        r#"{:kind :str :value "say \"hi\"\\ \\n\nnext\009line"}"#
     );
     let loaded = format!("(let [t {table}] (table.concat [(string.byte t.value 1 -1)] \",\"))");
     assert_eq!(run_fennel(loaded.as_bytes()), expected.join(","));
@@ -731,93 +727,6 @@ fn insert_list_kinds_reject_bad_input() {
         let output = al_with_db(db).args(&args).output().unwrap();
         assert!(!output.status.success(), "al {args:?} should fail");
     }
-}
-
-#[test]
-fn removed_insert_commands_name_their_replacement() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("test.db");
-    let db = db.to_str().unwrap();
-
-    for (command, args, replacement) in [
-        (
-            "insert-operation",
-            &["==", "1", "2"][..],
-            "use insert-op, which takes Fennel's operators: = and not= for == and !=, and // for Al's flooring /",
-        ),
-        (
-            "insert-function",
-            &["n", "--body", "1"][..],
-            "use insert-fn",
-        ),
-        (
-            "insert-variable",
-            &["x"][..],
-            "a reference is now a symbol, so use insert-sym",
-        ),
-        (
-            "insert-string-operation",
-            &["int->string", "1"][..],
-            "a call to tostring (insert-sym tostring, then insert-call) for int->string",
-        ),
-        ("insert-index", &["1", "2"][..], "use insert-dot LIST INDEX"),
-        (
-            "insert-concat",
-            &["1", "2"][..],
-            "Fennel has no ++, so build the new list with insert-each and a call to table.insert",
-        ),
-        (
-            "insert-field",
-            &["1", "kind"][..],
-            "use insert-dot TABLE KEY, with KEY an insert-string of the field's name",
-        ),
-    ] {
-        let output = al_with_db(db).arg(command).args(args).output().unwrap();
-        assert_eq!(output.status.code(), Some(2), "{command}");
-        let err = String::from_utf8_lossy(&output.stderr);
-        assert!(
-            err.starts_with(&format!(
-                "error: `{command}` is gone, along with Al's old node kinds: "
-            )),
-            "{command}: {err}"
-        );
-        assert!(err.contains(replacement), "{command}: {err}");
-    }
-    // The commands are refused before the database is opened.
-    assert!(!dir.path().join("test.db").exists());
-
-    // Any other unknown command gets clap's usual error.
-    let output = al_with_db(db).arg("insert-bogus").output().unwrap();
-    assert!(String::from_utf8_lossy(&output.stderr).contains("unrecognized subcommand"));
-}
-
-#[test]
-fn help_lists_no_old_insert_command() {
-    let output = al().arg("--help").output().unwrap();
-    assert!(output.status.success());
-    let help = String::from_utf8(output.stdout).unwrap();
-    for command in [
-        "insert-operation",
-        "insert-function",
-        "insert-variable",
-        "insert-string-operation",
-        "insert-index",
-        "insert-concat",
-        "insert-field",
-    ] {
-        assert!(
-            !help.contains(&format!("  {command} ")),
-            "{command}:\n{help}"
-        );
-    }
-    // The Fennel forms took the names fn, let, and var from them.
-    for command in ["insert-fn", "insert-let", "insert-var"] {
-        assert!(
-            help.contains(&format!("  {command} ")),
-            "{command}:\n{help}"
-        );
-    }
-    assert!(!help.contains("fennel-"), "{help}");
 }
 
 #[test]

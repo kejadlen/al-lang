@@ -49,11 +49,6 @@ pub enum Error {
     WrongLengthArity(usize),
     #[error("empty let: a let must bind at least one name")]
     EmptyLet,
-    #[error(
-        "this database was made by an al from before the Fennel subset, which this al doesn't support: its fn, let, and var nodes meant something else then (a let's names all saw each other, and a var was a reference). To port it, export each program with the older al that made it (`al --db FILE export ID`), rewrite the file in the Fennel-form kinds, start it with the line `{header}`, and import it into a new database.",
-        header = crate::import::HEADER
-    )]
-    BeforeFennelSubset,
     #[error("malformed node: entity {0} has the wrong number of children or names for its kind")]
     MalformedNode(i64),
 }
@@ -63,12 +58,6 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// For a node with no names.
 const NO_NAMES: &[&str] = &[];
 
-/// The schema's `PRAGMA user_version`. Every al before the Fennel subset
-/// left it at 0; this one sets it when it creates the tables and refuses a
-/// database with tables and any other version. 2 matches
-/// [`crate::import::HEADER`]'s format, though the two can change apart.
-pub const SCHEMA_VERSION: i64 = 2;
-
 pub struct Database {
     pub(crate) pool: SqlitePool,
 }
@@ -77,7 +66,6 @@ impl Database {
     pub async fn open(url: &str) -> Result<Self> {
         let pool = SqlitePool::connect(url).await?;
         let db = Self { pool };
-        db.check_schema_version().await?;
         db.create_schema().await?;
         Ok(db)
     }
@@ -85,39 +73,14 @@ impl Database {
     pub async fn open_in_memory() -> Result<Self> {
         let pool = SqlitePool::connect("sqlite::memory:").await?;
         let db = Self { pool };
-        db.check_schema_version().await?;
         db.create_schema().await?;
         Ok(db)
-    }
-
-    /// Refuses a database made by an al from before the Fennel subset.
-    ///
-    /// Such a database has tables and a `user_version` of 0, since no al
-    /// set one before [`SCHEMA_VERSION`]. Its tables can't simply be
-    /// ignored: the old `lets` table has the name the new let kind uses, so
-    /// its recursive lets would read as sequential ones. A database with no
-    /// tables is new, and [`Database::create_schema`] stamps it.
-    async fn check_schema_version(&self) -> Result<()> {
-        let version: i64 = sqlx::query_scalar("PRAGMA user_version")
-            .fetch_one(&self.pool)
-            .await?;
-        if version == SCHEMA_VERSION {
-            return Ok(());
-        }
-        let tables: i64 =
-            sqlx::query_scalar("SELECT count(*) FROM sqlite_master WHERE type = 'table'")
-                .fetch_one(&self.pool)
-                .await?;
-        if tables > 0 {
-            return Err(Error::BeforeFennelSubset);
-        }
-        Ok(())
     }
 
     /// Creates the tables in one transaction, so a new database file costs
     /// one sync, not one per table.
     async fn create_schema(&self) -> Result<()> {
-        sqlx::raw_sql(&format!(
+        sqlx::raw_sql(
             "PRAGMA foreign_keys = ON;
 
             BEGIN;
@@ -225,10 +188,8 @@ impl Database {
                 UNIQUE(entity_id, position)
             );
 
-            PRAGMA user_version = {SCHEMA_VERSION};
-
             COMMIT;",
-        ))
+        )
         .execute(&self.pool)
         .await?;
         Ok(())
@@ -630,37 +591,6 @@ mod tests {
                 "vars"
             ]
         );
-        Ok(())
-    }
-
-    /// A database with tables but no schema version, as every al before the
-    /// Fennel subset made, is refused before any table is created. A new
-    /// one is stamped with the version and opens again. (al-cli's
-    /// old_formats.rs opens a real one.)
-    #[tokio::test]
-    async fn open_refuses_a_database_from_before_the_fennel_subset() -> Result<()> {
-        let url = "sqlite:file:before-fennel?mode=memory&cache=shared";
-        let old = SqlitePool::connect(url).await?;
-        sqlx::raw_sql("CREATE TABLE lets (entity_id INTEGER PRIMARY KEY)")
-            .execute(&old)
-            .await?;
-        assert!(matches!(
-            Database::open(url).await,
-            Err(Error::BeforeFennelSubset)
-        ));
-        let tables: i64 = sqlx::query_scalar("SELECT count(*) FROM sqlite_master")
-            .fetch_one(&old)
-            .await?;
-        assert_eq!(tables, 1);
-
-        let url = "sqlite:file:after-fennel?mode=memory&cache=shared";
-        let new = Database::open(url).await?;
-        let version: i64 = sqlx::query_scalar("PRAGMA user_version")
-            .fetch_one(&new.pool)
-            .await?;
-        assert_eq!(version, SCHEMA_VERSION);
-        new.insert_literal(1).await?;
-        assert_eq!(Database::open(url).await?.insert_literal(2).await?, 2);
         Ok(())
     }
 

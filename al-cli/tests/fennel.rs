@@ -223,24 +223,20 @@ fn import_refuses_macro_forms_with_a_line_and_column() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("a.db");
     let db = db.to_str().unwrap();
-    let header = al_lib::import::HEADER;
-    let src = format!(
-        "{header}\n{{:kind :call :children [\n{{:kind :sym :name \"import-macros\"}}\n{{:kind :str :value \"m\"}}\n]}}"
-    );
-    let output = import(db, &src);
+    let src = "{:kind :call :children [\n{:kind :sym :name \"import-macros\"}\n{:kind :str :value \"m\"}\n]}";
+    let output = import(db, src);
     assert!(!output.status.success());
     let err = String::from_utf8(output.stderr).unwrap();
     assert!(
         err.contains(
-            "line 3, column 19: `import-macros` is a Fennel macro form, and Al has no macros"
+            "line 2, column 19: `import-macros` is a Fennel macro form, and Al has no macros"
         ),
         "{err}"
     );
-    let src =
-        format!("{header}\n{{:kind :fn :name \"macro\" :params [] :children [{{:kind :nil}}]}}");
-    let err = String::from_utf8(import(db, &src).stderr).unwrap();
+    let src = "{:kind :fn :name \"macro\" :params [] :children [{:kind :nil}]}";
+    let err = String::from_utf8(import(db, src).stderr).unwrap();
     assert!(
-        err.contains("line 2, column 18: `macro` is a Fennel macro form"),
+        err.contains("line 1, column 18: `macro` is a Fennel macro form"),
         "{err}"
     );
     // A failed import leaves the store empty.
@@ -440,8 +436,8 @@ fn edit_commands_change_fennel_forms_in_place() {
     // Make the function anonymous, then name it again.
     al_ok(db, &["set-name", &root]);
     let exported = al_ok(db, &["export", &root]);
-    let anonymous = format!("{}\n{{:kind :fn :params [\"xs\"]", al_lib::import::HEADER);
-    assert!(exported.starts_with(&anonymous), "{exported}");
+    let anonymous = "{:kind :fn :params [\"xs\"]";
+    assert!(exported.starts_with(anonymous), "{exported}");
     al_ok(db, &["set-name", &root, "total-of"]);
     let err = al_err(db, &["set-name", &root, "macro"]);
     assert!(err.contains("Al has no macros"), "{err}");

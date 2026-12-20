@@ -267,7 +267,6 @@ which prints the tree as a Fennel table, escapes it for you:
 $ al --db text.db insert-string 'say "hi"'
 6
 $ al --db text.db export 6
-;; al export format 2
 {:kind :str :value "say \"hi\""}
 ```
 
@@ -340,7 +339,6 @@ Export the table to see how the tree looks as data:
 
 ```
 $ al --db lists.db export 10
-;; al export format 2
 {:kind :table :keys ["x" "y"] :children [
 ; "x"
 {:kind :int :value 3}

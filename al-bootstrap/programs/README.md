@@ -1,9 +1,8 @@
 # Al programs
 
 The Al programs that Al's tools run. Each file is the program's source, in
-the form `al export` prints: the header line `;; al export format 2`, then
-one Fennel table literal per node, one node per line and no indentation,
-which `al import` loads into a database.
+the form `al export` prints: one Fennel table literal per node, one node per
+line and no indentation, which `al import` loads into a database.
 
 - `compiler.al.fnl` is the compiler. `../seed.fnl` is this program compiled
   by itself, and `al compile` runs it.
@@ -15,9 +14,7 @@ checks that the seed and `show.fnl` are what they compile to. Both generated
 files are checked in, so edit a program, then regenerate them with
 `just reseed`.
 
-The only comments in the files are the ones `al export` generates: the
-header, which `al import` requires (a file without it, such as an export from before the Fennel subset
-has none, so it is refused rather than read with a changed meaning),
+The only comments in the files are the ones `al export` generates:
 `; NAME` before each value of a let, `; in` before its body, and the key,
 such as `; "do"`, before each value of a table. Hand-written
 comments aren't kept, because an edit ends by exporting over the file, which
@@ -99,7 +96,7 @@ Pick the command by what the change is:
   named `fn` or a `local`, placed before the forms that use it.
 - A subtree swapped for another: `set-child PARENT POSITION CHILD` or
   `replace OLD NEW`. Build the new subtree first with the `insert-*`
-  commands, or write it in export form, starting with the header line, and
+  commands, or write it in export form, and
   load it with `al import FILE` (`-` reads stdin). This is also how to
   change a node's kind or rewrite a whole function.
 
@@ -143,9 +140,7 @@ Commit the source with the regenerated `seed.fnl` and `show.fnl`.
 
 ## How the programs are written
 
-Both programs are written in the Fennel-form kinds, and neither handles
-Al's original kinds, which the store no longer accepts (a test checks
-both), so `al show` prints each as the Fennel it compiles to. Each is one
+`al show` prints each program as the Fennel it compiles to. Each is one
 top-level `do`: a definition per form, `(fn name [params] ...)` or
 `(local name value)`, and the program's function as the last expression. A
 named `fn` binds its name for the forms after it, as Fennel's `fn`

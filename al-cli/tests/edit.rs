@@ -1,6 +1,5 @@
 //! `al import`, `al tree`, `al parents`, and the edit commands, end to end.
 
-use al_lib::import::HEADER;
 use std::io::Write;
 use std::process::{Command, Output, Stdio};
 
@@ -179,28 +178,14 @@ fn import_reports_where_a_file_is_wrong() {
     let file = dir.path().join("bad.fnl");
     std::fs::write(
         &file,
-        format!("{HEADER}\n{{:kind :list\n :children [{{:kind :int :value 1}}\n            {{:kind :sym :name \"2x\"}}]}}\n"),
+        "{:kind :list\n :children [{:kind :int :value 1}\n            {:kind :sym :name \"2x\"}]}\n",
     )
     .unwrap();
     let path = file.to_str().unwrap();
     let err = al_err(&db, &["import", path]);
     assert!(err.contains(&format!("couldn't import {path}")), "{err}");
     assert!(
-        err.contains("line 4, column 31: invalid symbol \"2x\""),
-        "{err}"
-    );
-
-    // An old Al kind names the Fennel form to write instead.
-    std::fs::write(
-        &file,
-        format!("{HEADER}\n{{:kind :list\n :children [{{:kind :op :op \"==\"\n             :children [{{:kind :int :value 1}} {{:kind :int :value 1}}]}}]}}\n"),
-    )
-    .unwrap();
-    let err = al_err(&db, &["import", path]);
-    assert!(
-        err.contains(
-            "line 3, column 20: Al's `op` node kind is gone: use the operator as the kind, here {:kind \"=\" :children [...]}, since Fennel spells == as ="
-        ),
+        err.contains("line 3, column 31: invalid symbol \"2x\""),
         "{err}"
     );
     // Nothing was inserted.
@@ -212,11 +197,10 @@ fn import_reports_where_a_file_is_wrong() {
     assert!(err.contains(&format!("couldn't read {missing}")), "{err}");
 }
 
-/// Imports `src`, a tree, from a file with the export header, and returns
-/// the root's ID.
+/// Imports `src`, a tree, from a file, and returns the root's ID.
 fn import(db: &str, src: &str) -> String {
     let file = format!("{db}.import.fnl");
-    std::fs::write(&file, format!("{HEADER}\n{src}")).unwrap();
+    std::fs::write(&file, src).unwrap();
     al_ok(db, &["import", &file])
 }
 
@@ -287,7 +271,7 @@ fn edit_commands_change_fields_and_children() {
     al_ok(&db, &["set-value", &s, "-not a flag"]);
     assert_eq!(
         al_ok(&db, &["export", &s]),
-        format!("{HEADER}\n{}", r#"{:kind :str :value "-not a flag"}"#)
+        r#"{:kind :str :value "-not a flag"}"#
     );
 }
 
