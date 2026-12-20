@@ -21,8 +21,13 @@
               pkgs.rust-analyzer
               pkgs.cargo-llvm-cov
               pkgs.just
-              pkgs.lua5_4
-              pkgs.lua54Packages.fennel
+              # Lua with the modules the Al programs require: fennel, and
+              # lsqlite3 for the store. withPackages wraps `lua` and
+              # `fennel` so that both find the modules.
+              (pkgs.lua5_4.withPackages (ps: [
+                ps.fennel
+                ps.lsqlite3
+              ]))
             ];
 
             # Without rustup's llvm-tools, cargo-llvm-cov needs the LLVM that rustc was built with.
