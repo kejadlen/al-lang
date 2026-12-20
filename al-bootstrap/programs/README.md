@@ -16,7 +16,7 @@ files are checked in, so edit a program, then regenerate them with
 `just reseed`.
 
 The only comments in the files are the ones `al export` generates: the
-header, which `al import` requires (an export from before the Fennel subset
+header, which `al import` requires (a file without it, such as an export from before the Fennel subset
 has none, so it is refused rather than read with a changed meaning),
 `; NAME` before each value of a let, `; in` before its body, and the key,
 such as `; "do"`, before each value of a table. Hand-written

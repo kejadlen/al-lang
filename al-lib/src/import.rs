@@ -43,9 +43,9 @@ pub enum Error {
         message: String,
     },
     #[error(
-        "this file doesn't start with the line `{HEADER}` that `al export` writes, so it's an export from before the Fennel subset, which this al doesn't support. Its fn, let, and var nodes meant something else then: a let's names all saw each other, and a var was a reference. To port it, rewrite it in the Fennel-form kinds (`al help` lists their insert commands) and start it with that line. A tree written by hand needs the line too."
+        "this file doesn't start with the line `{HEADER}`, so it isn't an `al export` file, and `al import` reads only those, not Fennel source. If it's an export from before the Fennel subset, which this al doesn't support: its fn, let, and var nodes meant something else then (a let's names all saw each other, and a var was a reference). To port it, rewrite it in the Fennel-form kinds (`al help` lists their insert commands) and start it with that line. A tree written by hand needs the line too."
     )]
-    BeforeFennelSubset,
+    MissingHeader,
     #[error("this file is in al export format {0}, but this al reads only `{HEADER}`")]
     OtherFormat(String),
     #[error(transparent)]
@@ -58,7 +58,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// and [`Database::import`] requires. Fennel reads it as a comment.
 ///
 /// Al's exports from before the Fennel subset had no header, so its absence
-/// is how import knows one, whose `fn`, `let`, and `var` nodes it would
+/// is how import refuses one, whose `fn`, `let`, and `var` nodes it would
 /// otherwise read with their new meaning. The number is for a later format
 /// change to bump; format 1 is the headerless one.
 pub const HEADER: &str = ";; al export format 2";
@@ -71,7 +71,7 @@ pub fn check_header(src: &str) -> Result<()> {
     }
     match first.strip_prefix(";; al export format ") {
         Some(version) => Err(Error::OtherFormat(version.to_string())),
-        None => Err(Error::BeforeFennelSubset),
+        None => Err(Error::MissingHeader),
     }
 }
 
@@ -1360,7 +1360,7 @@ mod tests {
             format!("; {tree}"),
         ] {
             assert!(
-                matches!(db.import(&src).await, Err(Error::BeforeFennelSubset)),
+                matches!(db.import(&src).await, Err(Error::MissingHeader)),
                 "{src}"
             );
         }
@@ -1377,10 +1377,10 @@ mod tests {
             format!("{HEADER}\n{}", db.export_tree(root).await?)
         );
         assert!(exported.starts_with(&format!("{HEADER}\n{{:kind :let ")));
-        let message = Error::BeforeFennelSubset.to_string();
+        let message = Error::MissingHeader.to_string();
         assert!(
             message.contains(
-                "it's an export from before the Fennel subset, which this al doesn't support"
+                "so it isn't an `al export` file, and `al import` reads only those, not Fennel source"
             ),
             "{message}"
         );

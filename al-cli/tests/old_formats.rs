@@ -73,7 +73,11 @@ fn an_export_from_before_the_fennel_subset_is_refused() {
         "{err}"
     );
     assert!(
-        err.contains("it's an export from before the Fennel subset, which this al doesn't support"),
+        err.contains(
+            "so it isn't an `al export` file, and `al import` reads only those, not Fennel source"
+        ) && err.contains(
+            "If it's an export from before the Fennel subset, which this al doesn't support"
+        ),
         "{err}"
     );
     assert!(err.contains(al_lib::import::HEADER), "{err}");
@@ -164,4 +168,22 @@ fn a_new_database_opens_again() {
         al_ok(db, &["export", &one]).lines().last(),
         Some("{:kind :int :value 1}")
     );
+}
+
+#[test]
+fn fennel_source_is_refused_as_not_an_export() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("new.db");
+    let db = db.to_str().unwrap();
+    let file = dir.path().join("plain.fnl");
+    std::fs::write(&file, "(+ 1 2)\n").unwrap();
+    let err = al_err(db, &["import", file.to_str().unwrap()]);
+    assert!(
+        err.contains(
+            "so it isn't an `al export` file, and `al import` reads only those, not Fennel source"
+        ),
+        "{err}"
+    );
+    assert!(err.contains(al_lib::import::HEADER), "{err}");
+    assert_eq!(al_ok(db, &["insert-nil"]), "1");
 }

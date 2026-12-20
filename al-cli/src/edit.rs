@@ -21,9 +21,9 @@ pub enum Command {
     /// Insert a tree from an `al export` file and print the root's entity ID
     ///
     /// The file must start with the line `;; al export format 2`, as `al
-    /// export` writes it. An export from before the Fennel subset has no
-    /// such line and is refused, since its fn, let, and var nodes meant
-    /// something else.
+    /// export` writes it. A file without it, such as Fennel source or an
+    /// export from before the Fennel subset (its fn, let, and var nodes
+    /// meant something else), is refused.
     Import {
         /// The file to read, or `-` for stdin
         file: String,

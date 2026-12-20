@@ -103,9 +103,12 @@ with the insert commands, or write it in the export format.
 Databases and export files made before the Fennel subset won't load. Their
 `fn`, `let`, and `var` nodes meant something else: a `let`'s names all saw
 each other, and a `var` was a reference. An old export file has no header
-line, so `al import` refuses it. An old database has a schema version other
+line, so `al import` refuses it, as it does any file without that line,
+Fennel source included. An old database has a schema version other
 than 2, so any command given it with `--db` fails before changing anything.
-Both errors say the file is from before the Fennel subset. To port a
+The database error says it is from before the Fennel subset. The import error
+says the file isn't an `al export` file and tells the holder of an old export
+how to port it. To port a
 program, export it with the older `al` that made it, rewrite the export in
 the Fennel-form kinds, start it with the header line, and import it into a
 new database.
