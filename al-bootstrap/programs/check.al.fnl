@@ -1843,7 +1843,16 @@
 ]}
 ]}
 ]}
-{:kind :fn :params ["tree"] :children [
+{:kind :fn :params ["tree" "node-only"] :children [
+{:kind :if :children [
+{:kind :sym :name "node-only"}
+{:kind :or :children [
+{:kind :call :children [
+{:kind :sym :name "own-error"}
+{:kind :sym :name "tree"}
+]}
+{:kind :str :value ""}
+]}
 {:kind :or :children [
 {:kind :call :children [
 {:kind :sym :name "check-node"}
@@ -1852,6 +1861,7 @@
 {:kind :list :children []}
 ]}
 {:kind :str :value ""}
+]}
 ]}
 ]}
 ]}

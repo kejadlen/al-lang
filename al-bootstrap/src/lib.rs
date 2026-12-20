@@ -14,10 +14,9 @@
 //! programs in `examples.fnl`, and that the checker accepts every program.
 //!
 //! The CLI (`bin/al`) runs these programs itself now, through the store
-//! program; [`compile`], [`show`], [`export`], and [`outline`] remain as the
-//! harness for the program tests, which build trees through al-lib, until
-//! those tests move to Fennel. [`check`] is still what `al-rust import`
-//! runs.
+//! program; [`compile`], [`show`], [`check`], [`export`], and [`outline`]
+//! remain as the harness for the program tests, which build trees through
+//! al-lib, until those tests move to Fennel.
 //!
 //! They live here rather than in al-lib because they embed generated
 //! programs, and al-lib holds the store they read from: al-cli depends on

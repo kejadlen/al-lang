@@ -28,9 +28,9 @@ Inspired by Unison's content-addressed code storage.
 - The toolchain is moving out of Rust into Al. The `al` command
   (`bin/al`) is an Al program run under `fennel`, which reads the store
   through an Al store program on `lsqlite3` and runs the compiler, show,
-  check, export, and outline programs. Commands not yet moved, the inserts,
-  `import`, and the edits, go to the Rust binary `al-rust`, until Rust goes
-  away; see the [checker](docs/plans/2026-12-20-checker-design.md),
+  check, export, and outline programs. It reads and writes the store itself,
+  `import` and the inserts included. The edits, not yet moved, go to the
+  Rust binary `al-rust`, until Rust goes away; see the [checker](docs/plans/2026-12-20-checker-design.md),
   [export and outline](docs/plans/2026-12-20-export-outline-design.md), and
   [phase B](docs/plans/2026-12-20-phase-b-design.md) designs
 - Programs are store data. The Al programs are kept as checked-in
@@ -105,11 +105,14 @@ Fennel source text, so a `.fnl` file of ordinary Fennel can't be imported.
 Build such a program with the insert commands, or write it in the export
 format.
 
-Before inserting anything, `al import` runs the checker, an Al program, on
-the tree, so it needs `fennel` on `PATH`. The checker holds the rules for a
-valid tree: node kinds, fields, child counts, symbols, and the refused macro
-forms. An error names the path from the root to the node it is about, as
-`al path` prints it:
+`al import` reads the file with Fennel's reader, which doesn't run it, and
+refuses anything but tables, sequences, strings, integers, and booleans.
+Before inserting anything, it runs the checker, an Al program, on the tree.
+The checker holds the rules for a valid tree: node kinds, fields, child
+counts, symbols, and the refused macro forms. The insert commands run the
+same checker on the one node they make, so their errors read the same. An
+import error names the path from the root to the node it is about, as `al
+path` prints it:
 
 ```
 invalid symbol "2x": each field starts with a letter or _ ...
@@ -119,10 +122,7 @@ do
       2 body: sym
 ```
 
-`al import` refuses a file whose tree is more than 64 nodes deep, since the
-checker gets the file as Fennel source and Lua's parser limits how deeply
-table constructors nest. The compiler is about 30 deep. Commands that read
-the store, such as `al export`, have no limit.
+A file inserts whole or not at all.
 
 ## Bootstrap
 
@@ -137,7 +137,7 @@ of that compiler, compiled to Fennel by itself. The pieces are:
   `store.fnl`, and `cli.fnl` are the show program, the checker, the export
   program, the outline program, the store, and the CLI, compiled by the seed.
   `bin/al` runs the CLI (through `al-bootstrap/run-cli.fnl`), which
-  `require`s the others; `al-rust` embeds the checker for `al import`.
+  `require`s the others.
   `fennel` is therefore required at runtime; without it, `al` fails and says
   so.
 - `al-bootstrap/programs/compiler.al.fnl` is the compiler's source, an Al
@@ -184,9 +184,7 @@ program's source in `al-bootstrap/programs` leaves them stale, and
    gives up after five rounds. Then it compiles the other programs with the
    new seed into `al-bootstrap/show.fnl` and the rest.
 3. Run `just bootstrap` to confirm, and commit the source with the generated
-   files. `bin/al` reads them as they are, but `al-rust` embeds
-   `check.fnl`, so rebuild it (`just bootstrap` does) before importing with
-   a changed checker. A change to what a program
+   files, which `bin/al` reads as they are. A change to what a program
    prints also changes the text that the tests expect, so run `just test`
    too.
 

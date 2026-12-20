@@ -9,13 +9,13 @@ line and no indentation, which `al import` loads into a database.
 - `show.al.fnl` is the show program. `../show.fnl` is this program compiled
   by the seed, and `al show` runs it.
 - `check.al.fnl` is the checker. `../check.fnl` is this program compiled by
-  the seed, and `al import` runs it.
+  the seed, and `al import` and the insert commands run it.
 - `export.al.fnl` is the export program. `../export.fnl` is this program
   compiled by the seed, and `al export` runs it.
 - `outline.al.fnl` is the outline program. `../outline.fnl` is this program
   compiled by the seed, and `al tree` and `al path` run it.
-- `store.al.fnl` is the store: it opens a database with `lsqlite3`, and
-  loads trees, parents, and chains from it. `../store.fnl` is this program
+- `store.al.fnl` is the store: it opens a database with `lsqlite3`, loads
+  trees, parents, and chains from it, and inserts trees into it. `../store.fnl` is this program
   compiled by the seed.
 - `cli.al.fnl` is the CLI, the `al` command. `../cli.fnl` is this program
   compiled by the seed, and `bin/al` runs it.
@@ -227,7 +227,9 @@ laid out as the compiler's dispatch is.
 ## The checker
 
 The program's value is a function of one tree, in the shape `al export`
-prints, that returns `""` when the tree is valid. Otherwise it returns the
+prints, that returns `""` when the tree is valid. Given `true` as a second
+argument, it checks the root alone, its children needing only a `:kind`,
+and returns the message with no path; the insert commands use this. Otherwise it returns the
 first error: a message, a newline, and the path from the root to the node,
 one line per node as `al path` prints them without IDs. It checks a node's
 own fields and child count before its children, and the children in order,
@@ -236,8 +238,8 @@ rules and their messages are in the
 [checker design](../../docs/plans/2026-12-20-checker-design.md#the-checker).
 
 Fennel reads `[]` and `{}` as the same empty table, so `sequence?` calls a
-table a sequence when its keys are exactly 1 to n. The reader in Rust has
-already refused duplicate keys, which a Lua table can't hold.
+table a sequence when its keys are exactly 1 to n. `al import` has already
+refused duplicate keys, which a Lua table can't hold.
 
 Its definitions: `quote-string` (the shared `string->fennel` under another
 name), the tables of macro forms, special forms, literals, operator
@@ -281,12 +283,17 @@ programs, which Fennel finds on the path that `bin/al` gives it.
 The store's value is a table of functions: `open` connects to a database
 file and creates the tables it lacks, and `load`, `parents`, and `chains`
 read it, as `al-lib` does, with the same error messages. `load` builds the
-tree from rows, so it has no depth limit.
+tree from rows, so it has no depth limit. `refs` gives the kinds of stored
+entities, for a new node's children, and `insert` writes a checked tree in
+one transaction, children first, reusing any node that has an `:id`.
 
 The CLI's value is a function of the command line that returns the exit
-code. It runs `export`, `tree`, `path`, `parents`, `compile`, and `show`,
-and hands anything else, including a command line it can't parse, to
-`al-rust` with the same arguments, so clap reports usage errors.
+code. It runs `export`, `tree`, `path`, `parents`, `compile`, `show`,
+`import`, and the `insert-*` commands, and hands anything else, including a
+command line it can't parse, to `al-rust` with the same arguments, so clap
+reports usage errors. `import` reads its file with `fennel.parser` and
+`plain` turns the forms into data; each insert command builds its node with
+`refs` as the children and checks it with the checker's one-node mode.
 
 ## The shared helpers
 

@@ -114,8 +114,9 @@ fn insert_op_wrong_arity_fails() {
         .unwrap();
     assert!(!output.status.success());
     assert!(
-        String::from_utf8_lossy(&output.stderr)
-            .contains("wrong arity: `+` takes at least 2 operands, got 1")
+        String::from_utf8_lossy(&output.stderr).contains(
+            "a :+ node has at least 2 children (the operands), but this one has 1 children"
+        )
     );
 }
 

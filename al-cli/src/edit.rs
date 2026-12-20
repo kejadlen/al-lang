@@ -10,11 +10,8 @@
 //! al --db x.db export "$root" > program.fnl
 //! ```
 
-use std::io::Read;
-
 use al_lib::db::Database;
 use clap::Subcommand;
-use color_eyre::eyre::WrapErr;
 
 #[derive(Subcommand)]
 pub enum Command {
@@ -140,31 +137,9 @@ fn strs(v: &[String]) -> Vec<&str> {
     v.iter().map(String::as_str).collect()
 }
 
-/// Reads `src`, checks it with the checker, and inserts it, returning the
-/// root's ID. The store is unchanged when reading or checking fails.
-async fn import(db: &Database, src: &str) -> color_eyre::Result<i64> {
-    let data = al_lib::import::read(src)?;
-    al_bootstrap::check::check(&data)?;
-    Ok(db.insert(&data).await?)
-}
-
 pub async fn run(db: &Database, command: Command) -> color_eyre::Result<()> {
     match command {
-        Command::Import { file } => {
-            let src = if file == "-" {
-                let mut src = String::new();
-                std::io::stdin()
-                    .read_to_string(&mut src)
-                    .wrap_err("couldn't read stdin")?;
-                src
-            } else {
-                std::fs::read_to_string(&file).wrap_err_with(|| format!("couldn't read {file}"))?
-            };
-            let id = import(db, &src)
-                .await
-                .wrap_err_with(|| format!("couldn't import {file}"))?;
-            println!("{id}");
-        }
+        Command::Import { .. } => crate::moved_to_al("import")?,
         Command::Tree { .. } => crate::moved_to_al("tree")?,
         Command::Path { .. } => crate::moved_to_al("path")?,
         Command::Parents { .. } => crate::moved_to_al("parents")?,

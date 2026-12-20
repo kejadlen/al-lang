@@ -131,3 +131,68 @@ to delete `load.rs` then.)
 
 The checker accepts `(set (. (. t i) k) v)`, but Fennel refuses it: in a
 `set` of a `.`, the table must be a symbol. The checker should refuse it.
+
+## B2 contracts
+
+### Scope, as found at B2
+
+B2 can't delete all that the steps table says. `edit.rs` stays until B3 and
+uses `symbol.rs`, `operator.rs`, `distinct_bindings`, and
+`check_set_target`; the program tests in `al-bootstrap/tests` build their
+trees with al-lib's `import`, as they use `load.rs`. So B2 moves the
+commands and the rules, and the Rust goes later:
+
+- `al import` and every `insert-*` command run in Al. Their Rust arms
+  become `moved_to_al`, kept for `--help` and argument errors as in B1.
+- The checks in `db.rs` that `edit.rs` doesn't share go, with their tests,
+  so its `insert_*` functions only write rows, for the test harness.
+- `symbol.rs` and `operator.rs` go at B3 with `edit.rs`; `import.rs` and
+  `al-bootstrap/src/check.rs` go at B4 with the harness that uses them.
+
+### The checker
+
+Its value takes an optional second argument. `(check tree true)` checks the
+root alone: its fields, its child count, and, for a `set`, its target's
+kind. Each child needs only a `:kind`, and the children aren't checked. It
+returns `""` or the message alone, with no path, since the path would hold
+only the node. `(check tree)` is unchanged.
+
+### The store
+
+```fennel
+(store.refs s ids)    ; [{:id ID :kind KIND} ...] for existing entities;
+                      ; a missing one raises "nonexistent child entity: ID"
+(store.insert s tree) ; the root's ID
+```
+
+`insert` takes a checked tree. A node with an `:id` is an existing entity
+and is used as it is; every other node is inserted, children first and left
+to right, as the Rust import numbered them. The whole tree goes in one
+transaction, so a failure inserts nothing.
+
+### The CLI
+
+- `import FILE` (`-` for stdin) reads the file with `fennel.parser`, which
+  doesn't evaluate it, and converts the forms to plain data: tables with
+  string keys, sequences, strings, numbers, booleans, and the smallest
+  integer's `(- -9223372036854775807 1)`. Any other form, a repeated key,
+  and a file of other than one form are errors. Then it checks the whole
+  tree, inserts it, and prints the root's ID. Errors read `couldn't read
+  FILE` and `couldn't import FILE: MESSAGE`, the message followed by the
+  checker's path when the checker refused it.
+- Each `insert-*` command parses its arguments as clap does for the forms
+  that `al help` documents, builds the node with `refs` as its children,
+  checks it with `(check node true)`, inserts it, and prints its ID. A
+  command line it can't parse goes to `al-rust`, so clap reports the usage
+  error. `insert-op` takes Fennel's operators and `length`, which builds the
+  `length` kind.
+
+Messages come from the checker, so an insert command's errors now read as
+import's do.
+
+### Tests
+
+The `al-cli/tests` already run the insert commands and `import` through
+`bin/al`. `al-bootstrap/tests/fennel` gains `insert.fnl` for the store's
+writes and the checker's one-node mode. The `db.rs` tests of the removed
+checks go; the CLI tests cover the same refusals.

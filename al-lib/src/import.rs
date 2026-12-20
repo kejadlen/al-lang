@@ -2,11 +2,12 @@
 //!
 //! [`read`] turns the text into plain data (tables, sequences, strings,
 //! integers, booleans) and refuses anything else, so the text it accepts is
-//! safe to hand to Fennel. That is how `al import` works: it reads a file,
-//! runs the checker (`al-bootstrap/programs/check.al.fnl`) on the [`Data`],
-//! and only then calls [`Database::insert`]. The checker holds the rules
-//! for a valid tree. This module knows only enough of the format to insert
-//! a tree that passed them, and calls anything else a [`Error::MalformedTree`].
+//! safe to hand to Fennel. `al import` runs in the Al CLI now; this module
+//! remains as the program tests' way to build trees, until they move to
+//! Fennel. The checker (`al-bootstrap/programs/check.al.fnl`) holds the
+//! rules for a valid tree, and [`Database::insert`] doesn't check them, so
+//! insert only trees that passed it. This module knows only enough of the
+//! format to insert one, and calls anything else a [`Error::MalformedTree`].
 //!
 //! The reader accepts the subset of Fennel that the format needs, in any
 //! layout: `{}` tables with string keys (`:kind` or `"kind"`), `[]`

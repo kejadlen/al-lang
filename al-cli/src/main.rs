@@ -132,40 +132,18 @@ async fn main() -> color_eyre::Result<()> {
         .wrap_err_with(|| format!("couldn't open {}", cli.db))?;
 
     match cli.command {
-        Commands::InsertLiteral { value } => {
-            let id = db.insert_literal(value).await?;
-            println!("{}", id);
-        }
+        Commands::InsertLiteral { .. } => moved_to_al("insert-literal")?,
         Commands::Export { .. } => moved_to_al("export")?,
         Commands::Compile { .. } => moved_to_al("compile")?,
         Commands::Show { .. } => moved_to_al("show")?,
-        Commands::InsertBool { value } => {
-            let bool_value = value.parse::<bool>()?;
-            let id = db.insert_bool(bool_value).await?;
-            println!("{}", id);
-        }
-        Commands::InsertIf { children } => {
-            let id = db.insert_if_branches(&children).await?;
-            println!("{}", id);
-        }
-        Commands::InsertCall { callee, args } => {
-            let id = db.insert_call(callee, &args).await?;
-            println!("{}", id);
-        }
-        Commands::InsertString { value } => {
-            let id = db.insert_string(&value).await?;
-            println!("{}", id);
-        }
-        Commands::InsertList { elements } => {
-            let id = db.insert_list(&elements).await?;
-            println!("{}", id);
-        }
-        Commands::InsertLength { list } => {
-            let id = db.insert_length(list).await?;
-            println!("{}", id);
-        }
+        Commands::InsertBool { .. } => moved_to_al("insert-bool")?,
+        Commands::InsertIf { .. } => moved_to_al("insert-if")?,
+        Commands::InsertCall { .. } => moved_to_al("insert-call")?,
+        Commands::InsertString { .. } => moved_to_al("insert-string")?,
+        Commands::InsertList { .. } => moved_to_al("insert-list")?,
+        Commands::InsertLength { .. } => moved_to_al("insert-length")?,
         Commands::Edit(command) => edit::run(&db, command).await?,
-        Commands::Fennel(command) => fennel::run(&db, command).await?,
+        Commands::Fennel(command) => fennel::run(command)?,
     }
 
     Ok(())

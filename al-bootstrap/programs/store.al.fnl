@@ -980,7 +980,443 @@
 ]}
 ]}
 ]}
-{:kind :table :keys ["open" "load" "parents" "chains"] :children [
+{:kind :fn :name "refs" :params ["s" "ids"] :children [
+{:kind :let :names ["out"] :children [
+; out
+{:kind :list :children []}
+; in
+{:kind :each :names ["_" "id"] :children [
+{:kind :call :children [
+{:kind :sym :name "ipairs"}
+{:kind :sym :name "ids"}
+]}
+{:kind :if :children [
+{:kind "=" :children [
+{:kind :nil}
+{:kind :call :children [
+{:kind :sym :name "one"}
+{:kind :sym :name "s"}
+{:kind :str :value "SELECT id FROM entities WHERE id = ?"}
+{:kind :sym :name "id"}
+]}
+]}
+{:kind :call :children [
+{:kind :sym :name "fail"}
+{:kind ".." :children [
+{:kind :str :value "nonexistent child entity: "}
+{:kind :sym :name "id"}
+]}
+]}
+]}
+{:kind :call :children [
+{:kind :sym :name "table.insert"}
+{:kind :sym :name "out"}
+{:kind :table :keys ["id" "kind"] :children [
+; "id"
+{:kind :sym :name "id"}
+; "kind"
+{:kind "." :children [
+{:kind :call :children [
+{:kind :sym :name "kind-of"}
+{:kind :sym :name "s"}
+{:kind :sym :name "id"}
+]}
+{:kind :str :value "kind"}
+]}
+]}
+]}
+]}
+{:kind :sym :name "out"}
+]}
+]}
+{:kind :fn :name "write" :params ["s" "sql" "row"] :children [
+{:kind :let :names ["stmt"] :children [
+; stmt
+{:kind :call :children [
+{:kind :sym :name "s.prepare"}
+{:kind :sym :name "s"}
+{:kind :sym :name "sql"}
+]}
+; in
+{:kind :if :children [
+{:kind "=" :children [
+{:kind :nil}
+{:kind :sym :name "stmt"}
+]}
+{:kind :call :children [
+{:kind :sym :name "fail"}
+{:kind ".." :children [
+{:kind :str :value "couldn't write the store: "}
+{:kind :call :children [
+{:kind :sym :name "s.errmsg"}
+{:kind :sym :name "s"}
+]}
+]}
+]}
+]}
+{:kind :for :name "i" :children [
+{:kind :int :value 1}
+{:kind :call :children [
+{:kind :sym :name "stmt.bind_parameter_count"}
+{:kind :sym :name "stmt"}
+]}
+{:kind :int :value 1}
+{:kind :call :children [
+{:kind :sym :name "stmt.bind"}
+{:kind :sym :name "stmt"}
+{:kind :sym :name "i"}
+{:kind "." :children [
+{:kind :sym :name "row"}
+{:kind :sym :name "i"}
+]}
+]}
+]}
+{:kind :let :names ["code" "message"] :children [
+; code
+{:kind :call :children [
+{:kind :sym :name "stmt.step"}
+{:kind :sym :name "stmt"}
+]}
+; message
+{:kind :call :children [
+{:kind :sym :name "s.errmsg"}
+{:kind :sym :name "s"}
+]}
+; in
+{:kind :call :children [
+{:kind :sym :name "stmt.finalize"}
+{:kind :sym :name "stmt"}
+]}
+{:kind :if :children [
+{:kind "not=" :children [
+{:kind :sym :name "code"}
+{:kind :sym :name "sqlite.DONE"}
+]}
+{:kind :call :children [
+{:kind :sym :name "fail"}
+{:kind ".." :children [
+{:kind :str :value "couldn't write the store: "}
+{:kind :sym :name "message"}
+]}
+]}
+]}
+]}
+]}
+]}
+{:kind :fn :name "names-for" :params ["node"] :children [
+{:kind :let :names ["kind"] :children [
+; kind
+{:kind :sym :name "node.kind"}
+; in
+{:kind :if :children [
+{:kind :or :children [
+{:kind "=" :children [
+{:kind :sym :name "kind"}
+{:kind :str :value "sym"}
+]}
+{:kind "=" :children [
+{:kind :sym :name "kind"}
+{:kind :str :value "local"}
+]}
+{:kind "=" :children [
+{:kind :sym :name "kind"}
+{:kind :str :value "var"}
+]}
+{:kind "=" :children [
+{:kind :sym :name "kind"}
+{:kind :str :value "for"}
+]}
+]}
+{:kind :list :children [
+{:kind :sym :name "node.name"}
+]}
+{:kind "=" :children [
+{:kind :sym :name "kind"}
+{:kind :str :value "fn"}
+]}
+{:kind :sym :name "node.params"}
+{:kind :or :children [
+{:kind "=" :children [
+{:kind :sym :name "kind"}
+{:kind :str :value "let"}
+]}
+{:kind "=" :children [
+{:kind :sym :name "kind"}
+{:kind :str :value "each"}
+]}
+]}
+{:kind :sym :name "node.names"}
+{:kind "=" :children [
+{:kind :sym :name "kind"}
+{:kind :str :value "table"}
+]}
+{:kind :sym :name "node.keys"}
+{:kind :list :children []}
+]}
+]}
+]}
+{:kind :fn :name "marker-table" :params ["kind"] :children [
+{:kind :var :name "found" :children [
+{:kind :nil}
+]}
+{:kind :each :names ["_" "marker"] :children [
+{:kind :call :children [
+{:kind :sym :name "ipairs"}
+{:kind :sym :name "markers"}
+]}
+{:kind :if :children [
+{:kind "=" :children [
+{:kind :sym :name "kind"}
+{:kind "." :children [
+{:kind :sym :name "marker"}
+{:kind :int :value 2}
+]}
+]}
+{:kind :set :children [
+{:kind :sym :name "found"}
+{:kind "." :children [
+{:kind :sym :name "marker"}
+{:kind :int :value 1}
+]}
+]}
+]}
+]}
+{:kind :sym :name "found"}
+]}
+{:kind :fn :name "insert-row" :params ["s" "node" "ids"] :children [
+{:kind :call :children [
+{:kind :sym :name "write"}
+{:kind :sym :name "s"}
+{:kind :str :value "INSERT INTO entities DEFAULT VALUES"}
+{:kind :list :children []}
+]}
+{:kind :let :names ["id" "kind" "marker"] :children [
+; id
+{:kind :call :children [
+{:kind :sym :name "s.last_insert_rowid"}
+{:kind :sym :name "s"}
+]}
+; kind
+{:kind :sym :name "node.kind"}
+; marker
+{:kind :call :children [
+{:kind :sym :name "marker-table"}
+{:kind :sym :name "kind"}
+]}
+; in
+{:kind :if :children [
+{:kind "=" :children [
+{:kind :sym :name "kind"}
+{:kind :str :value "int"}
+]}
+{:kind :call :children [
+{:kind :sym :name "write"}
+{:kind :sym :name "s"}
+{:kind :str :value "INSERT INTO literals (entity_id, value) VALUES (?, ?)"}
+{:kind :list :children [
+{:kind :sym :name "id"}
+{:kind :sym :name "node.value"}
+]}
+]}
+{:kind "=" :children [
+{:kind :sym :name "kind"}
+{:kind :str :value "bool"}
+]}
+{:kind :call :children [
+{:kind :sym :name "write"}
+{:kind :sym :name "s"}
+{:kind :str :value "INSERT INTO booleans (entity_id, value) VALUES (?, ?)"}
+{:kind :list :children [
+{:kind :sym :name "id"}
+{:kind :if :children [
+{:kind :sym :name "node.value"}
+{:kind :int :value 1}
+{:kind :int :value 0}
+]}
+]}
+]}
+{:kind "=" :children [
+{:kind :sym :name "kind"}
+{:kind :str :value "str"}
+]}
+{:kind :call :children [
+{:kind :sym :name "write"}
+{:kind :sym :name "s"}
+{:kind :str :value "INSERT INTO strings (entity_id, value) VALUES (?, ?)"}
+{:kind :list :children [
+{:kind :sym :name "id"}
+{:kind :sym :name "node.value"}
+]}
+]}
+{:kind "=" :children [
+{:kind :sym :name "kind"}
+{:kind :str :value "fn"}
+]}
+{:kind :call :children [
+{:kind :sym :name "write"}
+{:kind :sym :name "s"}
+{:kind :str :value "INSERT INTO fns (entity_id, name) VALUES (?, ?)"}
+{:kind :list :children [
+{:kind :sym :name "id"}
+{:kind :sym :name "node.name"}
+]}
+]}
+{:kind :sym :name "marker"}
+{:kind :call :children [
+{:kind :sym :name "write"}
+{:kind :sym :name "s"}
+{:kind ".." :children [
+{:kind :str :value "INSERT INTO "}
+{:kind :sym :name "marker"}
+{:kind :str :value " (entity_id) VALUES (?)"}
+]}
+{:kind :list :children [
+{:kind :sym :name "id"}
+]}
+]}
+{:kind :call :children [
+{:kind :sym :name "write"}
+{:kind :sym :name "s"}
+{:kind :str :value "INSERT INTO operators (entity_id, operator) VALUES (?, ?)"}
+{:kind :list :children [
+{:kind :sym :name "id"}
+{:kind :sym :name "kind"}
+]}
+]}
+]}
+{:kind :each :names ["i" "child"] :children [
+{:kind :call :children [
+{:kind :sym :name "ipairs"}
+{:kind :sym :name "ids"}
+]}
+{:kind :call :children [
+{:kind :sym :name "write"}
+{:kind :sym :name "s"}
+{:kind :str :value "INSERT INTO children (parent_id, child_id, position) VALUES (?, ?, ?)"}
+{:kind :list :children [
+{:kind :sym :name "id"}
+{:kind :sym :name "child"}
+{:kind :- :children [
+{:kind :sym :name "i"}
+{:kind :int :value 1}
+]}
+]}
+]}
+]}
+{:kind :each :names ["i" "name"] :children [
+{:kind :call :children [
+{:kind :sym :name "ipairs"}
+{:kind :call :children [
+{:kind :sym :name "names-for"}
+{:kind :sym :name "node"}
+]}
+]}
+{:kind :call :children [
+{:kind :sym :name "write"}
+{:kind :sym :name "s"}
+{:kind :str :value "INSERT INTO names (entity_id, position, name) VALUES (?, ?, ?)"}
+{:kind :list :children [
+{:kind :sym :name "id"}
+{:kind :- :children [
+{:kind :sym :name "i"}
+{:kind :int :value 1}
+]}
+{:kind :sym :name "name"}
+]}
+]}
+]}
+{:kind :sym :name "id"}
+]}
+]}
+{:kind :fn :name "insert-node" :params ["s" "node"] :children [
+{:kind :if :children [
+{:kind :sym :name "node.id"}
+{:kind :sym :name "node.id"}
+{:kind :let :names ["ids"] :children [
+; ids
+{:kind :list :children []}
+; in
+{:kind :each :names ["_" "child"] :children [
+{:kind :call :children [
+{:kind :sym :name "ipairs"}
+{:kind :or :children [
+{:kind :sym :name "node.children"}
+{:kind :list :children []}
+]}
+]}
+{:kind :call :children [
+{:kind :sym :name "table.insert"}
+{:kind :sym :name "ids"}
+{:kind :call :children [
+{:kind :sym :name "insert-node"}
+{:kind :sym :name "s"}
+{:kind :sym :name "child"}
+]}
+]}
+]}
+{:kind :call :children [
+{:kind :sym :name "insert-row"}
+{:kind :sym :name "s"}
+{:kind :sym :name "node"}
+{:kind :sym :name "ids"}
+]}
+]}
+]}
+]}
+{:kind :fn :name "insert" :params ["s" "tree"] :children [
+{:kind :call :children [
+{:kind :sym :name "write"}
+{:kind :sym :name "s"}
+{:kind :str :value "BEGIN"}
+{:kind :list :children []}
+]}
+{:kind :let :names ["outcome"] :children [
+; outcome
+{:kind :list :children [
+{:kind :call :children [
+{:kind :sym :name "pcall"}
+{:kind :sym :name "insert-node"}
+{:kind :sym :name "s"}
+{:kind :sym :name "tree"}
+]}
+]}
+; in
+{:kind :if :children [
+{:kind "." :children [
+{:kind :sym :name "outcome"}
+{:kind :int :value 1}
+]}
+{:kind :do :children [
+{:kind :call :children [
+{:kind :sym :name "write"}
+{:kind :sym :name "s"}
+{:kind :str :value "COMMIT"}
+{:kind :list :children []}
+]}
+{:kind "." :children [
+{:kind :sym :name "outcome"}
+{:kind :int :value 2}
+]}
+]}
+{:kind :do :children [
+{:kind :call :children [
+{:kind :sym :name "s.exec"}
+{:kind :sym :name "s"}
+{:kind :str :value "ROLLBACK"}
+]}
+{:kind :call :children [
+{:kind :sym :name "error"}
+{:kind "." :children [
+{:kind :sym :name "outcome"}
+{:kind :int :value 2}
+]}
+{:kind :int :value 0}
+]}
+]}
+]}
+]}
+]}
+{:kind :table :keys ["open" "load" "parents" "chains" "refs" "insert"] :children [
 ; "open"
 {:kind :sym :name "open"}
 ; "load"
@@ -989,5 +1425,9 @@
 {:kind :sym :name "parents"}
 ; "chains"
 {:kind :sym :name "chains"}
+; "refs"
+{:kind :sym :name "refs"}
+; "insert"
+{:kind :sym :name "insert"}
 ]}
 ]}

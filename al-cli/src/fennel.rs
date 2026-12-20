@@ -1,10 +1,11 @@
-//! The insert commands for the Fennel-form node kinds. See `al_lib::node`.
+//! The insert commands for the Fennel-form node kinds, which run in the Al
+//! CLI (see `crate::moved_to_al`); they stay defined here for `--help` and
+//! argument errors.
 //!
 //! Names are Fennel symbols (`n`, `empty?`, and for `insert-sym` also
 //! multi-symbols such as `table.insert`); see `al_lib::symbol`. Bodies are
 //! one or more expressions, given after `--body`.
 
-use al_lib::db::Database;
 use clap::Subcommand;
 
 // The variants are the command names, which all start with insert-.
@@ -141,42 +142,21 @@ fn parse_entry(s: &str) -> Result<(String, i64), String> {
     Ok((key.to_string(), id))
 }
 
-fn strs(v: &[String]) -> Vec<&str> {
-    v.iter().map(String::as_str).collect()
-}
-
-fn pairs(v: &[(String, i64)]) -> Vec<(&str, i64)> {
-    v.iter().map(|(s, id)| (s.as_str(), *id)).collect()
-}
-
-pub async fn run(db: &Database, command: Command) -> color_eyre::Result<()> {
-    let id = match command {
-        Command::InsertNil => db.insert_nil().await?,
-        Command::InsertSym { name } => db.insert_sym(&name).await?,
-        Command::InsertFn { name, params, body } => {
-            db.insert_fn(name.as_deref(), &strs(&params), &body).await?
-        }
-        Command::InsertLet { bindings, body } => db.insert_let(&pairs(&bindings), &body).await?,
-        Command::InsertDo { body } => db.insert_do(&body).await?,
-        Command::InsertLocal { name, value } => db.insert_local(&name, value).await?,
-        Command::InsertVar { name, value } => db.insert_var(&name, value).await?,
-        Command::InsertSet { target, value } => db.insert_set(target, value).await?,
-        Command::InsertEach {
-            names,
-            iterator,
-            body,
-        } => db.insert_each(&strs(&names), iterator, &body).await?,
-        Command::InsertFor {
-            name,
-            start,
-            stop,
-            step,
-            body,
-        } => db.insert_for(&name, start, stop, step, &body).await?,
-        Command::InsertTable { entries } => db.insert_table(&pairs(&entries)).await?,
-        Command::InsertDot { table, keys } => db.insert_dot(table, &keys).await?,
-        Command::InsertOp { op, operands } => db.insert_op(&op, &operands).await?,
-    };
-    println!("{id}");
-    Ok(())
+/// Every command here runs in the Al CLI; see [`crate::moved_to_al`].
+pub fn run(command: Command) -> color_eyre::Result<()> {
+    crate::moved_to_al(match command {
+        Command::InsertNil => "insert-nil",
+        Command::InsertSym { .. } => "insert-sym",
+        Command::InsertFn { .. } => "insert-fn",
+        Command::InsertLet { .. } => "insert-let",
+        Command::InsertDo { .. } => "insert-do",
+        Command::InsertLocal { .. } => "insert-local",
+        Command::InsertVar { .. } => "insert-var",
+        Command::InsertSet { .. } => "insert-set",
+        Command::InsertEach { .. } => "insert-each",
+        Command::InsertFor { .. } => "insert-for",
+        Command::InsertTable { .. } => "insert-table",
+        Command::InsertDot { .. } => "insert-dot",
+        Command::InsertOp { .. } => "insert-op",
+    })
 }

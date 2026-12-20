@@ -8,7 +8,6 @@ name = "al-rust"
 path = "src/main.rs"
 
 [dependencies]
-al-bootstrap = { path = "../al-bootstrap" }
 al-lib = { path = "../al-lib" }
 clap = { version = "*", features = ["derive"] }
 color-eyre = "*"

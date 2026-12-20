@@ -2,7 +2,8 @@
 //!
 //! `check.fnl`, embedded here with `include_str!`, is the checker
 //! (`programs/check.al.fnl`) compiled by the seed. It holds the rules for
-//! a valid tree, and `al import` runs it before inserting anything.
+//! a valid tree. `al import` runs it from the Al CLI; this wrapper is the
+//! harness for the checker's tests until they move to Fennel.
 
 use al_lib::import::Data;
 
