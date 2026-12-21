@@ -82,7 +82,7 @@ compiler emits binds a name, so a user symbol can't be captured.
 
 An unknown `:kind` compiles to a call to `unknown-node-kind`, a symbol that
 Fennel doesn't define, so loading the output fails with Fennel's "unknown
-identifier" error naming it. Al has no way to raise an error itself.
+identifier" error naming it.
 
 Its definitions, after the shared helpers: `unknown` emits the call above,
 `compile-child` compiles a node's ith child, `spaced` compiles every child
@@ -226,9 +226,9 @@ compiler and the show program define the same four things first in their
 top-level `do`:
 
 - `(map f xs)` is `f` applied to each element of `xs`.
-- `(string->fennel s)` is `s` as a Fennel string literal, escaped as
-  `al_lib::strings::fennel_string` does: `\"`, `\\`, and `\n`, and any
-  other control character as a three-digit decimal escape.
+- `(string->fennel s)` is `s` as a Fennel string literal, with `"`, `\`,
+  and a newline escaped as `\"`, `\\`, and `\n`, and any other control
+  character as a three-digit decimal escape.
 - `plain-forms` is a table whose keys are the kinds that both programs
   print as `(kind children...)`.
 - `(as-written name)` is `name`, for `bindings` to print a let's names

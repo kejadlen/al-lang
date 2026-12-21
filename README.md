@@ -44,8 +44,6 @@ Inspired by Unison, which also stores code as structure, not text.
   change in place
 - The store program owns the SQLite schema and the reads and writes; the
   other programs go through it, not the database directly
-- The web-based visualizer lets a human search the codebase, select nodes, and
-  build a subgraph view on the fly — a custom code map, not a file browser
 
 ## Language
 
@@ -218,6 +216,12 @@ the show program are rewritten in that subset.
 Fourth milestone, done: Al is self-hosted. The store, the CLI, and the tests
 are Al programs or Fennel, and no Rust is left (see the
 [phase B design](docs/plans/2026-12-20-phase-b-design.md)).
+
+## Planned
+
+- A web-based visualizer that lets a human search the codebase, select nodes,
+  and build a subgraph view on the fly — a custom code map, not a file
+  browser. None of it is built yet
 
 ## Open questions
 

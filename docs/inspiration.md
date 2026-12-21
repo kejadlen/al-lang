@@ -8,11 +8,6 @@ being relevant.
 
 These are where Al will probably go:
 
-- Fennel as the intermediate language, Lua as the runtime. `show` already prints
-  S-expressions, and Fennel is a Lisp that compiles to Lua. See the
-  [bootstrap design](plans/2026-12-18-bootstrap-design.md).
-- Merkle IDs, so a node's ID is a hash over its own content and its children's
-  IDs. See [Git's object model](#gits-object-model).
 - d3j for diffing. d3j is a three-way merge tool for Java programs, described in
   an ASE 2025 paper. A three-way merge diffs each side against the common base
   before combining them, so its tree matching applies to diffing too.
@@ -30,9 +25,10 @@ can coexist because they have different hashes.
 
 [unison]: https://www.unison-lang.org/
 
-For Al: keep names in their own component table, separate from the hashed node.
-This also bears on the open question of how to hash: Unison hashes a definition
-by its structure, not its storage ID.
+For Al: Al took the store and left the hashing. A node is identified by its
+storage ID and edited in place, and a `sym` refers to a binding by name, so a
+rename still has to touch every reference. Unison's split, where a reference
+points at the definition and the name is metadata, is what would make it free.
 
 ### Git's object model
 
@@ -40,9 +36,10 @@ Git stores blobs and trees as a Merkle DAG: each tree's hash covers the hashes
 of its children, so identical subtrees are stored once and any change bubbles
 up to the root.
 
-For Al: hash leaves first, then each parent over its operator and its children's
-hashes. Identical subexpressions deduplicate for free, and comparing two root
-hashes answers "did anything change?" in one step.
+For Al: an earlier store was content-addressed, and Al dropped it. With
+content addressing every edit makes a new root, and Al wants a program's root
+to keep its ID through edits more than it wants deduplication. See the
+[README](../README.md#design-decisions-so-far).
 
 ### Datomic
 
@@ -52,9 +49,10 @@ database can be queried.
 
 [datomic]: https://www.datomic.com/
 
-For Al: if nodes are never mutated, history is just the set of roots that
-existed at each point. "What did this function look like last week?" becomes a
-query rather than a version-control operation.
+For Al: Al mutates nodes in place and leaves history to the export files in
+version control. If nodes were never mutated, history would be the set of roots
+that existed at each point, and "What did this function look like last week?"
+would be a query rather than a version-control operation.
 
 ### Smalltalk images
 
@@ -80,7 +78,7 @@ evaluator runs around them, producing partial results.
 
 For Al: holes are an alternative to the current rule that every write must
 produce a complete tree. An LLM could insert a skeleton with holes, then fill
-them in, and `eval` could still report what it knows.
+them in, and running the program could still report what it knows.
 
 ### JetBrains MPS
 
