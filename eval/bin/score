@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# score ARM TASK DEST
+#
+# Judges the result of a run in DEST, which `workspace` built. Takes only
+# the programs from DEST (the text arm's eight files in ws/al-bootstrap,
+# the al arm's store and its roots), builds them with `build` in a fresh
+# pinned copy under target/eval, adds the task's hidden tests there, and
+# runs the tests that count, skipping the task's drop list from eval/tasks.
+# The copy is deleted when scoring ends. Prints `built=true|false`, then a
+# `fail FILE: NAME` line per failed test, and exits 1 unless it built and
+# nothing failed. Errors, and why it didn't build, go to stderr.
+
+set -euo pipefail
+if [[ "${TRACE-0}" == "1" ]]; then
+    set -o xtrace
+fi
+
+scratch=
+
+main() {
+    local arm=$1 task=$2 dest root name file
+    root=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../.." && pwd)
+    dest=$(cd "$3" && pwd)
+    mkdir -p "$root/target/eval"
+    # Inside the repository, where the model's sandbox can't read it.
+    scratch=$(mktemp -d "$root/target/eval/score.XXXXXXXX")
+    trap 'rm -rf "$scratch"' EXIT
+
+    mkdir "$scratch/programs"
+    case $arm in
+        text)
+            for name in seed show check export outline edit store cli; do
+                cp "$dest/ws/al-bootstrap/$name.fnl" "$scratch/programs/" 2>/dev/null ||
+                    echo "al-bootstrap/$name.fnl is missing" >&2
+            done
+            ;;
+        al)
+            for file in al.db al.db-wal al.db.roots; do
+                if [[ -e "$dest/store/$file" ]]; then
+                    cp "$dest/store/$file" "$scratch/programs/"
+                fi
+            done
+            ;;
+        *)
+            echo "usage: score text|al TASK DEST" >&2
+            return 2
+            ;;
+    esac
+
+    "$root/eval/bin/pinned-copy" "$scratch/copy"
+    if ! "$root/eval/bin/build" "$arm" "$scratch/programs" "$scratch/copy"; then
+        echo "built=false"
+        return 1
+    fi
+    echo "built=true"
+
+    cp "$root/eval/tasks/$task/tests.fnl" "$scratch/copy/al-bootstrap/tests/eval-task.fnl"
+    {
+        if [[ -f "$root/eval/tasks/$task/drop" ]]; then
+            cat "$root/eval/tasks/$task/drop"
+            echo
+        fi
+        # The one test in a counted file that reads a program's source.
+        echo "cli.fnl: show lays a long program out on several lines"
+    } >"$scratch/drop"
+    "$root/eval/bin/judge" "$scratch/copy" "$scratch/drop"
+}
+
+main "$@"

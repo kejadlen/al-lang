@@ -1,24 +1,49 @@
 #!/usr/bin/env bash
 # pinned-copy DEST
 #
-# Makes DEST a copy of the repository at the commit in eval/pin, with no
-# history, so nothing from after the pin (eval/ included) is in it.
+# Makes DEST, which must not exist yet, a copy of the repository at the
+# commit in eval/pin, with no history, so nothing from after the pin
+# (eval/ included) is in it. The pinned tree is checked out once, into
+# target/eval/pin-COMMIT, and every copy is made from there.
 
 set -euo pipefail
 if [[ "${TRACE-0}" == "1" ]]; then
     set -o xtrace
 fi
 
-main() {
-    local dest=$1 root name
-    root=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../.." && pwd)
+staging=
+
+# materialize ROOT COMMIT CACHE: checks COMMIT out into CACHE.
+materialize() {
+    local root=$1 commit=$2 cache=$3 name
+    mkdir -p "$(dirname "$cache")"
+    staging=$(mktemp -d "$cache.tmp.XXXXXXXX")
+    trap 'rm -rf "$staging"' EXIT
     name="eval-copy-$$"
     jj --repository "$root" --quiet workspace add --name "$name" \
-        --revision "$(cat "$root/eval/pin")" "$dest"
+        --revision "$commit" "$staging/tree"
     # The workspace exists only to check the files out.
     jj --repository "$root" --quiet abandon "$name@"
     jj --repository "$root" --quiet workspace forget "$name"
-    rm -rf "$dest/.jj"
+    rm -rf "$staging/tree/.jj"
+    # The rename is atomic. It fails when another copy made CACHE first,
+    # and that CACHE is as good as this one.
+    mv --no-target-directory "$staging/tree" "$cache" 2>/dev/null || true
+}
+
+main() {
+    local dest=$1 root commit cache
+    root=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../.." && pwd)
+    if [[ -e $dest ]]; then
+        echo "pinned-copy: $dest already exists" >&2
+        return 1
+    fi
+    commit=$(cat "$root/eval/pin")
+    cache=$root/target/eval/pin-$commit
+    if [[ ! -d $cache ]]; then
+        materialize "$root" "$commit" "$cache"
+    fi
+    cp -R "$cache" "$dest"
 }
 
 main "$@"

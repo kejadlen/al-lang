@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# build ARM PROGRAMS OUT
+#
+# Builds the Al programs in PROGRAMS the same way for either arm, inside
+# OUT, an untouched pinned copy, using only OUT's tools. For the text arm,
+# PROGRAMS is a directory of the eight program files (seed.fnl for the
+# compiler, then show.fnl, check.fnl, and the rest); each must read as one
+# Al form. For the al arm, PROGRAMS holds the store, al.db, and its roots,
+# al.db.roots. Each program becomes its source in
+# OUT/al-bootstrap/programs, and then `just reseed` compiles them all.
+# Exits 1, saying why, if the programs don't build.
+
+set -euo pipefail
+if [[ "${TRACE-0}" == "1" ]]; then
+    set -o xtrace
+fi
+
+programs=(compiler show check export outline edit store cli)
+
+# The file a program compiles to: the compiler's is the seed.
+compiled_name() {
+    if [[ $1 == compiler ]]; then echo seed; else echo "$1"; fi
+}
+
+# from_text HERE PROGRAMS OUT NAME: reads the text arm's file for NAME as
+# an Al tree and writes its source.
+from_text() {
+    local here=$1 src=$2 out=$3 name=$4 file id work=$3/target/al-build
+    file=al-bootstrap/$(compiled_name "$name").fnl
+    # The reader and export run from OUT, so nothing the model wrote is on
+    # fennel's path.
+    if ! (cd "$out" && fennel --add-fennel-path "$out/al-bootstrap/?.fnl" \
+        "$here/from-fennel.fnl" "$src/$(compiled_name "$name").fnl") \
+        >"$work/$name.tree" 2>"$work/$name.err" ||
+        ! id=$("$out/bin/al" --db "$work/al.db" import "$work/$name.tree" 2>>"$work/$name.err"); then
+        echo "$file isn't an Al program any more:" >&2
+        sed -e "s|$work/$name.tree|$file|g" -e "s|$src/||g" "$work/$name.err" | head -n 20 >&2
+        return 1
+    fi
+    "$out/bin/al" --db "$work/al.db" export "$id" >"$out/al-bootstrap/programs/$name.al.fnl"
+}
+
+# from_store PROGRAMS OUT NAME: exports program NAME from the al arm's
+# store as its source.
+from_store() {
+    local src=$1 out=$2 name=$3 ids
+    ids=$(awk -v name="$name" '$1 == name { print $2 }' "$src/al.db.roots")
+    if [[ ! $ids =~ ^[0-9]+$ ]]; then
+        echo "al.db.roots needs one line naming $name and its root's ID" >&2
+        return 1
+    fi
+    if ! "$out/bin/al" --db "$src/al.db" export "$ids" \
+        >"$out/al-bootstrap/programs/$name.al.fnl" 2>"$out/target/al-build/$name.err"; then
+        echo "the store's program $name (node $ids) doesn't export:" >&2
+        head -n 20 "$out/target/al-build/$name.err" >&2
+        return 1
+    fi
+}
+
+main() {
+    local arm=$1 src out here name
+    src=$(cd "$2" && pwd)
+    out=$(cd "$3" && pwd)
+    here=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)
+    mkdir -p "$out/target/al-build"
+    for name in "${programs[@]}"; do
+        case $arm in
+            text) from_text "$here" "$src" "$out" "$name" || return 1 ;;
+            al) from_store "$src" "$out" "$name" || return 1 ;;
+            *)
+                echo "usage: build text|al PROGRAMS OUT" >&2
+                return 2
+                ;;
+        esac
+    done
+    if ! (cd "$out" && just reseed) >"$out/target/al-build/reseed.log" 2>&1; then
+        echo "the programs don't build:" >&2
+        tail -n 40 "$out/target/al-build/reseed.log" >&2
+        return 1
+    fi
+}
+
+main "$@"

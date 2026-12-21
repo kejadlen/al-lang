@@ -1,0 +1,220 @@
+#!/usr/bin/env bash
+# run TASK ARM RUN
+#
+# One run of the eval: builds the workspace for TASK in ARM (`text` or
+# `al`) in a fresh temporary directory, starts the model in it with the
+# arm's prompt and the task's instruction, scores what it leaves, appends a
+# result line to target/eval/results.jsonl, and prints that line. RUN is
+# the run's number, from 1.
+#
+# The model runs under sandbox-exec, which keeps it from reading this
+# repository, the run archive, eval/tasks in the Nix store's copies of the
+# repository, other runs, and the rest of your home directory. Its environment
+# holds only what it needs, and its HOME is an empty directory in the run.
+# The run's files are then moved to $AL_EVAL_RUNS/TASK/ARM/RUN (default:
+# ~/.cache/al-eval), with the model's transcript as transcript.jsonl.
+#
+# The model is $AL_EVAL_MODEL (default: claude-sonnet-5-5), with a budget
+# of $AL_EVAL_BUDGET dollars (default: 5) and $AL_EVAL_TIMEOUT minutes
+# (default: 45). A run that ends by budget or timeout is scored. A run
+# that never got going, such as one whose API calls failed, writes no
+# result line and exits 1.
+
+set -euo pipefail
+if [[ "${TRACE-0}" == "1" ]]; then
+    set -o xtrace
+fi
+
+live=
+final=
+
+# --- Authentication: everything about how a run authenticates is here. ---
+# --bare reads only ANTHROPIC_API_KEY, or an apiKeyHelper passed with
+# --settings, which would go in auth_flags.
+check_auth() {
+    if [[ -z ${ANTHROPIC_API_KEY-} ]]; then
+        echo "run: ANTHROPIC_API_KEY isn't set, and the model needs it: claude --bare reads no other credentials" >&2
+        return 1
+    fi
+}
+auth_env() {
+    printf '%s\n' "ANTHROPIC_API_KEY=$ANTHROPIC_API_KEY"
+}
+auth_flags=()
+# --- End of authentication. ---
+
+# Moves the run's files, minus the copies it was built from, to the
+# archive.
+archive() {
+    if [[ -z $live || ! -d $live ]]; then
+        return 0
+    fi
+    rm -rf "${live:?}"/{pinned,build,harness,home,tmp}
+    mkdir -p "$(dirname "$final")"
+    rm -rf "$final"
+    mv "$live" "$final"
+    live=
+}
+
+# claude_path: the dev shell's PATH, cut down to the Nix store and the
+# system directories.
+claude_path() {
+    local entry kept=
+    local -a entries
+    IFS=: read -ra entries <<<"$PATH"
+    for entry in "${entries[@]}"; do
+        if [[ $entry == /nix/store/* ]]; then
+            kept+=$entry:
+        fi
+    done
+    echo "${kept}/usr/bin:/bin:/usr/sbin:/sbin"
+}
+
+# sandbox_profile ROOT ARCHIVE LIVE CLAUDE: lets the model do anything but
+# read where the hidden tests are, or have been. A later rule wins.
+sandbox_profile() {
+    local root=$1 archive=$2 live=$3 claude=$4 home
+    home=$(cd ~ && pwd -P)
+    cat <<EOF
+(version 1)
+(allow default)
+(deny file-read* (subpath "$home"))
+(allow file-read* (subpath "$(dirname "$claude")") (literal "$(command -v claude)"))
+(deny file-read* (subpath "$root"))
+(deny file-read* (subpath "$archive"))
+(deny file-read* (regex #"^/nix/store/[^/]+/eval/tasks(/|$)"))
+(deny file-read* (regex #"/eval-run\\.[^/]+(/|$)"))
+(allow file-read* (subpath "$live"))
+EOF
+}
+
+main() {
+    local task=$1 arm=$2 run=$3 root archive_dir claude minutes status started seconds
+    local verdict built pass failed timed_out stopped suspect_strings
+    local -a env
+    root=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../.." && pwd -P)
+    case $arm in
+        text | al) ;;
+        *)
+            echo "usage: run TASK text|al RUN" >&2
+            return 2
+            ;;
+    esac
+    if [[ ! -f "$root/eval/tasks/$task/task.md" ]]; then
+        echo "run: no task named $task in eval/tasks" >&2
+        return 2
+    fi
+    check_auth
+    claude=$(readlink -f "$(command -v claude)")
+    minutes=${AL_EVAL_TIMEOUT:-45}
+
+    archive_dir=${AL_EVAL_RUNS:-$HOME/.cache/al-eval}
+    mkdir -p "$archive_dir"
+    archive_dir=$(cd "$archive_dir" && pwd -P)
+    final=$archive_dir/$task/$arm/$run
+    live=$(mktemp -d "${TMPDIR:-/tmp}/eval-run.XXXXXXXX")
+    live=$(cd "$live" && pwd -P)
+    trap archive EXIT
+
+    "$root/eval/bin/workspace" "$arm" "$task" "$live"
+    mkdir "$live/home" "$live/tmp"
+    {
+        cat "$root/eval/prompts/$arm.md"
+        echo
+        cat "$root/eval/prompts/language.md"
+        printf '\nThe change:\n\n'
+        cat "$root/eval/tasks/$task/task.md"
+    } >"$live/prompt.md"
+
+    mapfile -t env < <(auth_env)
+    env+=("HOME=$live/home" "TMPDIR=$live/tmp" "TERM=${TERM:-dumb}" "LANG=${LANG:-en_US.UTF-8}")
+    if [[ $arm == al ]]; then
+        env+=("PATH=$live/harness/tools/bin:$(claude_path)" "ALX_DB=$live/store/al.db" "ALX_PINNED=$live/pinned")
+    else
+        env+=("PATH=$(claude_path)")
+    fi
+
+    started=$(date +%s)
+    cd "$live/ws"
+    # timeout signals claude's whole process group, its shells included.
+    if timeout --kill-after=30s "${minutes}m" \
+        /usr/bin/sandbox-exec -p "$(sandbox_profile "$root" "$archive_dir" "$live" "$claude")" \
+        /usr/bin/env -i "${env[@]}" \
+        "$claude" --print --bare --setting-sources '' --strict-mcp-config \
+        --tools 'Bash,Read,Edit,Write,Grep,Glob' \
+        --allowedTools 'Bash,Read,Edit,Write,Grep,Glob' \
+        --permission-mode dontAsk \
+        --model "${AL_EVAL_MODEL:-claude-sonnet-5-5}" \
+        --max-budget-usd "${AL_EVAL_BUDGET:-5}" \
+        --output-format stream-json --verbose \
+        "${auth_flags[@]}" \
+        <"$live/prompt.md" >"$live/transcript.jsonl" 2>"$live/claude.err"; then
+        status=0
+    else
+        status=$?
+    fi
+    cd "$root"
+    seconds=$(($(date +%s) - started))
+
+    timed_out=false
+    if [[ $status -eq 124 || $status -eq 137 ]]; then timed_out=true; fi
+    # Non-JSON lines in the stream are skipped, so noise can't lose a
+    # paid run's result.
+    jq --raw-input --compact-output 'fromjson? | objects' "$live/transcript.jsonl" >"$live/events.jsonl"
+    if [[ $timed_out == true ]]; then
+        stopped=timeout
+    else
+        stopped=$(jq --slurp --raw-output '
+            (map(select(.type == "result")) | last) as $r
+            | if $r == null then "no result event"
+              elif $r.subtype == "success" and ($r.is_error | not) then "success"
+              elif $r.subtype == "error_max_budget_usd" then "error_max_budget_usd"
+              else "error: subtype \($r.subtype), is_error \($r.is_error), result \($r.result // "" | tostring | .[:200])"
+              end' "$live/events.jsonl")
+        if [[ $stopped != success && $stopped != error_max_budget_usd ]]; then
+            echo "run: the session never got going ($stopped, claude exited with $status); not scoring it." >&2
+            echo "run: its files are in $final; claude's stderr ends:" >&2
+            tail -n 20 "$live/claude.err" >&2
+            return 1
+        fi
+    fi
+
+    verdict=$("$root/eval/bin/score" "$arm" "$task" "$live" 2>"$live/score.err" || true)
+    printf '%s\n' "$verdict" >"$live/score.out"
+    built=false
+    if grep --quiet '^built=true$' <<<"$verdict"; then built=true; fi
+    failed=$(grep '^fail ' <<<"$verdict" | sed 's/^fail //' | jq --raw-input . | jq --slurp --compact-output . || true)
+    pass=false
+    if [[ $built == true && ${failed:-[]} == '[]' ]]; then pass=true; fi
+
+    suspect_strings=$(jq --null-input --compact-output --args '$ARGS.positional' \
+        eval/tasks eval-task.fnl al-eval kejadlen/al-lang "$root" "$archive_dir")
+    jq --slurp --compact-output \
+        --arg task "$task" --arg arm "$arm" --argjson run "$run" \
+        --argjson pass "$pass" --argjson built "$built" \
+        --argjson failed "${failed:-[]}" --argjson seconds "$seconds" \
+        --arg stopped "$stopped" --argjson suspects "$suspect_strings" '
+        (map(select(.type == "result")) | last // {}) as $r
+        | [.[] | select(.type == "assistant") | .message.content[]? | select(.type == "tool_use")] as $uses
+        | ($uses | map(.input | tostring)) as $inputs
+        | [$suspects[] as $s | select(any($inputs[]; contains($s))) | $s] as $matched
+        | {task: $task, arm: $arm, run: $run, pass: $pass, built: $built, failed: $failed,
+           tokens_in: (($r.usage.input_tokens // 0) + ($r.usage.cache_read_input_tokens // 0)
+                       + ($r.usage.cache_creation_input_tokens // 0)),
+           tokens_out: ($r.usage.output_tokens // 0),
+           turns: ($r.num_turns // 0),
+           tool_calls: ($uses | map(.id) | unique | length),
+           seconds: $seconds,
+           cost_usd: ($r.total_cost_usd // 0),
+           stopped: $stopped,
+           suspect: ($matched | length > 0),
+           suspect_matches: $matched}' \
+        "$live/events.jsonl" >"$live/result.json"
+
+    mkdir -p "$root/target/eval"
+    cat "$live/result.json" >>"$root/target/eval/results.jsonl"
+    archive
+    cat "$final/result.json"
+}
+
+main "$@"

@@ -43,7 +43,10 @@ Everything is in `eval/tools/`:
   it calls the pinned `al`'s store, checker, show program, outline program,
   and edit program.
 - `bin/alx` runs it under `fennel`.
-- `guide.md` tells a model what each subcommand is for.
+- `guide.md` tells a model what each subcommand is for, with examples
+  about a made-up program so that they hint at no task. The workspace has
+  it as `docs/alx.md`. The forms a fragment can hold are in
+  `eval/prompts/language.md`, which both arms' prompts include.
 - `tests.fnl` tests the command against a store holding one small program.
 
 The model reaches `alx` through the shell, which both arms have, so the
@@ -94,6 +97,8 @@ alx remove PARENT POSITION
   does.
 - `replace` puts the fragment everywhere the node is a child, as `al
   replace` does, and prints the new node's ID. It refuses a program's root.
+  The guide warns that a node used in several places changes in all of
+  them.
 - `insert` adds the fragment at POSITION where the parent's child count
   varies, as `al insert-child` does, and prints the new node's ID. `--name`
   gives the name of a let binding or the key of a table entry.

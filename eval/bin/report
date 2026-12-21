@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# report [RESULTS.jsonl]
+#
+# Tabulates the eval's results (default: target/eval/results.jsonl): per
+# task, the runs each arm passed out of the runs it had, then the totals
+# with each arm's mean cost and tool calls per run. When a task, arm, and
+# run number appear more than once, only the last line counts.
+
+set -euo pipefail
+if [[ "${TRACE-0}" == "1" ]]; then
+    set -o xtrace
+fi
+
+main() {
+    local root results
+    root=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../.." && pwd)
+    results=${1:-$root/target/eval/results.jsonl}
+    # A run that was redone counts once, as its last line.
+    jq --slurp --raw-output '
+        [to_entries[] | .value + {line: .key}]
+        | group_by([.task, .arm, .run]) | map(max_by(.line))
+        | def tally($arm): map(select(.arm == $arm))
+            | "\(map(select(.pass)) | length)/\(length)";
+        def mean(f): if length == 0 then 0 else (map(f) | add / length) end;
+        (group_by(.task)
+         | map("\(.[0].task)\t\(tally("text"))\t\(tally("al"))")) as $rows
+        | ["task\ttext\tal"] + $rows
+          + ["total\t\(tally("text"))\t\(tally("al"))",
+             "mean cost\t\(map(select(.arm == "text")) | mean(.cost_usd) * 100 | round / 100)\t\(map(select(.arm == "al")) | mean(.cost_usd) * 100 | round / 100)",
+             "mean tool calls\t\(map(select(.arm == "text")) | mean(.tool_calls) | round)\t\(map(select(.arm == "al")) | mean(.tool_calls) | round)"]
+        | .[]' "$results" | column -t -s "$(printf '\t')"
+}
+
+main "$@"

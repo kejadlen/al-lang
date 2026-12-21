@@ -4,7 +4,10 @@
 # Runs the tests that count on DIR, a copy of the repository: every file in
 # DIR/al-bootstrap/tests but the four that need the programs' .al.fnl
 # sources. DROP is a file of `FILE: NAME` lines naming tests to skip.
-# Prints `fail FILE: NAME` per failed test and exits 1 if any failed.
+# Prints `fail FILE: NAME` per failed test and exits 1 if any failed. A
+# file whose process exits non-zero, or prints anything but `fail` lines,
+# is `fail FILE: (crash)`, and one that runs longer than ten minutes is
+# `fail FILE: (timeout)`.
 
 set -euo pipefail
 if [[ "${TRACE-0}" == "1" ]]; then
@@ -13,25 +16,53 @@ fi
 
 out=
 
+# verdict FILE STATUS: the `fail` lines for test file FILE, whose process
+# exited with STATUS and left its stdout in $out/FILE.out.
+verdict() {
+    local file=$1 status=$2 lines
+    lines=$out/$file.out
+    if [[ $status -eq 124 || $status -eq 137 ]]; then
+        echo "fail $file: (timeout)"
+    elif [[ $status -ne 0 ]] || [[ "$(tail -n 1 "$lines")" != "done $file" ]] ||
+        sed '$d' "$lines" | grep --quiet --invert-match "^fail $file: "; then
+        echo "fail $file: (crash)"
+        echo "$file: exited with status $status; its output was:" >>"$out/$file.err"
+        cat "$lines" >>"$out/$file.err"
+    else
+        sed '$d' "$lines"
+    fi
+}
+
 main() {
-    local dir=$1 drop=${2-} here test fails
+    local dir=$1 drop=${2-} here test file status fails
+    local -a files=() pids=()
     here=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)
     out=$(mktemp -d)
     trap 'rm -rf "$out"' EXIT
+    if [[ -n $drop ]]; then
+        drop=$(readlink -f "$drop")
+    fi
+    cd "$dir"
     # Each file runs in its own process, all at once, as run.fnl runs them.
-    (
-        cd "$dir"
-        for test in al-bootstrap/tests/*.fnl; do
-            case ${test##*/} in
-                run.fnl | bootstrap.fnl | programs.fnl | cli-programs.fnl | cli-guide.fnl) continue ;;
-            esac
+    for test in al-bootstrap/tests/*.fnl; do
+        file=${test##*/}
+        case $file in
+            run.fnl | bootstrap.fnl | programs.fnl | cli-programs.fnl | cli-guide.fnl) continue ;;
+        esac
+        timeout --kill-after=10s 10m \
             fennel --add-fennel-path 'al-bootstrap/?.fnl' "$here/judge.fnl" "$test" ${drop:+"$drop"} \
-                >"$out/${test##*/}.out" 2>"$out/${test##*/}.err" &
-        done
-        wait
-    )
+            >"$out/$file.out" 2>"$out/$file.err" &
+        files+=("$file")
+        pids+=("$!")
+    done
+    fails=
+    for i in "${!files[@]}"; do
+        if wait "${pids[$i]}"; then status=0; else status=$?; fi
+        fails+=$(verdict "${files[$i]}" "$status")
+        fails+=$'\n'
+    done
     cat "$out"/*.err >&2
-    fails=$(cat "$out"/*.out)
+    fails=$(grep --invert-match '^$' <<<"$fails" || true)
     if [[ -n "$fails" ]]; then
         printf '%s\n' "$fails"
         return 1

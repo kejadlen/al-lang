@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# check-arms TASK
+#
+# Proves both arms score TASK as they should, with no model. For each arm
+# it builds the workspace and checks that `just check` passes and that the
+# untouched result fails only hidden tests, even after the run directory's
+# drop list names them. In the text arm it checks that a program file with
+# a macro, or with a second top-level form, doesn't build. Then it makes
+# the reference solution's change the way that arm would (as Fennel files
+# for the text arm, in the store for the al arm), and checks that `just
+# check` passes and the result scores as a pass.
+
+set -euo pipefail
+if [[ "${TRACE-0}" == "1" ]]; then
+    set -o xtrace
+fi
+
+work=
+
+compiled_name() {
+    if [[ $1 == compiler ]]; then echo seed; else echo "$1"; fi
+}
+
+# check_passes TASK ARM DEST WHEN: `just check` passes in DEST's workspace.
+check_passes() {
+    if ! (cd "$3/ws" && just check) >"$3/check.out" 2>&1; then
+        echo "$1 ($2): just check fails $4:" >&2
+        tail -n 20 "$3/check.out" >&2
+        return 1
+    fi
+}
+
+# doesnt_build ROOT TASK DEST WHAT: changes the text arm's show.fnl to
+# hold WHAT, `macro` or `second-form`, checks that it scores as not built,
+# and puts show.fnl back.
+doesnt_build() {
+    local root=$1 task=$2 dest=$3 what=$4 file verdict
+    file=$dest/ws/al-bootstrap/show.fnl
+    cp "$file" "$dest/original.fnl"
+    case $what in
+        macro) { printf '(when true\n'; cat "$dest/original.fnl"; printf ')\n'; } >"$file" ;;
+        second-form) { cat "$dest/original.fnl"; printf '\n(print "a second form")\n'; } >"$file" ;;
+    esac
+    verdict=$("$root/eval/bin/score" text "$task" "$dest" 2>"$dest/score.err" || true)
+    if [[ $verdict != built=false ]]; then
+        echo "$task (text): show.fnl with a $what should not build, but scored:" >&2
+        printf '%s\n' "$verdict" >&2
+        return 1
+    fi
+    mv "$dest/original.fnl" "$file"
+}
+
+main() {
+    local task=$1 root arm dest source name id fails again
+    root=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../.." && pwd)
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+
+    for arm in text al; do
+        dest=$work/$arm
+        "$root/eval/bin/workspace" "$arm" "$task" "$dest"
+
+        check_passes "$task" "$arm" "$dest" "in an untouched workspace"
+        fails=$("$root/eval/bin/score" "$arm" "$task" "$dest" 2>"$dest/score.err" || true)
+        if ! grep --quiet '^fail eval-task.fnl: ' <<<"$fails" ||
+            grep --invert-match --quiet --regexp '^fail eval-task.fnl: ' --regexp '^built=true$' <<<"$fails"; then
+            echo "$task ($arm): an untouched workspace should fail hidden tests and nothing else:" >&2
+            printf '%s\n' "$fails" >&2
+            return 1
+        fi
+
+        # The model can write the run directory's drop list; scoring
+        # mustn't read it.
+        grep '^fail ' <<<"$fails" | sed 's/^fail //' >>"$dest/drop"
+        again=$("$root/eval/bin/score" "$arm" "$task" "$dest" 2>"$dest/score.err" || true)
+        if [[ $again != "$fails" ]]; then
+            echo "$task ($arm): adding the hidden tests to the run's drop list changed the score:" >&2
+            printf '%s\n' "$again" >&2
+            return 1
+        fi
+
+        if [[ $arm == text ]]; then
+            doesnt_build "$root" "$task" "$dest" macro
+            doesnt_build "$root" "$task" "$dest" second-form
+        fi
+
+        for source in "$root/eval/tasks/$task"/solution/*.al.fnl; do
+            name=$(basename "$source" .al.fnl)
+            case $arm in
+                text)
+                    id=$("$dest/pinned/bin/al" --db "$dest/solution.db" import "$source")
+                    "$dest/pinned/bin/al" --db "$dest/solution.db" show "$id" \
+                        >"$dest/ws/al-bootstrap/$(compiled_name "$name").fnl"
+                    ;;
+                al)
+                    id=$("$dest/pinned/bin/al" --db "$dest/store/al.db" import "$source")
+                    sed -i.bak "s/^$name .*/$name $id/" "$dest/store/al.db.roots"
+                    ;;
+            esac
+        done
+
+        check_passes "$task" "$arm" "$dest" "with the reference solution"
+        if ! fails=$("$root/eval/bin/score" "$arm" "$task" "$dest" 2>"$dest/score.err"); then
+            echo "$task ($arm): the reference solution doesn't score as a pass:" >&2
+            printf '%s\n' "$fails" >&2
+            cat "$dest/score.err" >&2
+            return 1
+        fi
+    done
+    echo "$task: ok in both arms"
+}
+
+main "$@"

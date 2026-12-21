@@ -22,7 +22,9 @@ main() {
         drop=$task/drop
     fi
 
-    work=$(mktemp -d)
+    mkdir -p "$root/target/eval"
+    # Inside the repository, where a model's sandbox can't read it.
+    work=$(mktemp -d "$root/target/eval/check-task.XXXXXXXX")
     trap 'rm -rf "$work"' EXIT
     "$root/eval/bin/pinned-copy" "$work/copy"
     cp "$task/tests.fnl" "$work/copy/al-bootstrap/tests/eval-task.fnl"

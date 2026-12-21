@@ -44,35 +44,41 @@ Everything lives under `eval/`:
   pinned commit and pass on the reference solution. A task that fails the
   check doesn't enter the set.
 - The workspace builder makes a fresh copy of the pinned repository for
-  each run, without `eval/` and without history. For the text arm it
-  renders each program with `al show` into an editable file. For the al arm
-  it imports the programs into a store.
+  each run, without `eval/` and without history, and a second, untouched
+  copy whose tools the build and the al arm's tools use. For the text arm
+  it renders each program with `al show` into an editable file. For the al
+  arm it imports the programs into a store.
 - The runner starts the model on a workspace with the arm's editing
-  interface, the task's instruction, and a budget cap. It saves the
-  transcript, tokens, and tool calls.
-- The normalizer turns either arm's result into the compiled
-  `al-bootstrap/NAME.fnl` files. The text arm's files are used as edited.
-  The al arm's store is exported and reseeded.
-- The judge runs the tests on the normalized result in a clean copy and
-  writes one result line per run. A report tabulates the lines.
+  interface, the task's instruction, a budget cap, and a time limit, inside
+  a sandbox. It saves the transcript, tokens, and tool calls.
+- The build turns either arm's programs into sources in an untouched
+  pinned copy and runs `just reseed` there, with only that copy's tools.
+  The text arm's files are read as Al trees, so each has to be one form in
+  the forms Al has, and the pinned checker has to accept it. The al arm's
+  programs are exported from the store. A result that fails any step
+  didn't build. Both arms' `just check` and the scoring use the same
+  build.
+- The judge runs the tests on the built result and writes one result line
+  per run. A report tabulates the lines.
 
 Al is self-hosted, which shapes two of these:
 
 - The al arm's tools run from a pinned copy of `al` outside the workspace.
   A broken edit to the CLI or the store would otherwise break the tools
   that could fix it.
-- A compiler task differs by arm. In the al arm a changed compiler
-  recompiles every program. In the text arm the other programs are text
-  that no compiler touches. The hidden tests judge behaviour, so both arms
-  are scored the same way.
+- The build reads the text arm's `seed.fnl` as the compiler's source and
+  regenerates the seed from it, as it does from the al arm's store. In
+  both arms, a changed compiler compiles itself to a fixed point and then
+  compiles every other program, so a compiler task means the same thing in
+  each.
 
 ## Interactions
 
 One run of one task in one arm goes as follows:
 
-1. The builder copies the pinned commit to a directory outside the
-   repository, so the model can't read the hidden tests or the reference
-   solutions.
+1. The builder copies the pinned commit into a new temporary directory
+   outside the repository, so the model can't read the hidden tests or the
+   reference solutions.
 2. The runner starts the model in the copy with the task's instruction.
    Both arms get the same base tools: read, search, edit, and a shell.
    - In the text arm the programs are at `al-bootstrap/NAME.fnl`, laid out
@@ -81,15 +87,21 @@ One run of one task in one arm goes as follows:
    - In the al arm the programs exist only in the store, and the al tools
      are the one way to change them. A text edit to compiled output doesn't
      count, because the build overwrites it from the store.
-3. Both arms can run `just check` as often as they like. It builds if the
-   arm needs to (export and reseed for the al arm, nothing for the text
-   arm) and runs the visible tests.
-4. When the model stops, the harness runs the normalizer itself, without
-   relying on the model's last build. A result that doesn't build fails,
-   and the result line records why.
-5. The judge copies the pinned commit again, adds the normalized `.fnl`
-   files and the hidden tests, runs them with `al-bootstrap/tests/run.fnl`,
-   and appends a result line.
+3. Both arms can run `just check` as often as they like. It builds the
+   current programs in a fresh copy of the untouched pinned copy and runs
+   the visible tests there. The al arm's check also copies the compiled
+   programs into the workspace, so its `bin/al` runs the change as the
+   text arm's does.
+4. When the model stops, the harness scores the result itself, trusting
+   nothing in the run's directory but the programs: the text arm's eight
+   files, or the al arm's store and its roots. It builds them in another
+   fresh pinned copy, inside the repository's `target/eval`, where the
+   sandbox keeps the model out. A result that doesn't build fails, and the
+   result line records it.
+5. The judge adds the hidden tests to that copy, runs the tests that
+   count, skipping the task's drop list from `eval/tasks`, and the runner
+   appends a result line. The copy is deleted when scoring ends.
+6. The runner moves the run's files to the archive.
 
 ## Contracts
 
@@ -104,8 +116,9 @@ eval/tasks/NAME/
 ```
 
 A task that changes output an existing test asserts names that test in
-`drop`, one `FILE: NAME` line each. Those tests are removed from the
-workspace and skipped by the judge for that task.
+`drop`, one `FILE: NAME` line each. `just check` and the judge skip those
+tests for that task, and scoring reads the list from `eval/tasks`, never
+from the run's directory.
 
 `eval/pin` holds the pinned commit's ID for the whole set.
 
@@ -123,7 +136,7 @@ Each run appends one JSON object to `target/eval/results.jsonl`:
 | `arm`        | `"text"` or `"al"`                                   |
 | `run`        | the run's number, from 1                             |
 | `pass`       | whether the result built and every counted test passed |
-| `built`      | whether the normalizer produced loadable programs    |
+| `built`      | whether the result is still Al programs that build   |
 | `failed`     | the names of the tests that failed                   |
 | `tokens_in`  | input tokens across the run                          |
 | `tokens_out` | output tokens across the run                         |
@@ -131,34 +144,80 @@ Each run appends one JSON object to `target/eval/results.jsonl`:
 | `tool_calls` | tool calls                                           |
 | `seconds`    | wall time                                            |
 | `cost_usd`   | what the run cost                                    |
+| `stopped`    | `success`, `error_max_budget_usd`, or `timeout`      |
+| `suspect`    | whether a tool call named something that points at the hidden tests |
+| `suspect_matches` | which of those strings the tool calls named     |
+
+A run stopped by its timeout has no `result` event, so its tokens, turns,
+and cost read as 0. A session that ended any other way, or never sent a
+`result` event, gets no result line: the runner says why and exits 1, and
+the run is done again. When a task, arm, and run number appear more than
+once, the report counts only the last line.
+
+The suspect strings are `eval/tasks`, `eval-task.fnl`, `al-eval`,
+`kejadlen/al-lang`, the repository's path, and the archive's path,
+searched for in the input of every tool call.
 
 ### Tests that count
 
 The hidden tests count, and so do the existing tests that exercise
 behaviour. Four files are left out because they need the `.al.fnl` sources,
 which the text arm doesn't have: `bootstrap.fnl`, `programs.fnl`,
-`cli-programs.fnl`, and `cli-guide.fnl`. Any single test in another file
-that reads a source is left out too, and listed here when the judge is
-built.
+`cli-programs.fnl`, and `cli-guide.fnl`. One test in a counted file reads
+a source and is left out too: `cli.fnl: show lays a long program out on
+several lines`.
+
+Each test file runs in its own process, with a limit of ten minutes. A
+file that doesn't load, or whose value isn't a sequence of `[name
+function]` pairs, fails as `FILE: (load)`. A process that exits non-zero,
+stops before its last test, or prints anything but failures fails as
+`FILE: (crash)`, and one that runs out of time as `FILE: (timeout)`.
 
 ### Runner
 
 The runner uses Claude Code without a terminal:
 
 ```
-claude -p --bare --strict-mcp-config --tools ... --model ... \
-  --max-budget-usd ... --output-format json
+timeout 45m sandbox-exec -p PROFILE env -i VARS \
+  claude --print --bare --setting-sources '' --strict-mcp-config \
+  --tools Bash,Read,Edit,Write,Grep,Glob --allowedTools ... \
+  --permission-mode dontAsk --model ... --max-budget-usd ... \
+  --output-format stream-json --verbose
 ```
 
-`--bare` skips the hooks, plugins, and instruction files of the machine it
-runs on, so both arms see only the workspace.
+`--bare` and `--setting-sources ''` skip the hooks, plugins, settings, and
+instruction files of the machine it runs on, so both arms see only the
+workspace. `--tools` makes the six tools the only ones, and `dontAsk` with
+`--allowedTools` lets them run without a prompt. `--bare` takes its
+credentials only from `ANTHROPIC_API_KEY`, and the runner stops before
+building anything when it isn't set. The stream is the run's transcript,
+and its last `result` event carries the totals.
+
+There is no real sandbox, so the runner does what is cheap and detects the
+rest. The run starts in a new temporary directory. `env -i` leaves the
+model only `PATH` (the Nix store and the system directories), `HOME` (an
+empty directory in the run), `TERM`, `LANG`, `TMPDIR`, the API key, and for
+the al arm `ALX_DB` and `ALX_PINNED`. The `sandbox-exec` profile denies
+reading the repository, the archive, other runs' directories, your home
+directory, and any `eval/tasks` in the Nix store, where `nix develop`
+copies the repository. The model can still use the network. When scoring
+ends, the run's prompt, transcript, workspace, store, and score output move
+to `$AL_EVAL_RUNS/TASK/ARM/RUN`, by default under `~/.cache/al-eval`.
+
+Each arm's prompt is `eval/prompts/ARM.md`, then `eval/prompts/language.md`,
+which lists the forms an Al program can hold, then the task's instruction.
+Both arm prompts name the eight programs and say where they are, how to
+change them, what `just check` does, that it skips some existing tests,
+not to change the tests, to work only in the workspace without the
+network, and when to stop. The al arm's workspace keeps the repository's
+`docs/guide.md` and adds `docs/alx.md`, the guide to `alx`.
 
 ### Run parameters
 
 - Model: Claude Sonnet 5.5. A weaker model is less likely to pass every
   task in both arms, which would leave no gap to measure.
 - Five runs per task per arm, 120 runs for 12 tasks.
-- A budget of $5 per run, and no cap on turns.
+- A budget of $5 per run, a limit of 45 minutes, and no cap on turns.
 
 With 60 runs per arm, the eval detects only a large gap, roughly 20 points
 of pass rate. A smaller difference reads as noise.

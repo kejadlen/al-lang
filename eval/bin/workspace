@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# workspace ARM TASK DEST
+#
+# Builds what one run of TASK needs in DEST, a new directory outside the
+# repository, for ARM (`text` or `al`):
+#
+#   DEST/ws        the copy of the pinned commit the model works in
+#   DEST/harness   the scripts `just check` runs, and for the al arm, alx
+#   DEST/drop      the existing tests the task makes obsolete
+#   DEST/pinned    an untouched pinned copy, whose tools alx and `just
+#                  check` use
+#   DEST/build     made by `just check`: a copy of DEST/pinned where the
+#                  programs are built and tested
+#   DEST/store     al arm: the store holding the programs, and their roots
+#
+# In the text arm the programs are DEST/ws/al-bootstrap/NAME.fnl, as `al
+# show` prints them, and nothing else. In the al arm they are in the store.
+# Nothing in DEST names this repository, so the model can't find the hidden
+# tests through it.
+
+set -euo pipefail
+if [[ "${TRACE-0}" == "1" ]]; then
+    set -o xtrace
+fi
+
+programs=(compiler show check export outline edit store cli)
+
+# The file a program compiles to: the compiler's is the seed.
+compiled_name() {
+    if [[ $1 == compiler ]]; then echo seed; else echo "$1"; fi
+}
+
+main() {
+    local arm=$1 task=$2 dest=$3 root ws name id
+    root=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../.." && pwd)
+    case $arm in
+        text | al) ;;
+        *)
+            echo "usage: workspace text|al TASK DEST" >&2
+            return 2
+            ;;
+    esac
+    mkdir -p "$dest"
+    dest=$(cd "$dest" && pwd)
+    ws=$dest/ws
+
+    "$root/eval/bin/pinned-copy" "$ws"
+    "$root/eval/bin/pinned-copy" "$dest/pinned"
+    mkdir -p "$dest/harness/bin"
+    cp "$root/eval/judge.fnl" "$root/eval/from-fennel.fnl" "$dest/harness/"
+    cp "$root/eval/bin/judge" "$root/eval/bin/build" "$dest/harness/bin/"
+    # Only `just check` reads this; scoring takes the list from eval/tasks.
+    if [[ -f "$root/eval/tasks/$task/drop" ]]; then
+        cp "$root/eval/tasks/$task/drop" "$dest/drop"
+        echo >>"$dest/drop"
+    else
+        : >"$dest/drop"
+    fi
+    # The one test in a counted file that reads a program's source.
+    echo "cli.fnl: show lays a long program out on several lines" >>"$dest/drop"
+
+    # These need the programs' .al.fnl sources, which the text arm lacks,
+    # so neither arm has them and the judge doesn't count them.
+    rm "$ws"/al-bootstrap/tests/{bootstrap,programs,cli-programs,cli-guide}.fnl
+    rm -rf "$ws/.claude" "$ws/.env" "$ws/docs/plans"
+
+    case $arm in
+        text)
+            for name in "${programs[@]}"; do
+                id=$("$dest/pinned/bin/al" --db "$dest/render.db" import "$ws/al-bootstrap/programs/$name.al.fnl")
+                "$dest/pinned/bin/al" --db "$dest/render.db" show "$id" >"$dest/$name.fnl"
+            done
+            for name in "${programs[@]}"; do
+                mv "$dest/$name.fnl" "$ws/al-bootstrap/$(compiled_name "$name").fnl"
+            done
+            rm -rf "$dest/render.db" "$ws/al-bootstrap/programs" "$ws/al-bootstrap/bootstrap.sh"
+            printf '%s\n' \
+                'check:' \
+                '    rm -rf ../build && cp -R ../pinned ../build' \
+                '    ../harness/bin/build text al-bootstrap ../build' \
+                '    ../harness/bin/judge ../build ../drop' >"$ws/justfile"
+            ;;
+        al)
+            mkdir -p "$dest/store"
+            for name in "${programs[@]}"; do
+                id=$("$dest/pinned/bin/al" --db "$dest/store/al.db" import "$dest/pinned/al-bootstrap/programs/$name.al.fnl")
+                echo "$name $id" >>"$dest/store/al.db.roots"
+            done
+            cp -R "$root/eval/tools" "$dest/harness/tools"
+            rm "$dest/harness/tools/tests.fnl" "$dest/harness/tools/guide.md"
+            rm -rf "$ws/al-bootstrap/programs" "$ws/al-bootstrap/bootstrap.sh"
+            cp "$root/eval/tools/guide.md" "$ws/docs/alx.md"
+            # The compiled programs are copied back so that the
+            # workspace's bin/al runs the change, as the text arm's does.
+            printf '%s\n' \
+                'check:' \
+                '    rm -rf ../build && cp -R ../pinned ../build' \
+                '    ../harness/bin/build al ../store ../build' \
+                '    cp ../build/al-bootstrap/*.fnl al-bootstrap/' \
+                '    ../harness/bin/judge ../build ../drop' >"$ws/justfile"
+            ;;
+    esac
+}
+
+main "$@"
