@@ -1,0 +1,3 @@
+cli-edit.fnl: tree shows IDs, positions, and binding names
+cli-tutorial.fnl: the tutorial runs as it is written
+outline.fnl: outlines every kind with IDs and positions

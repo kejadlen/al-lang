@@ -1,0 +1,2 @@
+compile.fnl: every Fennel-form kind compiles to its Fennel form
+show.fnl: every kind shows as the Fennel it compiles to, but length as #

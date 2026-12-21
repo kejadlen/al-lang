@@ -1,0 +1,2 @@
+show.fnl: every kind shows as the Fennel it compiles to, but length as #
+cli-tutorial.fnl: the tutorial runs as it is written

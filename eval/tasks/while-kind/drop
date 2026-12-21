@@ -1,0 +1,2 @@
+check.fnl: refuses what isn't a node
+cli.fnl: every command has help and a usage line

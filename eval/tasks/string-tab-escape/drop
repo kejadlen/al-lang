@@ -1,0 +1,2 @@
+cli.fnl: awkward strings round-trip through compile and export
+show.fnl: strings, escaped as string->fennel escapes them

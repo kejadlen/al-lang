@@ -1,0 +1,4 @@
+outline.fnl: outlines every kind with IDs and positions
+cli-edit.fnl: tree shows IDs, positions, and binding names
+cli-edit.fnl: the edit commands change fields and children
+cli-edit.fnl: insert-child adds a binding before the first
