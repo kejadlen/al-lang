@@ -44,8 +44,14 @@
     (same value (evaluate (.. "(tostring " compiled ")")) compiled)
     (same value (evaluate (.. "(tostring " shown ")")) shown)))
 
-(fn line? [text want]
-  (accumulate [found false _ line (ipairs (h.lines text))] (or found (= line want))))
+;; The first node in the tree TEXT exports that has every field of WANT.
+(fn find-node [text want]
+  (let [fennel (require :fennel)]
+    (accumulate [found nil _ n (ipairs (h.nodes (fennel.eval text)))]
+      (or found
+          (when (accumulate [all true k v (pairs want)]
+                  (and all (= (fennel.view v) (fennel.view (. n k)))))
+            n)))))
 
 [["every Fennel form inserts, exports, and imports back"
   #(h.with-temp-dir
@@ -54,18 +60,13 @@
             copy (.. dir "/b.db")
             root (insert-every-kind db)
             exported (al-ok db :export root)]
-        (each [_ head (ipairs ["{:kind :fn :name \"sum\" :params [\"xs\"] :children ["
-                               "{:kind :var :name \"total\" :children ["
-                               "{:kind :each :names [\"_\" \"v\"] :children ["
-                               "{:kind :set :children [" "{:kind \"+\" :children ["
-                               "{:kind :for :name \"i\" :children [" "{:kind \".\" :children ["
-                               "{:kind \"..\" :children [" "{:kind :local :name \"t\" :children ["
-                               "{:kind :table :keys [\"kind\" \"value\"] :children ["
-                               "{:kind :let :names [\"k\"] :children [" "{:kind :do :children ["
-                               "{:kind :if :children [" "{:kind \"not=\" :children ["
-                               "{:kind :length :children [" "{:kind :not :children ["
-                               "{:kind :sym :name \"ipairs\"}" "{:kind :nil}"])]
-          (assert (line? exported head) (.. head "\n" exported)))
+        (each [_ want (ipairs [{:kind :fn :name "sum" :params ["xs"]} {:kind :var :name "total"}
+                               {:kind :each :names ["_" "v"]} {:kind :set} {:kind "+"} {:kind :for :name "i"}
+                               {:kind "."} {:kind ".."} {:kind :local :name "t"}
+                               {:kind :table :keys ["kind" "value"]} {:kind :let :names ["k"]} {:kind :do}
+                               {:kind :if} {:kind "not="} {:kind :length} {:kind :not}
+                               {:kind :sym :name "ipairs"} {:kind :nil}])]
+          (assert (find-node exported want) (.. ((. (require :fennel) :view) want) "\n" exported)))
         (same exported (al-ok copy :export (al-ok copy :import :- {:stdin exported})))
         (has (al-ok db :tree root :--depth :1) (.. root " fn sum [xs]\n")))))]
 
@@ -174,7 +175,7 @@
             nil-node (al-ok db :insert-nil)]
         ;; Make the function anonymous, then name it again.
         (al-ok db :set-name root)
-        (assert (: (al-ok db :export root) :find "{:kind :fn :params [\"xs\"]" 1 true))
+        (same nil (. ((. (require :fennel) :eval) (al-ok db :export root)) :name))
         (al-ok db :set-name root :total-of)
         (has (al-err db :set-name root :macro) "Al has no macros")
         ;; Rename the loop's names, a table key, and a symbol.
@@ -186,12 +187,12 @@
         (al-ok db :insert-child (id-of ": ..") :3 nil-node)
         (al-ok db :set-op (id-of ": ..") :and)
         (let [exported (al-ok db :export root)]
-          (each [_ line (ipairs ["{:kind :fn :name \"total-of\" :params [\"xs\"] :children ["
-                                 "{:kind :each :names [\"i\" \"v\"] :children ["
-                                 "{:kind :table :keys [\"kind\" \"total\"] :children ["
-                                 "{:kind :sym :name \"pairs\"}" "{:kind :and :children ["])]
-            (assert (line? exported line) (.. line "\n" exported)))
-          (let [tail "]}\n{:kind :nil}\n]}"] (same tail (exported:sub (- (length tail))))))
+          (each [_ want (ipairs [{:kind :fn :name "total-of" :params ["xs"]} {:kind :each :names ["i" "v"]}
+                                 {:kind :table :keys ["kind" "total"]} {:kind :sym :name "pairs"} {:kind :and}])]
+            (assert (find-node exported want) (.. ((. (require :fennel) :view) want) "\n" exported)))
+          ;; The new body expression is the function's last.
+          (let [f ((. (require :fennel) :eval) exported)]
+            (same :nil (. f.children (length f.children) :kind))))
         ;; A set's target can't become a literal.
         (has (al-err db :set-child (id-of "body: set") :1 nil-node)
              "a :set node assigns to a :sym or a :. node, but its target is a :nil node"))))]]

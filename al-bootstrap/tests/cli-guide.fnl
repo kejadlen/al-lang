@@ -50,7 +50,7 @@
   (same 1 (length (h.lines (h.chomp (. outputs 2)))))
   (let [compiler (h.read (.. repo "/al-bootstrap/programs/compiler.al.fnl"))
         seed (h.read (.. repo "/al-bootstrap/seed.fnl"))]
-    (has compiler "{:kind :str :value \"(# \"}")
+    (has compiler ":value \"(# \"}")
     (assert (not (compiler:find "\"(length \"" 1 true)))
     (has seed "\"(# \"")
     (has seed "(# node.children)")

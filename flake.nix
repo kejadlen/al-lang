@@ -14,6 +14,8 @@
           default = pkgs.mkShell {
             packages = [
               pkgs.just
+              # Lays out what `al show` prints.
+              pkgs.fnlfmt
               # Lua with the modules the Al programs require: fennel, and
               # lsqlite3 for the store. withPackages wraps `lua` and
               # `fennel` so that both find the modules.

@@ -10,7 +10,7 @@ Al programs are Fennel programs without macros. You never type them as
 text. Instead, you build each one node by node with the `al` command, and
 `al show` prints it back as Fennel.
 
-You need `just`, `fennel`, and `lua` 5.4 with the `lsqlite3` module
+You need `just`, `fennel`, `fnlfmt`, and `lua` 5.4 with the `lsqlite3` module
 on your PATH; the dev shell (`nix develop`) has them all. The `al` command is
 itself an Al program run under `fennel`, so `fennel` is required for every
 command, not only when you run a compiled program.
@@ -136,7 +136,10 @@ Next, you build a factorial function and call it with 10. This is the
 program, as `al show` will print it:
 
 ```
-(do (fn fact [n] (if (<= n 1) 1 (* n (fact (- n 1))))) (fact 10))
+(do
+  (fn fact [n]
+    (if (<= n 1) 1 (* n (fact (- n 1)))))
+  (fact 10))
 ```
 
 You build the tree from the inside out, because each node refers to children
@@ -182,7 +185,8 @@ $ al --db fact.db insert-if 3 2 10
 $ al --db fact.db insert-fn --name fact n --body 11
 12
 $ al --db fact.db show 12
-(fn fact [n] (if (<= n 1) 1 (* n (fact (- n 1)))))
+(fn fact [n]
+  (if (<= n 1) 1 (* n (fact (- n 1)))))
 ```
 
 Finally, build the call `(fact 10)` and put the function and the call in a
@@ -203,7 +207,10 @@ View and run the program:
 
 ```
 $ al --db fact.db show 16
-(do (fn fact [n] (if (<= n 1) 1 (* n (fact (- n 1))))) (fact 10))
+(do
+  (fn fact [n]
+    (if (<= n 1) 1 (* n (fact (- n 1)))))
+  (fact 10))
 $ fennel --eval "$(al --db fact.db compile 16)"
 3628800
 ```
@@ -292,14 +299,12 @@ $ fennel --eval "$(al --db lists.db compile 6)"
 $ al --db lists.db insert-length 4
 7
 $ al --db lists.db show 7
-(# [10 20 30])
+(length [10 20 30])
 $ fennel --eval "$(al --db lists.db compile 7)"
 3
 ```
 
-Notice that index 2 gave 20: lists count from 1, as Lua's tables do. Notice
-also that `show` printed the length as `(# ...)`, which Fennel reads the same
-as `(length ...)`.
+Notice that index 2 gave 20: lists count from 1, as Lua's tables do.
 
 A table can also have keys. Build `{"x" 3 "y" 4}`, with each entry written
 as `KEY=ENTITY-ID`, and read its `y`:
@@ -327,12 +332,12 @@ Export the table to see how the tree looks as data:
 
 ```
 $ al --db lists.db export 10
-{:kind :table :keys ["x" "y"] :children [
-; "x"
-{:kind :int :value 3}
-; "y"
-{:kind :int :value 4}
-]}
+{:kind :table
+ :keys ["x" "y"]
+ :children [; "x"
+            {:kind :int :value 3}
+            ; "y"
+            {:kind :int :value 4}]}
 ```
 
 This is what Al's own compiler reads, as a later section shows. Each node
@@ -398,7 +403,11 @@ $ al --db lists.db insert-sym sum
 $ al --db lists.db insert-do 14 22 23
 24
 $ al --db lists.db show 24
-(do (var sum 0) (each [_ x (ipairs [10 20 30])] (set sum (+ sum x))) sum)
+(do
+  (var sum 0)
+  (each [_ x (ipairs [10 20 30])]
+    (set sum (+ sum x)))
+  sum)
 $ fennel --eval "$(al --db lists.db compile 24)"
 60
 ```
@@ -443,7 +452,10 @@ the 10. Change it to 5 where it stands, with `set-value`:
 ```
 $ al --db edit.db set-value 15 5
 $ al --db edit.db show 17
-(do (fn fact [n] (if (<= n 1) 1 (* n (fact (- n 1))))) (fact 5))
+(do
+  (fn fact [n]
+    (if (<= n 1) 1 (* n (fact (- n 1)))))
+  (fact 5))
 $ fennel --eval "$(al --db edit.db compile 17)"
 120
 ```

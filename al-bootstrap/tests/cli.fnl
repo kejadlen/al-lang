@@ -24,14 +24,17 @@
 
 (fn run [db id] (evaluate (al-ok db :compile id)))
 
-;; A directory for PATH with what `bin/al` needs to start, but not `fennel`.
-(fn path-without-fennel [dir]
-  (let [bin (.. dir "/no-fennel")]
+;; A directory for PATH with TOOLS, found on the PATH the tests run with.
+(fn path-with [dir name tools]
+  (let [bin (.. dir "/" name)]
     (os.execute (.. "mkdir " (h.quote-arg bin)))
-    (each [_ tool (ipairs [:bash :readlink :dirname])]
+    (each [_ tool (ipairs tools)]
       (let [found (h.chomp (. (h.run [:sh :-c (.. "command -v " tool)]) :out))]
         (os.execute (.. "ln -s " (h.quote-arg found) " " (h.quote-arg (.. bin "/" tool))))))
     bin))
+
+;; What `bin/al` needs to start, but not `fennel`.
+(fn path-without-fennel [dir] (path-with dir "no-fennel" [:bash :readlink :dirname]))
 
 [["insert-literal prints the new ID, and compile runs"
   #(h.with-db (fn [db]
@@ -114,6 +117,22 @@
             (assert (not= 0 r.code))
             (has r.err "`fennel` is required to run al, and it isn't on PATH"))))))]
 
+ ["without fnlfmt on PATH, show says it is required"
+  #(h.with-temp-dir
+    (fn [dir]
+      (let [db (.. dir "/test.db")
+            id (al-ok db :insert-literal :5)
+            r (al db :show id {:env {:PATH (path-with dir "no-fnlfmt" [:bash :readlink :dirname :fennel])}})]
+        (assert (not= 0 r.code))
+        (has r.err "`fnlfmt` is required to format what al prints, and it isn't on PATH"))))]
+
+ ["show lays a long program out on several lines"
+  #(h.with-db (fn [db]
+                (let [root (al-ok db :import (.. h.root "/al-bootstrap/programs/edit.al.fnl"))
+                      shown (al-ok db :show root)]
+                  (assert (< 100 (length (h.lines shown))) shown)
+                  (assert (= "(do" (. (h.lines shown) 1))))))]
+
  ["an unknown command is a usage error"
   #(h.with-db (fn [db]
                 (let [r (al db :eval :1)]
@@ -150,7 +169,9 @@
  ["a recursive factorial built with the CLI shows and runs"
   #(h.with-db (fn [db]
                 (let [id (insert-factorial db)]
-                  (same "(let [fact (fn fact [n] (if (< n 2) 1 (* n (fact (- n 1)))))] (fact 10))"
+                  (same "(let [fact (fn fact [n]
+             (if (< n 2) 1 (* n (fact (- n 1)))))]
+  (fact 10))"
                         (al-ok db :show id))
                   (same "3628800" (run db id)))))]
 
@@ -166,7 +187,9 @@
                       inc (ok :insert-fn :n :--body plus)
                       call (ok :insert-call (ok :insert-sym :twice) (ok :insert-sym :inc) (ok :insert-literal :5))
                       id (ok :insert-let (.. "twice=" twice) (.. "inc=" inc) :--body call)]
-                  (same "(let [twice (fn [f x] (f (f x))) inc (fn [n] (+ n 1))] (twice inc 5))"
+                  (same "(let [twice (fn [f x] (f (f x)))
+      inc (fn [n] (+ n 1))]
+  (twice inc 5))"
                         (ok :show id))
                   (same "7" (run db id)))))]
 
@@ -294,7 +317,10 @@
                       list (ok :insert-list (ok :insert-string "a\"") (ok :insert-string ", ") three)
                       call (ok :insert-call join-var list (ok :insert-literal :1))
                       program (ok :insert-let (.. "join=" join) :--body call)]
-                  (same "(let [join (fn join [l i] (if (> i (# l)) \"\" (.. (. l i) (join l (+ i 1)))))] (join [\"a\\\"\" \", \" (tostring 3)] 1))"
+                  ;; fnlfmt lays the text out, and spells (# l) as (length l).
+                  (same "(let [join (fn join [l i]
+             (if (> i (length l)) \"\" (.. (. l i) (join l (+ i 1)))))]
+  (join [\"a\\\"\" \", \" (tostring 3)] 1))"
                         (ok :show program))
                   (same "a\", 3" (run db program)))))]
 

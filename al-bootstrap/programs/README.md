@@ -1,8 +1,8 @@
 # Al programs
 
 The Al programs that Al's tools run. Each file is the program's source, in
-the form `al export` prints: one Fennel table literal per node, one node per
-line and no indentation, which `al import` loads into a database.
+the form `al export` prints: one Fennel table literal per node, laid out by
+fnlfmt, which `al import` loads into a database.
 
 - `compiler.al.fnl` is the compiler. `../seed.fnl` is this program compiled
   by itself, and `al compile` runs it.
@@ -39,7 +39,7 @@ comments aren't kept, because an edit ends by exporting over the file, which
 replaces them. What would be comments is here instead.
 Keep each file exactly as `al export` prints it: a test imports and exports
 each one and fails if the text changes, so that an edit's diff shows only
-the edit.
+the edit and the lines fnlfmt lays out again around it.
 
 ## Editing a program
 
@@ -148,7 +148,8 @@ after.
 ## The export program
 
 The program's value is a function of a loaded tree that returns its export
-text, with no trailing newline: the layout above, which `al export` prints.
+text, with no trailing newline, one node per line and no indentation, which
+`al export` lays out with fnlfmt before printing.
 `head` writes a node's line, or for a node with children the start of it,
 `labels-of` gives the comment before each child of a let or a table, and
 `write-node` walks the tree into a buffer. It ignores `:id`.
@@ -184,7 +185,8 @@ which `insert-child` and `remove-child` place positions in. The request's
 
 These two do I/O and the others don't: the store calls SQLite through
 `lsqlite3`, and the CLI reads the command line, files, and its environment,
-and writes output, all through Lua's library by name. The CLI `require`s the other
+writes output, and runs `fnlfmt` on what `al show` and `al export` print,
+all through Lua's library by name. The CLI `require`s the other
 programs, which Fennel finds on the path that `bin/al` gives it.
 
 The store's schema is a `nodes` table, a row per node with its kind and

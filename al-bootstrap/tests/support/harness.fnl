@@ -129,6 +129,23 @@
     (assert (= 1 (length found)) (.. "expected one line with " needle " in:\n" text))
     (first-word (. found 1))))
 
+;; TEXT laid out by fnlfmt, as `al export` and `al show` print it, without
+;; its final newline.
+(fn fnlfmt [text]
+  (let [path (os.tmpname)]
+    (write path text)
+    (let [r (run [:fnlfmt path])]
+      (os.remove path)
+      (assert (= 0 r.code) r.err)
+      (pick-values 1 (r.out:gsub "\n+$" "")))))
+
+;; Every node of TREE, a tree as data, root first.
+(fn nodes [tree]
+  (let [out [tree]]
+    (each [_ child (ipairs (or tree.children []))]
+      (each [_ n (ipairs (nodes child))] (table.insert out n)))
+    out))
+
 ;; Calls (f dir) with a fresh temp directory, removing it after.
 (fn with-temp-dir [f]
   (let [dir (shell-line "mktemp -d")
@@ -141,4 +158,4 @@
 
 {: root : al-path : quote-arg : read : write : exists? : run : al : al-ok : al-err
  : evaluate : evaluate-error : added-lines : same : has : lines : first-word : id-ending : id-containing
- : with-temp-dir : with-db : chomp}
+ : with-temp-dir : with-db : chomp : fnlfmt : nodes}

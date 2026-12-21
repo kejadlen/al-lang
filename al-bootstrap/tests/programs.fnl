@@ -23,7 +23,7 @@
 
 [["each source is in export form, so an edit's diff shows only the edit"
   #(each [_ name (ipairs names)]
-     (same (h.read (source name)) (.. (export (fennel.dofile (source name))) "\n")
+     (same (h.read (source name)) (.. (h.fnlfmt (export (fennel.dofile (source name)))) "\n")
            (.. (source name) " isn't what `al export` prints for it. Import it and export it back over the file (see docs/guide.md).")))]
 
  ["the compiler as written is the program the seed was compiled from"
@@ -72,7 +72,10 @@
               compiled (ok :insert-call (ok :insert-sym :unknown) kind)]
           (ok :insert-child dispatch :1 is-frob)
           (ok :insert-child dispatch :2 compiled))
-        (let [expected ["{:kind \"=\" :children [" "{:kind :sym :name \"kind\"}" "{:kind :str :value \"frob\"}" "]}"
-                        "{:kind :call :children [" "{:kind :sym :name \"unknown\"}" "{:kind :sym :name \"kind\"}" "]}"]]
-          (table.sort expected)
-          (same expected (h.added-lines before (.. (ok :export root) "\n")))))))]]
+        ;; Nothing is removed, and what is added is the two new nodes.
+        (let [added (h.added-lines before (.. (ok :export root) "\n"))
+              text (table.concat (or added []) "\n")]
+          (assert added "the export changed lines it already had")
+          (same 10 (length added))
+          (each [_ needle (ipairs ["{:kind \"=\"" ":value \"frob\"}" "{:kind :call" ":name \"unknown\"}"])]
+            (has text needle))))))]]

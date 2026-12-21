@@ -178,7 +178,8 @@ The seed and the other programs' Fennel are generated from the sources in
 `al-bootstrap/programs`, so a change to a source leaves them stale, and
 `just bootstrap` fails until `just reseed` regenerates them. A source changes
 only through the store: it is imported, edited with the `al` commands, and
-exported back over its file, so its diff shows only the edit.
+exported back over its file, so its diff shows only the edit and the lines
+fnlfmt lays out again around it.
 [docs/guide.md](docs/guide.md) shows how.
 
 `al` is itself these programs, so a broken compiled program can break the

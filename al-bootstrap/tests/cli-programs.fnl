@@ -79,11 +79,14 @@
         (let [[old new] (changed-region compiler-before (h.read compiler-file))]
           (same 1 (length old))
           (same (table.concat new "\n") (pick-values 1 (: (. old 1) :gsub "\"%(length \"" "\"(# \""))))
+        ;; fnlfmt puts a node's first field on its parent's line, so the
+        ;; swapped node's two lines go, and the new subtree's five come.
         (let [[old new] (changed-region show-before (h.read show-file))]
-          (same 1 (length old))
-          (has (. old 1) "{:kind :str :value \"(# \"}")
-          (same 4 (length new))
-          (has (. new 1) "{:kind \"..\" :children ["))
+          (same 2 (length old))
+          (has (table.concat old "\n") ":value \"(# \"}")
+          (same 5 (length new))
+          (has (. new 1) "{:kind \"..\"")
+          (has (table.concat new "\n") ":value \"(len\"}"))
         ;; The generated files are now stale.
         (let [stale (script dir :bootstrap)]
           (assert (not= 0 stale.code))
