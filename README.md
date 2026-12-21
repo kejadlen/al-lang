@@ -13,15 +13,23 @@ Humans still need to read the code. A read-only textual representation handles
 that. Because the AST is the source of truth, structural diffs come free —
 diffing trees rather than lines.
 
-Inspired by Unison's content-addressed code storage.
+Inspired by Unison, which also stores code as structure, not text.
 
 ## Design decisions so far
 
 - A macro-free subset of Fennel, dynamically typed (static types are a future
   concern); see [Language](#language)
-- AST stored in SQLite with an ECS-style schema: entities are AST nodes,
-  components (name, children, literal value, hash) live in separate tables
-- Content-addressed — nodes identified by hash, history intrinsic to storage
+- AST stored in SQLite: a `nodes` table, one row per node with its kind and
+  its value or name, and `children` and `names` tables for its ordered
+  children and names. The schema's checks refuse a kind, value, or name a
+  node can't have. An earlier schema had a table per kind, ECS-style, which
+  cost about ten queries a node to find its kind and couldn't promise a node
+  had exactly one
+- Nodes are identified by ID and edited in place, so a program's root keeps
+  its ID through any number of edits. History and diffs come from the export
+  files in version control. Content addressing, a node identified by its
+  hash, would make every edit a new root, for deduplication and history Al
+  doesn't need
 - Compiles to Fennel, which runs on Lua 5.4
 - Self-hosting: the compiler is an Al program, and `just bootstrap` checks that
   it compiles itself to a fixed point
@@ -195,7 +203,7 @@ first program, and [docs/guide.md](docs/guide.md) for how to change a program.
 
 First milestone, done:
 
-- SQLite schema for the ECS-style AST store
+- SQLite schema for the AST store
 - CLI to create, modify, and query AST nodes
 - Compiler from the AST to Fennel source, run with `fennel` on Lua 5.4
 
@@ -214,6 +222,3 @@ are Al programs or Fennel, and no Rust is left (see the
 
 - LLM-facing API for AST manipulation — tool calls, direct SQL, or something
   else?
-- Schema details — which component tables, how to represent the full node type
-  set
-- Content hashing strategy — hash leaves then hash parents? Merkle tree?

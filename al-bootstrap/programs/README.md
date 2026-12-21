@@ -187,8 +187,12 @@ These two do I/O and the others don't: the store calls SQLite through
 and writes output, all through Lua's library by name. The CLI `require`s the other
 programs, which Fennel finds on the path that `bin/al` gives it.
 
-The store's value is a table of functions: `open` connects to a database
-file and creates the tables it lacks, and `load`, `parents`, and `chains`
+The store's schema is a `nodes` table, a row per node with its kind and
+its value or name, whose checks refuse what a node of the kind can't have,
+and `children` and `names` tables for the ordered children and names (a
+fn's params, a let's or each's names, a table's keys). The store's value is
+a table of functions: `open` connects to a database file and creates the
+tables it lacks, and `load`, `parents`, and `chains`
 read it. `load` builds the
 tree from rows, so it has no depth limit. `refs` gives the kinds of stored
 entities, for a new node's children, and `insert` writes a checked tree in

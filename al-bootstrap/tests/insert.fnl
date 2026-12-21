@@ -8,7 +8,7 @@
 
 (fn count [s]
   (var n 0)
-  (each [row (s:nrows "SELECT count(*) AS n FROM entities")] (set n row.n))
+  (each [row (s:nrows "SELECT count(*) AS n FROM nodes")] (set n row.n))
   n)
 
 (fn expect-error [f needle]
