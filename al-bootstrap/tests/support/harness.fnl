@@ -84,15 +84,34 @@
         (table.insert lines (show (table.unpack results 2 results.n))))
       (table.concat lines "\n"))))
 
+(fn lines [text] (icollect [line (string.gmatch (.. text "\n") "([^\n]*)\n")] line))
+
+;; The error Fennel raises compiling or running SOURCE, which must fail.
+(fn evaluate-error [source]
+  (let [(ok err) (pcall fennel.eval source {:env _G})]
+    (assert (not ok) (.. source " ran"))
+    (tostring err)))
+
+;; The lines NEW adds to OLD, sorted, or nil when NEW drops or changes a
+;; line of OLD: what a line diff of the two shows as added, with nothing
+;; removed.
+(fn added-lines [old new]
+  (let [old (lines old) added []]
+    (var i 1)
+    (each [_ line (ipairs (lines new))]
+      (if (= line (. old i)) (set i (+ i 1)) (table.insert added line)))
+    (table.sort added)
+    (when (> i (length old)) added)))
+
 (fn same [expected actual ?what]
-  (when (not= expected actual)
+  (when (if (and (= :table (type expected)) (= :table (type actual)))
+            (not= (fennel.view expected) (fennel.view actual))
+            (not= expected actual))
     (error (.. (or ?what "") "\nexpected: " (fennel.view expected) "\n     got: " (fennel.view actual)) 2)))
 
 (fn has [text needle ?what]
   (when (not (text:find needle 1 true))
     (error (.. (or ?what "") "\nexpected to find: " needle "\nin: " text) 2)))
-
-(fn lines [text] (icollect [line (string.gmatch (.. text "\n") "([^\n]*)\n")] line))
 
 (fn first-word [line] (line:match "^%s*(%S+)"))
 
@@ -121,5 +140,5 @@
 (fn with-db [f] (with-temp-dir #(f (.. $1 "/test.db"))))
 
 {: root : al-path : quote-arg : read : write : exists? : run : al : al-ok : al-err
- : evaluate : same : has : lines : first-word : id-ending : id-containing
+ : evaluate : evaluate-error : added-lines : same : has : lines : first-word : id-ending : id-containing
  : with-temp-dir : with-db : chomp}

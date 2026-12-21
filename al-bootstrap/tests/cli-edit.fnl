@@ -1,6 +1,6 @@
 ;; `al import`, `al tree`, `al path`, `al parents`, and the edit commands,
 ;; end to end.
-(local h (require :tests.fennel.harness))
+(local h (require :tests.support.harness))
 (local {: al : al-ok : al-err : same : has : evaluate : id-ending} h)
 
 (fn insert-factorial [db]

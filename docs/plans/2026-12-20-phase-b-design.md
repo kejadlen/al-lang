@@ -317,3 +317,18 @@ commands as subprocesses, with stdin, a working directory, and environment
 variables, and evaluates compiled Fennel in its own process. `run.fnl` runs
 any of the files, and until part 4 `tests/fennel.rs` runs each file as its
 own test, so `cargo test` runs them in parallel.
+
+### The program tests in Fennel, as found at part 3
+
+Part 3 takes the Cargo workspace with it: once the program tests are
+Fennel, no Rust is left to build, so `Cargo.toml` and the justfile's cargo
+recipes go there too, and part 4 is only the flake. The tests are in
+`al-bootstrap/tests/*.fnl`, with `support/harness.fnl` and
+`support/from-fennel.fnl`, a test-only reader of Fennel source as Al
+trees, so a test writes the program it means as Fennel. `run.fnl` runs
+every file at once, each in its own `fennel` process, and `just test` runs
+it. The compiler, show, check, and export tests hand the programs trees as
+plain tables; the outline tests and the edits go through the store or `al`.
+The cases of al-lib's own tests that still have a subject moved too: the
+symbol rules and the sweep of `(fennel.syntax)` to the checker's tests,
+and the reader's cases to `cli-import.fnl`, against the Al `import`.

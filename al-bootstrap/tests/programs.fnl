@@ -1,0 +1,78 @@
+;; The programs' sources in al-bootstrap/programs: kept in export form,
+;; compiled to the checked-in Fennel, accepted by the checker, and sharing
+;; their helpers. The checked-in programs as a whole are the bootstrap's.
+(local h (require :tests.support.harness))
+(local fennel (require :fennel))
+(local export (require :export))
+(local check (require :check))
+(local seed (require :seed))
+(local {: same : has : al-ok} h)
+
+(local dir (.. h.root "/al-bootstrap"))
+(local names [:compiler :show :check :export :outline :edit :store :cli])
+(fn source [name] (.. dir "/programs/" name ".al.fnl"))
+
+;; A generated file without its header.
+(fn body [text] (text:sub (+ 1 (text:find "\n(" 1 true))))
+
+;; The helpers a program's top-level do defines, as name -> one-line text.
+(fn definitions [name]
+  (collect [_ form (ipairs (. (fennel.dofile (source name)) :children))]
+    (when (and form.name (not= form.kind :var))
+      (values form.name (fennel.view form {:one-line? true})))))
+
+[["each source is in export form, so an edit's diff shows only the edit"
+  #(each [_ name (ipairs names)]
+     (same (h.read (source name)) (.. (export (fennel.dofile (source name))) "\n")
+           (.. (source name) " isn't what `al export` prints for it. Import it and export it back over the file (see docs/guide.md).")))]
+
+ ["the compiler as written is the program the seed was compiled from"
+  #(same (body (h.read (.. dir "/seed.fnl"))) (.. (seed (fennel.dofile (source :compiler))) "\n"))]
+
+ ["the compiler and the show program begin with the same four helpers"
+  #(let [first-four (fn [name] (fcollect [i 1 4] (. (fennel.dofile (source name)) :children i)))
+         compiler (first-four :compiler)
+         show (first-four :show)]
+     (same "map string->fennel plain-forms as-written" (table.concat (icollect [_ f (ipairs compiler)] f.name) " "))
+     (for [i 1 4] (same (fennel.view (. compiler i)) (fennel.view (. show i)))))]
+
+ ["the shared helpers are the same in every program that defines one"
+  #(let [all (collect [_ name (ipairs names)] (values name (definitions name)))]
+     (each [_ helper (ipairs [:map :string->fennel :plain-forms :as-written :label-in :leaf?])]
+       (let [copies (icollect [_ name (ipairs names)]
+                      (let [text (. all name helper)] (when text [name text])))]
+         (assert (<= 2 (length copies)) (.. helper " is in fewer than two programs"))
+         (each [_ [name text] (ipairs copies)]
+           (same (. copies 1 2) text (.. helper " differs in " (. copies 1 1) " and " name))))))]
+
+ ["the checker accepts every program, and every example but the unknown kind"
+  #(do (each [_ name (ipairs names)]
+         (same "" (check (fennel.dofile (source name))) name))
+       (same ["unknown kind"]
+             (icollect [_ example (ipairs (fennel.dofile (.. dir "/examples.fnl")))]
+               (when (not= "" (check example.program)) example.name))))]
+
+ ["adding an arm to the compiler's dispatch only adds its lines"
+  ;; A kind is a condition and a branch in compile-node's one multi-branch
+  ;; if, inserted with insert-child and exported over the source.
+  #(h.with-db
+    (fn [db]
+      (let [before (h.read (source :compiler))
+            root (al-ok db :import (source :compiler))
+            tree (h.lines (al-ok db :tree root))
+            ok (fn [...] (al-ok db ...))]
+        (var at nil)
+        (each [i line (ipairs tree)] (when (and (= nil at) (line:find "target: sym compile-node" 1 true)) (set at i)))
+        (var dispatch nil)
+        (for [i at (length tree)]
+          (when (and (= nil dispatch) (: (. tree i) :find "body: if$")) (set dispatch (h.first-word (. tree i)))))
+        ;; (= kind "frob") (unknown kind), as the dispatch's first arm.
+        (let [kind (ok :insert-sym :kind)
+              is-frob (ok :insert-op "=" kind (ok :insert-string :frob))
+              compiled (ok :insert-call (ok :insert-sym :unknown) kind)]
+          (ok :insert-child dispatch :1 is-frob)
+          (ok :insert-child dispatch :2 compiled))
+        (let [expected ["{:kind \"=\" :children [" "{:kind :sym :name \"kind\"}" "{:kind :str :value \"frob\"}" "]}"
+                        "{:kind :call :children [" "{:kind :sym :name \"unknown\"}" "{:kind :sym :name \"kind\"}" "]}"]]
+          (table.sort expected)
+          (same expected (h.added-lines before (.. (ok :export root) "\n")))))))]]

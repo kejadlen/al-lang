@@ -10,7 +10,7 @@ Al programs are Fennel programs without macros. You never type them as
 text. Instead, you build each one node by node with the `al` command, and
 `al show` prints it back as Fennel.
 
-You need `cargo`, `just`, `fennel`, and `lua` 5.4 with the `lsqlite3` module
+You need `just`, `fennel`, and `lua` 5.4 with the `lsqlite3` module
 on your PATH; the dev shell (`nix develop`) has them all. The `al` command is
 itself an Al program run under `fennel`, so `fennel` is required for every
 command, not only when you run a compiled program.

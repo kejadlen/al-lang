@@ -1,7 +1,7 @@
 ;; The Fennel-form node kinds through the CLI: inserting them, export and
 ;; import, the edit commands, the macro forms that are refused, and programs
 ;; built from them through `al compile` and `al show`.
-(local h (require :tests.fennel.harness))
+(local h (require :tests.support.harness))
 (local {: al : al-ok : al-err : same : has : evaluate} h)
 
 ;; Builds, with one insert command per Fennel-form kind:

@@ -46,7 +46,7 @@ the edit.
 Edit a program in the store with the `al` editing commands, then export it
 back over its file and regenerate the compiled Fennel with `just reseed`.
 [docs/guide.md](../../docs/guide.md) shows how, step by step, and `al help
-COMMAND` describes each command. `../tests/fennel/cli-programs.fnl` runs the
+COMMAND` describes each command. `../tests/cli-programs.fnl` runs the
 procedure on a copy.
 
 ## How the programs are written
@@ -160,7 +160,7 @@ N}` gives `al tree`'s outline: a line per node, its ID right-aligned, then
 the node indented two spaces per level after its label in its parent
 (`label-in`, as the checker labels a path), then its kind and fields
 (`line-text`), with `...` after a node at the depth limit whose children
-are left out. The chains `Database::chains` returns give `al path`'s chains
+are left out. The chains `store.chains` returns give `al path`'s chains
 of ancestors in the same lines, each headed `path N of M` when there are
 several. `render` lines up the IDs.
 
@@ -189,7 +189,7 @@ programs, which Fennel finds on the path that `bin/al` gives it.
 
 The store's value is a table of functions: `open` connects to a database
 file and creates the tables it lacks, and `load`, `parents`, and `chains`
-read it, as `al-lib` does, with the same error messages. `load` builds the
+read it. `load` builds the
 tree from rows, so it has no depth limit. `refs` gives the kinds of stored
 entities, for a new node's children, and `insert` writes a checked tree in
 one transaction, children first, reusing any node that has an `:id`.

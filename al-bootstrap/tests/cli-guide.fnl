@@ -3,7 +3,7 @@
 ;; own into a fresh `sh`, from a directory unrelated to the repository, and
 ;; must still work. The repository is a copy in a temp directory, so the
 ;; real sources are not edited.
-(local h (require :tests.fennel.harness))
+(local h (require :tests.support.harness))
 (local {: al-ok : same : has} h)
 
 ;; The guide's blocks: the blank-line-separated chunks of its first `sh`

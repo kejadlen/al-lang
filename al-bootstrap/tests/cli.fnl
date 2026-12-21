@@ -1,7 +1,7 @@
 ;; The `al` command end to end: building programs with the insert commands,
 ;; then compile, show, and export, and the command line itself: help, usage
 ;; errors, the guide, and running without `fennel`.
-(local h (require :tests.fennel.harness))
+(local h (require :tests.support.harness))
 (local {: al : al-ok : al-err : same : has : evaluate} h)
 
 ;; (let [fact (fn fact [n] (if (< n 2) 1 (* n (fact (- n 1)))))] (fact 10)),

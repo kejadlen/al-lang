@@ -22,22 +22,20 @@ Inspired by Unison's content-addressed code storage.
 - AST stored in SQLite with an ECS-style schema: entities are AST nodes,
   components (name, children, literal value, hash) live in separate tables
 - Content-addressed — nodes identified by hash, history intrinsic to storage
-- Compiles to Fennel, which runs on Lua 5.4; there is no interpreter in Rust
+- Compiles to Fennel, which runs on Lua 5.4
 - Self-hosting: the compiler is an Al program, and `just bootstrap` checks that
   it compiles itself to a fixed point
-- The toolchain is moving out of Rust into Al. The `al` command
-  (`bin/al`) is an Al program run under `fennel`, which reads the store
-  through an Al store program on `lsqlite3` and runs the compiler, show,
-  check, export, outline, and edit programs. Rust is left only in the tests
-  and the library they build trees with, until they move to Fennel; see the [checker](docs/plans/2026-12-20-checker-design.md),
+- The toolchain is Al. The `al` command (`bin/al`) is an Al program run
+  under `fennel`, which reads and writes the store through an Al store
+  program on `lsqlite3` and runs the compiler, show, check, export, outline,
+  and edit programs. The tests are Fennel; see the [checker](docs/plans/2026-12-20-checker-design.md),
   [export and outline](docs/plans/2026-12-20-export-outline-design.md), and
   [phase B](docs/plans/2026-12-20-phase-b-design.md) designs
 - Programs are store data. The Al programs are kept as checked-in
   `al export` files, which `al import` loads and the `al` editing commands
   change in place
-- A Rust library owns the SQLite schema and exposes the API for AST
-  manipulation, querying, and export; tools depend on the library, not the
-  database directly
+- The store program owns the SQLite schema and the reads and writes; the
+  other programs go through it, not the database directly
 - The web-based visualizer lets a human search the codebase, select nodes, and
   build a subgraph view on the fly — a custom code map, not a file browser
 
@@ -127,7 +125,7 @@ A file inserts whole or not at all.
 
 The Al-to-Fennel compiler is itself an Al program, and so are the programs
 behind `al show`, the checks, `al export`, `al tree`, `al path`, and the
-edits, and so are the store and the CLI. Stage 0 is not Rust: it is `al-bootstrap/seed.fnl`, a checked-in copy
+edits, and so are the store and the CLI. Stage 0 is `al-bootstrap/seed.fnl`, a checked-in copy
 of that compiler, compiled to Fennel by itself. The pieces are:
 
 - `al-bootstrap/seed.fnl` is the seed. `al compile` embeds it, loads the
@@ -176,8 +174,7 @@ program's source in `al-bootstrap/programs` leaves them stale, and
 
 1. Edit the program through the store: `al import` its source, change it with
    the editing commands, and `al export` it back over its file, as
-   [al-bootstrap/programs/README.md](al-bootstrap/programs/README.md)
-   describes.
+   [docs/guide.md](docs/guide.md) shows.
 2. Run `just reseed`. It compiles the compiler with the seed, then with each
    result, until a compiler compiles itself to itself, and writes that to
    `al-bootstrap/seed.fnl`, unless that compiler gets an example wrong. It
@@ -209,8 +206,9 @@ can't compile the compiler" section of
 
 ## Getting started
 
-See [docs/tutorial.md](docs/tutorial.md) to build the CLI and run your first
-program.
+See [docs/tutorial.md](docs/tutorial.md) to set up the CLI and run your
+first program, and [docs/guide.md](docs/guide.md) for how to change a program.
+`just test` runs the tests in `al-bootstrap/tests`.
 
 ## Milestones
 

@@ -2,7 +2,7 @@
 ;; edit it with the `al` commands, export it over its source, regenerate,
 ;; and bootstrap. `just bootstrap` and `just reseed` run the same
 ;; bootstrap.sh commands.
-(local h (require :tests.fennel.harness))
+(local h (require :tests.support.harness))
 (local {: al-ok : same : has} h)
 
 (local bootstrap-dir (.. h.root "/al-bootstrap"))

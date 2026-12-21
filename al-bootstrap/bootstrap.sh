@@ -7,9 +7,8 @@
 # source is the `al export` files in al-bootstrap/programs; the README there
 # says how to edit them.
 # The justfile's bootstrap and reseed recipes run the bootstrap and
-# regenerate commands, and the tests in al-bootstrap/tests/bootstrap.rs and
-# al-bootstrap/tests/fennel/cli-programs.fnl run the commands on modified
-# copies.
+# regenerate commands, and the tests in al-bootstrap/tests/bootstrap.fnl and
+# al-bootstrap/tests/cli-programs.fnl run the commands on modified copies.
 #
 # In the first two commands, AL is the `al` binary and DIR an al-bootstrap
 # directory: DIR/programs/compiler.al.fnl is the compiler's source and
@@ -90,7 +89,7 @@
 # they exercise, so add one for each new compiler feature or edge case.
 #
 # When the examples fail, either the change is wrong or the old seed
-# compiled it wrong. A tests/bootstrap.rs test makes the second case, and
+# compiled it wrong. A tests/bootstrap.fnl test makes the second case, and
 # the same change reseeded from a correct seed passes. If the change is
 # right, land it in two steps as above: first write it without the
 # construct that the old seed gets wrong (for i64::MIN, compare with
