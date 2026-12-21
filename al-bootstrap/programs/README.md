@@ -132,8 +132,7 @@ Fennel reads `[]` and `{}` as the same empty table, so `sequence?` calls a
 table a sequence when its keys are exactly 1 to n. `al import` has already
 refused duplicate keys, which a Lua table can't hold.
 
-Its definitions: `quote-string` (the shared `string->fennel` under another
-name), the tables of macro forms, special forms, literals, operator
+Its definitions: the shared `string->fennel`, the tables of macro forms, special forms, literals, operator
 arities, and known kinds, then `describe` for a value in a message, the
 symbol checks (`well-formed?`, `classify`, `reference-error`,
 `binding-error`), the field checks (`string-field`, `value-field`,
