@@ -1,6 +1,6 @@
 ;; The store program (programs/store.al.fnl, compiled to store.fnl): what
-;; `al export`, `al tree`, `al path`, and `al parents` read. The CLI tests in
-;; al-cli/tests check what those commands print; these check what only the
+;; `al export`, `al tree`, `al path`, and `al parents` read. The cli*.fnl
+;; tests check what those commands print; these check what only the
 ;; store sees: the schema, rows no insert command makes, and depth.
 (local store (require :store))
 (local sqlite (require :lsqlite3))

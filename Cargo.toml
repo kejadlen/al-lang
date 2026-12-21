@@ -1,5 +1,5 @@
 [workspace]
-members = ["al-lib", "al-cli", "al-bootstrap"]
+members = ["al-lib", "al-bootstrap"]
 resolver = "2"
 
 [workspace.package]

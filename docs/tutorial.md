@@ -124,14 +124,7 @@ Fennel has macros, and Al doesn't. Try to insert the symbol
 
 ```
 $ al --db hello.db insert-sym import-macros
-Error: 
-   0: `import-macros` is a Fennel macro form, and Al has no macros: a program is the tree in the store, and a macro would run a different program from the one stored
-
-Location:
-   al-cli/src/fennel.rs:155
-
-Backtrace omitted. Run with RUST_BACKTRACE=1 environment variable to display it.
-Run with RUST_BACKTRACE=full to include source snippets.
+error: `import-macros` is a Fennel macro form, and Al has no macros: a program is the tree in the store, and a macro would run a different program from the one stored
 ```
 
 Nothing was inserted. Every other command that takes a name refuses the

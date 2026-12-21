@@ -1,6 +1,6 @@
 ;; The store's writes (programs/store.al.fnl) and the checker's one-node
 ;; mode (programs/check.al.fnl), which `al import` and the `al insert-*`
-;; commands use. The CLI tests in al-cli/tests check what those commands
+;; commands use. The cli*.fnl tests check what those commands
 ;; print; these check what only the store and the checker see.
 (local store (require :store))
 (local check (require :check))

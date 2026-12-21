@@ -13,13 +13,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "al-cli"
-version = "0.1.0"
-dependencies = [
- "tempfile",
-]
-
-[[package]]
 name = "al-lib"
 version = "0.1.0"
 dependencies = [

@@ -46,7 +46,7 @@ the edit.
 Edit a program in the store with the `al` editing commands, then export it
 back over its file and regenerate the compiled Fennel with `just reseed`.
 [docs/guide.md](../../docs/guide.md) shows how, step by step, and `al help
-COMMAND` describes each command. `al-cli/tests/edit_programs.rs` runs the
+COMMAND` describes each command. `../tests/fennel/cli-programs.fnl` runs the
 procedure on a copy.
 
 ## How the programs are written

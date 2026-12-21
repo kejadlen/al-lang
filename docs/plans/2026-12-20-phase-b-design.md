@@ -304,3 +304,16 @@ running a command still prints `error: MESSAGE` and exits 1.
 
 Until part 2, `al-cli` keeps its tests, with an empty library as the
 package's one target.
+
+### The CLI tests in Fennel
+
+Part 2 moves them to `al-bootstrap/tests/fennel/cli*.fnl`, beside the
+store's tests: `cli.fnl` for the insert commands, compile, show, export,
+and the command line; `cli-edit.fnl` for import, tree, path, and the
+edits; `cli-forms.fnl` for the Fennel-form kinds; `cli-programs.fnl` for
+editing al's programs and bootstrapping a copy; and `cli-guide.fnl`, which
+runs the guide's shell blocks. `harness.fnl` runs `bin/al` and the other
+commands as subprocesses, with stdin, a working directory, and environment
+variables, and evaluates compiled Fennel in its own process. `run.fnl` runs
+any of the files, and until part 4 `tests/fennel.rs` runs each file as its
+own test, so `cargo test` runs them in parallel.

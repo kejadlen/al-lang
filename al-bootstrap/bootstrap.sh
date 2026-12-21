@@ -8,7 +8,8 @@
 # says how to edit them.
 # The justfile's bootstrap and reseed recipes run the bootstrap and
 # regenerate commands, and the tests in al-bootstrap/tests/bootstrap.rs and
-# al-cli/tests/edit_programs.rs run the commands on modified copies.
+# al-bootstrap/tests/fennel/cli-programs.fnl run the commands on modified
+# copies.
 #
 # In the first two commands, AL is the `al` binary and DIR an al-bootstrap
 # directory: DIR/programs/compiler.al.fnl is the compiler's source and

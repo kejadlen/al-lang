@@ -1,7 +1,7 @@
 ;; The edit program (programs/edit.al.fnl) and the store's node, within?,
 ;; and update, which the `al` edit commands use. The cases come from the
 ;; tests of al-lib's edit.rs, which these programs replace. The CLI tests in
-;; al-cli/tests run the commands end to end.
+;; cli-edit.fnl runs the commands end to end.
 (local store (require :store))
 (local check (require :check))
 (local edit (require :edit))

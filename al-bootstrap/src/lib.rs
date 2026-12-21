@@ -19,8 +19,8 @@
 //! al-lib, until those tests move to Fennel.
 //!
 //! They live here rather than in al-lib because they embed generated
-//! programs, and al-lib holds the store they read from: al-cli depends on
-//! this crate, which depends on al-lib.
+//! programs, and al-lib holds the store they read from: this crate depends
+//! on al-lib.
 
 pub mod check;
 pub mod compile;
