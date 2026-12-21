@@ -43,122 +43,11 @@ the edit.
 
 ## Editing a program
 
-Edit a program in the store with the `al` editing commands, not by hand,
-then export it back over its file. Each command changes nodes in place, so
-the program's root ID stays the same through any number of edits.
-
-Every block below is a whole command: paste it into any shell, started from
-any directory. Each block's first line finds the repository, so nothing
-carries over from one block to the next, and there is no shell function or
-`cd` to redo. From inside the repository it asks git. From anywhere else,
-set `AL_REPO` to the repository's absolute path first. The blocks use the
-default `target` directory, so leave `CARGO_TARGET_DIR` unset.
-
-To make the compiler print the `length` kind as `(# x)`, as the show program
-prints it, instead of `(length x)`:
-
-```sh
-R=${AL_REPO:-$(git rev-parse --show-toplevel)}
-cargo build --manifest-path "$R/Cargo.toml"
-
-R=${AL_REPO:-$(git rev-parse --show-toplevel)}
-rm -f "$R/target/edit.db"
-"$R/bin/al" --db "$R/target/edit.db" import "$R/al-bootstrap/programs/compiler.al.fnl" | tee "$R/target/edit.root"
-#  prints the root ID, and keeps it in target/edit.root
-
-R=${AL_REPO:-$(git rev-parse --show-toplevel)}
-"$R/bin/al" --db "$R/target/edit.db" tree "$(cat "$R/target/edit.root")" | grep -F '"(length "'
-#  prints the node's line, which starts with its ID
-
-R=${AL_REPO:-$(git rev-parse --show-toplevel)}
-ID=$("$R/bin/al" --db "$R/target/edit.db" tree "$(cat "$R/target/edit.root")" | grep -F '"(length "' | awk '{print $1}')
-"$R/bin/al" --db "$R/target/edit.db" set-value "$ID" '(# '
-
-R=${AL_REPO:-$(git rev-parse --show-toplevel)}
-"$R/bin/al" --db "$R/target/edit.db" export "$(cat "$R/target/edit.root")" > "$R/al-bootstrap/programs/compiler.al.fnl"
-
-R=${AL_REPO:-$(git rev-parse --show-toplevel)}
-just --justfile "$R/justfile" --working-directory "$R" reseed
-
-R=${AL_REPO:-$(git rev-parse --show-toplevel)}
-just --justfile "$R/justfile" --working-directory "$R" bootstrap
-```
-
-Keep `target/edit.db` and `target/edit.root` from the `import` until the
-`export`. The blocks hard-code no IDs, because any change that adds or
-removes a node shifts them: the root ID comes from the import, and the node's
-ID from `tree | grep` on its text. The `grep` must match one line, so make
-its pattern specific; if it matches several, pick the right line by hand and
-use its ID.
-
-IDs come from `al tree`, which prints one node per line: its ID, its
-1-based position in its parent, the name a let binds to it, and its kind and
-fields. They are only valid in the database you imported into, so look them
-up again after a fresh import.
-`al tree ID --depth N` prints the top of a large subtree, and `al parents
-ID` shows where a node is used.
-
-To replace a node with `set-child` you also need its parent and position.
-Find the node's ID with `tree | grep`, then run `al path ID`: it prints the
-chain of ancestors from the root down to the node, in `al tree` format. The
-node's line gives the POSITION, and the ID on the line above it is the
-PARENT, so `set-child PARENT POSITION CHILD` needs no other lookup.
-
-Pick the command by what the change is:
-
-- A value, name, operator, or parameter list: `set-value`, `set-name`,
-  `set-op`, `set-params`, or `set-names` (a let's names, all at once).
-- A child of a list, a call, a body, an if, or a let's bindings added or
-  removed: `insert-child` and `remove-child`. A new top-level helper is one
-  `insert-child DO POSITION CHILD` on the program's root `do`, with CHILD a
-  named `fn` or a `local`, placed before the forms that use it.
-- A subtree swapped for another: `set-child PARENT POSITION CHILD` or
-  `replace OLD NEW`. Build the new subtree first with the `insert-*`
-  commands, or write it in export form, and
-  load it with `al import FILE` (`-` reads stdin). This is also how to
-  change a node's kind or rewrite a whole function.
-
-Quote a name with `>` or `<` in it, such as `'string->fennel'`. The shell
-reads an unquoted `>` as a redirect, so `al set-name 30 string->fennel`
-names the node `string-` and writes a file called `fennel`.
-
-`al help <command>` describes each one.
-
-The last two blocks regenerate and check:
-
-1. `just reseed` compiles the changed compiler until it reaches a fixed
-   point, then runs the examples in `../examples.fnl` with it, and only then
-   writes `../seed.fnl`. It then compiles the show program and the checker
-   with the new seed into `../show.fnl` and `../check.fnl`. If the seed can't compile the change, see "When the
-   seed can't compile the compiler" in `../bootstrap.sh`.
-2. `just bootstrap` checks the result from a fresh database, and runs the
-   examples again.
-
-   The examples are programs with values worked out by hand. A fixed point
-   only shows that the compiler compiles itself to itself, so the examples
-   are the outside check that it compiles programs right. When one gives the
-   wrong value, reseed writes nothing, and the failure names each wrong
-   example with its expected value, its actual value, and the Fennel it
-   compiled to:
-
-   ```text
-   examples: reseed2.fnl compiles 1 of the 26 examples wrong:
-     smallest integer: expected "-9223372036854775808", got "-9.2233720368548e+18"
-       compiled to: ...
-   ```
-
-   Then either the change is wrong, or the old seed compiled it wrong and
-   the mistake carried over to the fixed point. For the second case, see
-   "When the seed can't compile the compiler" in `../bootstrap.sh`.
-
-   A change that adds a compiler feature needs a new example in
-   `../examples.fnl`, because the examples catch only what they exercise.
-3. `just test`, from the repository root. A change to what the compiler or the show program prints
-   also changes the exact text that `../tests/compile.rs`,
-   `../tests/show.rs`, and `../tests/fennel_forms.rs` expect.
-
-Commit the source with the regenerated `seed.fnl`, `show.fnl`, and `check.fnl`.
-`al-cli/tests/edit_programs.rs` runs this procedure on a copy.
+Edit a program in the store with the `al` editing commands, then export it
+back over its file and regenerate the compiled Fennel with `just reseed`.
+[docs/guide.md](../../docs/guide.md) shows how, step by step, and `al help
+COMMAND` describes each command. `al-cli/tests/edit_programs.rs` runs the
+procedure on a copy.
 
 ## How the programs are written
 
@@ -294,8 +183,8 @@ which `insert-child` and `remove-child` place positions in. The request's
 ## The store and the CLI
 
 These two do I/O and the others don't: the store calls SQLite through
-`lsqlite3`, and the CLI reads the command line, writes output, and runs
-`al-rust`, all through Lua's library by name. The CLI `require`s the other
+`lsqlite3`, and the CLI reads the command line, files, and its environment,
+and writes output, all through Lua's library by name. The CLI `require`s the other
 programs, which Fennel finds on the path that `bin/al` gives it.
 
 The store's value is a table of functions: `open` connects to a database
@@ -310,9 +199,14 @@ rewrites nodes in place in one transaction.
 
 The CLI's value is a function of the command line that returns the exit
 code. It runs `export`, `tree`, `path`, `parents`, `compile`, `show`,
-`import`, the `insert-*` commands, and the edit commands, and hands
-`--help` and a command line it can't parse to `al-rust` with the same
-arguments, so clap reports usage errors. `import` reads its file with `fennel.parser` and
+`import`, the `insert-*` commands, and the edit commands. `groups` is the
+table of commands, grouped as `al help` lists them: each entry's name,
+summary, longer description, arguments and options with a type and a line
+of help each, and the function that runs it. `parse` reads a command line
+against an entry, and `top-help`, `command-help`, and `usage-error` print
+from the same entries, so the help and the parser agree. `al __internal
+skill` prints `docs/guide.md`, which it finds through `AL_ROOT`, set by
+`bin/al`. `import` reads its file with `fennel.parser` and
 `plain` turns the forms into data; each insert command builds its node with
 `refs` as the children and checks it with the checker's one-node mode.
 Each edit command runs the edit program on `store.node`, refuses a child

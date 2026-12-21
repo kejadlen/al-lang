@@ -3,13 +3,5 @@ name = "al-cli"
 version.workspace = true
 edition.workspace = true
 
-[[bin]]
-name = "al-rust"
-path = "src/main.rs"
-
-[dependencies]
-clap = { version = "*", features = ["derive"] }
-color-eyre = "*"
-
 [dev-dependencies]
 tempfile = "*"

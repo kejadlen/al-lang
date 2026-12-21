@@ -15,18 +15,11 @@ on your PATH; the dev shell (`nix develop`) has them all. The `al` command is
 itself an Al program run under `fennel`, so `fennel` is required for every
 command, not only when you run a compiled program.
 
-## Build the CLI
+## Set up the CLI
 
-From the repository root, build the part of the CLI that is still Rust,
-which prints `--help` and usage errors:
-
-```
-cargo build
-```
-
-The `al` command is `bin/al`, which runs the Al CLI and hands `--help` and
-command lines it can't parse to `target/debug/al-rust`. Add it to your PATH for this
-shell, so the commands below work as written:
+The `al` command is `bin/al`, which runs the Al CLI under `fennel`, so there
+is nothing to build. Add it to your PATH for this shell, so the commands
+below work as written:
 
 ```
 export PATH="$PWD/bin:$PATH"
@@ -485,7 +478,6 @@ and runs the checker on every program:
 
 ```
 $ just bootstrap
-cargo build -q --bin al-rust
 al-bootstrap/bootstrap.sh bootstrap 'bin/al' al-bootstrap target/bootstrap
 bootstrap: the seed, stage2.fnl, and stage3.fnl are identical (target/bootstrap)
 examples: target/bootstrap/stage2.fnl compiles all 26 examples to the right values
@@ -493,6 +485,7 @@ bootstrap: al-bootstrap/show.fnl is current (target/bootstrap/show.fnl)
 bootstrap: al-bootstrap/check.fnl is current (target/bootstrap/check.fnl)
 bootstrap: al-bootstrap/export.fnl is current (target/bootstrap/export.fnl)
 bootstrap: al-bootstrap/outline.fnl is current (target/bootstrap/outline.fnl)
+bootstrap: al-bootstrap/edit.fnl is current (target/bootstrap/edit.fnl)
 bootstrap: al-bootstrap/store.fnl is current (target/bootstrap/store.fnl)
 bootstrap: al-bootstrap/cli.fnl is current (target/bootstrap/cli.fnl)
 bootstrap: target/bootstrap/check.fnl accepts the compiler and the other programs

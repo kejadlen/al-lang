@@ -18,8 +18,7 @@ coverage:
     cargo llvm-cov --workspace --html
     @echo "Coverage report: target/llvm-cov/html/index.html"
 
-# The `al` command: the Al CLI, which hands `--help` and usage errors to
-# the Rust binary that `cargo build` makes
+# The `al` command, the Al CLI
 al := "bin/al"
 
 # Imports the compiler and the show program from their source,
@@ -30,19 +29,16 @@ al := "bin/al"
 #
 # Check that the seed and the compiled show program are current
 bootstrap:
-    cargo build -q --bin al-rust
     al-bootstrap/bootstrap.sh bootstrap {{ quote(al) }} al-bootstrap target/bootstrap
 
-# Run this after changing the compiler or the show program (see
-# al-bootstrap/programs/README.md), and commit the seed and
-# al-bootstrap/show.fnl with the change. It compiles the compiler with FROM
+# Run this after changing an Al program (see docs/guide.md), and commit the
+# regenerated files with the change. It compiles the compiler with FROM
 # (default: the seed), then with each result, until it reaches a fixed
-# point, and writes that to al-bootstrap/seed.fnl. Then it compiles the show
-# program with the new seed into al-bootstrap/show.fnl. If the seed can't
+# point, and writes that to al-bootstrap/seed.fnl. Then it compiles the other
+# programs with the new seed into al-bootstrap/NAME.fnl. If the seed can't
 # compile the change, see "When the seed can't compile the compiler" in
 # al-bootstrap/bootstrap.sh. Output goes to target/reseed.
 #
 # Regenerate the seed and the compiled show program from their source
 reseed from="al-bootstrap/seed.fnl":
-    cargo build -q --bin al-rust
     al-bootstrap/bootstrap.sh regenerate {{ quote(al) }} al-bootstrap target/reseed {{ quote(from) }}

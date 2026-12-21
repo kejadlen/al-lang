@@ -7,10 +7,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-/// The `al` command, the Al CLI, and the Rust binary it hands the commands
-/// it doesn't handle yet to.
+/// The `al` command, the Al CLI.
 const AL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../bin/al");
-const AL_RUST: &str = env!("CARGO_BIN_EXE_al-rust");
 
 const AL_BOOTSTRAP: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../al-bootstrap");
 
@@ -59,7 +57,6 @@ impl Copy {
     /// without its final newline. It must succeed.
     fn al_with_input(&self, args: &[&str], stdin: &str) -> String {
         let mut child = Command::new(AL)
-            .env("AL_RUST", AL_RUST)
             .arg("--db")
             .arg(self.path("edit.db"))
             .args(args)
@@ -100,7 +97,6 @@ impl Copy {
     /// `bootstrap.sh COMMAND AL DIR DIR/out args...`.
     fn script(&self, command: &str, args: &[&Path]) -> Output {
         Command::new(Path::new(AL_BOOTSTRAP).join("bootstrap.sh"))
-            .env("AL_RUST", AL_RUST)
             .arg(command)
             .arg(AL)
             .arg(self.dir.path())

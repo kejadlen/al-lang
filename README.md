@@ -28,9 +28,8 @@ Inspired by Unison's content-addressed code storage.
 - The toolchain is moving out of Rust into Al. The `al` command
   (`bin/al`) is an Al program run under `fennel`, which reads the store
   through an Al store program on `lsqlite3` and runs the compiler, show,
-  check, export, outline, and edit programs. It runs every command itself.
-  The Rust binary `al-rust` only parses the command line, for `--help` and
-  usage errors, until Rust goes away; see the [checker](docs/plans/2026-12-20-checker-design.md),
+  check, export, outline, and edit programs. Rust is left only in the tests
+  and the library they build trees with, until they move to Fennel; see the [checker](docs/plans/2026-12-20-checker-design.md),
   [export and outline](docs/plans/2026-12-20-export-outline-design.md), and
   [phase B](docs/plans/2026-12-20-phase-b-design.md) designs
 - Programs are store data. The Al programs are kept as checked-in

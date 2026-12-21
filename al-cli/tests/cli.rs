@@ -1,14 +1,10 @@
 use std::process::Command;
 
-/// The `al` command, the Al CLI, and the Rust binary it hands the commands
-/// it doesn't handle yet to.
+/// The `al` command, the Al CLI.
 const AL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../bin/al");
-const AL_RUST: &str = env!("CARGO_BIN_EXE_al-rust");
 
 fn al() -> Command {
-    let mut command = Command::new(AL);
-    command.env("AL_RUST", AL_RUST);
-    command
+    Command::new(AL)
 }
 
 fn al_with_db(db_path: &str) -> Command {
@@ -250,7 +246,6 @@ fn compile_works_outside_the_repo() {
     // working directory.
     let dir = tempfile::tempdir().unwrap();
     let output = Command::new(AL)
-        .env("AL_RUST", AL_RUST)
         .current_dir(dir.path())
         .args(["--db", "test.db", "insert-literal", "5"])
         .output()
@@ -258,7 +253,6 @@ fn compile_works_outside_the_repo() {
     assert!(output.status.success());
     let id = String::from_utf8(output.stdout).unwrap().trim().to_string();
     let output = Command::new(AL)
-        .env("AL_RUST", AL_RUST)
         .current_dir(dir.path())
         .args(["--db", "test.db", "compile", &id])
         .output()
@@ -300,8 +294,69 @@ fn eval_is_not_a_subcommand() {
         .args(["eval", "1"])
         .output()
         .unwrap();
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("unrecognized subcommand"));
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unrecognized subcommand 'eval'"));
+}
+
+#[test]
+fn every_command_has_help_and_a_usage_line() {
+    let help = al().arg("--help").output().unwrap();
+    assert!(help.status.success());
+    let help = String::from_utf8(help.stdout).unwrap();
+    // The command names: the first word of each indented line in the
+    // groups, before "Other commands".
+    let commands: Vec<&str> = help
+        .split("Other commands:")
+        .next()
+        .unwrap()
+        .lines()
+        .filter(|line| line.starts_with("  "))
+        .map(|line| line.split_whitespace().next().unwrap())
+        .collect();
+    assert_eq!(commands.len(), 36, "{help}");
+    for command in commands {
+        for args in [vec!["help", command], vec![command, "--help"]] {
+            let output = al().args(&args).output().unwrap();
+            assert!(output.status.success(), "al {args:?}");
+            let text = String::from_utf8(output.stdout).unwrap();
+            assert!(
+                text.contains(&format!("Usage: al --db <FILE> {command}")),
+                "al {args:?}:\n{text}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_usage_error_names_the_problem_the_usage_and_where_to_get_help() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("test.db");
+    let output = al_with_db(db.to_str().unwrap())
+        .args(["set-child", "1", "x", "2"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        "error: invalid value 'x' for '<POSITION>': expected a 1-based position, a whole number such as 1\n\n\
+         Usage: al --db <FILE> set-child <PARENT> <POSITION> <CHILD>\n\n\
+         For more information, try 'al help set-child'.\n"
+    );
+    // Nothing ran, so the database wasn't created.
+    assert!(!db.exists());
+
+    let output = al().args(["set-child", "1", "2", "3"]).output().unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--db <FILE>"));
+}
+
+#[test]
+fn the_internal_skill_prints_the_guide() {
+    let output = al().args(["__internal", "skill"]).output().unwrap();
+    assert!(output.status.success());
+    let guide =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../docs/guide.md")).unwrap();
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), guide);
 }
 
 /// Runs compiled Fennel through `fennel --eval` and returns trimmed stdout.

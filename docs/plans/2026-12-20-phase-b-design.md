@@ -264,3 +264,43 @@ root with `edit.rs`'s message.
 `al-bootstrap/tests/fennel/edit.fnl` holds the edit program's cases, from
 `edit.rs`'s tests, and the store's update. The `al-cli/tests` run the
 commands end to end, as now.
+
+## B4 contracts
+
+B4 goes in four parts, each its own commit, so that the tests pass at
+every one:
+
+1. Help and usage errors move to Al, and `al-rust` goes.
+2. The CLI tests in `al-cli/tests` move to Fennel, and `al-cli` goes.
+3. The program tests in `al-bootstrap/tests` move to Fennel, and
+   `al-bootstrap`'s Rust and `al-lib` go.
+4. The Cargo workspace and the Rust toolchain go from the flake and the
+   justfile.
+
+### Help and the guide
+
+`al` is used mostly by agents, so its documentation follows the rex and
+ranger CLIs, split by what the reader needs (Diataxis):
+
+- Reference: `al help`, `al help COMMAND`, and `al COMMAND --help` describe
+  every command, its arguments and options, and what it refuses, as fully
+  as clap did. The CLI holds one table of commands, grouped as `al help`
+  lists them. Each entry gives the command's name, a one-line summary, any
+  longer description, its arguments and options with a type and a line of
+  help each, and the function that runs it. The parser, the help, and the
+  usage errors all read that table, so they can't disagree.
+- How-to: `docs/guide.md` shows how to find nodes, pick an edit, build
+  subtrees, and change one of al's own programs. `al __internal skill`
+  prints it, finding it through `AL_ROOT`, which `bin/al` sets, so the guide
+  matches the checkout. `.claude/skills/al/SKILL.md` is a stub that sends
+  agents there. The guide links to `al help` rather than repeating it.
+
+A usage error prints `error: MESSAGE`, the command's usage line, and where
+to get help, to stderr, and exits 2, as clap did. The messages follow
+clap's: `unrecognized subcommand 'frob'`, `the following required arguments
+were not provided`, `2 values required by '<ID> <ID>...'; only 1 was
+provided`, `invalid value 'x' for '<POSITION>': expected ...`. An error from
+running a command still prints `error: MESSAGE` and exits 1.
+
+Until part 2, `al-cli` keeps its tests, with an empty library as the
+package's one target.

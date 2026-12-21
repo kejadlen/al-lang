@@ -5,14 +5,11 @@
 use std::io::Write;
 use std::process::{Command, Output, Stdio};
 
-/// The `al` command, the Al CLI, and the Rust binary it hands the commands
-/// it doesn't handle yet to.
+/// The `al` command, the Al CLI.
 const AL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../bin/al");
-const AL_RUST: &str = env!("CARGO_BIN_EXE_al-rust");
 
 fn al(db: &str, args: &[&str]) -> Output {
     Command::new(AL)
-        .env("AL_RUST", AL_RUST)
         .args(["--db", db])
         .args(args)
         .output()
@@ -38,7 +35,6 @@ fn al_err(db: &str, args: &[&str]) -> String {
 
 fn import(db: &str, src: &str) -> Output {
     let mut child = Command::new(AL)
-        .env("AL_RUST", AL_RUST)
         .args(["--db", db, "import", "-"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 # The `al` command. It runs the Al CLI (al-bootstrap/programs/cli.al.fnl,
 # compiled by the seed to al-bootstrap/cli.fnl) under fennel, with the
-# repository's compiled programs on fennel's path. `--help` and a command
-# line the Al CLI can't parse go to the Rust binary that AL_RUST names, by
-# default target/debug/al-rust (or under CARGO_TARGET_DIR), which `cargo
-# build` makes, for clap's help and usage errors. See docs/plans/2026-12-20-phase-b-design.md.
+# repository's compiled programs on fennel's path. AL_ROOT tells the CLI
+# where the repository is, for `al __internal skill`, which prints
+# docs/guide.md.
 set -euo pipefail
 
 if ! command -v fennel >/dev/null 2>&1; then
@@ -13,6 +12,5 @@ if ! command -v fennel >/dev/null 2>&1; then
 fi
 
 root=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)
-target=${CARGO_TARGET_DIR:-$root/target}
-export AL_RUST=${AL_RUST:-$target/debug/al-rust}
+export AL_ROOT=$root
 exec fennel --add-fennel-path "$root/al-bootstrap/?.fnl" "$root/al-bootstrap/run-cli.fnl" "$@"
