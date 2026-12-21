@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# program show SOURCE.al.fnl
+#       Prints the Al program in SOURCE as Fennel, as `al show` does.
+# program read FILE.fnl
+#       Prints the Fennel program in FILE as an Al program, as `al export`
+#       does. FILE holds what `program show` printed, edited.
+#
+# For writing a task's reference solution: show a program, edit the Fennel,
+# and read it back over a copy of the source. Reading gives back the source
+# it was shown from, except that `(- -9223372036854775807 1)` always reads
+# as the smallest int, which export.al.fnl writes as a subtraction.
+
+set -euo pipefail
+if [[ "${TRACE-0}" == "1" ]]; then
+    set -o xtrace
+fi
+
+work=
+
+main() {
+    local command=$1 file=$2 root id
+    root=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../.." && pwd)
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+    case $command in
+        show)
+            id=$("$root/bin/al" --db "$work/al.db" import "$file")
+            "$root/bin/al" --db "$work/al.db" show "$id"
+            ;;
+        read)
+            id=$(cd "$root" && fennel --add-fennel-path 'al-bootstrap/?.fnl' eval/from-fennel.fnl "$file" |
+                "$root/bin/al" --db "$work/al.db" import -)
+            "$root/bin/al" --db "$work/al.db" export "$id"
+            ;;
+        *)
+            echo "usage: program show SOURCE.al.fnl | program read FILE.fnl" >&2
+            return 2
+            ;;
+    esac
+}
+
+main "$@"

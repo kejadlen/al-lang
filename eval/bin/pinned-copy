@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# pinned-copy DEST
+#
+# Makes DEST a copy of the repository at the commit in eval/pin, with no
+# history, so nothing from after the pin (eval/ included) is in it.
+
+set -euo pipefail
+if [[ "${TRACE-0}" == "1" ]]; then
+    set -o xtrace
+fi
+
+main() {
+    local dest=$1 root name
+    root=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../.." && pwd)
+    name="eval-copy-$$"
+    jj --repository "$root" --quiet workspace add --name "$name" \
+        --revision "$(cat "$root/eval/pin")" "$dest"
+    # The workspace exists only to check the files out.
+    jj --repository "$root" --quiet abandon "$name@"
+    jj --repository "$root" --quiet workspace forget "$name"
+    rm -rf "$dest/.jj"
+}
+
+main "$@"

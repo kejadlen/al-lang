@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# judge DIR [DROP]
+#
+# Runs the tests that count on DIR, a copy of the repository: every file in
+# DIR/al-bootstrap/tests but the four that need the programs' .al.fnl
+# sources. DROP is a file of `FILE: NAME` lines naming tests to skip.
+# Prints `fail FILE: NAME` per failed test and exits 1 if any failed.
+
+set -euo pipefail
+if [[ "${TRACE-0}" == "1" ]]; then
+    set -o xtrace
+fi
+
+out=
+
+main() {
+    local dir=$1 drop=${2-} here test fails
+    here=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)
+    out=$(mktemp -d)
+    trap 'rm -rf "$out"' EXIT
+    # Each file runs in its own process, all at once, as run.fnl runs them.
+    (
+        cd "$dir"
+        for test in al-bootstrap/tests/*.fnl; do
+            case ${test##*/} in
+                run.fnl | bootstrap.fnl | programs.fnl | cli-programs.fnl | cli-guide.fnl) continue ;;
+            esac
+            fennel --add-fennel-path 'al-bootstrap/?.fnl' "$here/judge.fnl" "$test" ${drop:+"$drop"} \
+                >"$out/${test##*/}.out" 2>"$out/${test##*/}.err" &
+        done
+        wait
+    )
+    cat "$out"/*.err >&2
+    fails=$(cat "$out"/*.out)
+    if [[ -n "$fails" ]]; then
+        printf '%s\n' "$fails"
+        return 1
+    fi
+}
+
+main "$@"

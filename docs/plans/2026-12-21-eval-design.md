@@ -100,9 +100,18 @@ eval/tasks/NAME/
   task.md      the instruction, given to the model word for word
   tests.fnl    the hidden tests, a sequence of [name function] pairs
   solution/    the reference solution: the changed programs/*.al.fnl files
+  drop         optional: the existing tests the task makes obsolete
 ```
 
+A task that changes output an existing test asserts names that test in
+`drop`, one `FILE: NAME` line each. Those tests are removed from the
+workspace and skipped by the judge for that task.
+
 `eval/pin` holds the pinned commit's ID for the whole set.
+
+`eval/bin/check-task NAME` is the task check. `eval/bin/program` shows a
+program as Fennel and reads edited Fennel back as a source, which is how a
+reference solution is written.
 
 ### Result line
 

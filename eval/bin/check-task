@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# check-task NAME
+#
+# Proves the task in eval/tasks/NAME is sound. On the pinned commit, at
+# least one of its hidden tests must fail and every other counted test
+# must pass. With its reference solution in place and reseeded, every
+# counted test must pass.
+
+set -euo pipefail
+if [[ "${TRACE-0}" == "1" ]]; then
+    set -o xtrace
+fi
+
+work=
+
+main() {
+    local name=$1 root task drop base_fails solved_fails
+    root=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../.." && pwd)
+    task=$root/eval/tasks/$name
+    drop=
+    if [[ -f "$task/drop" ]]; then
+        drop=$task/drop
+    fi
+
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+    "$root/eval/bin/pinned-copy" "$work/copy"
+    cp "$task/tests.fnl" "$work/copy/al-bootstrap/tests/eval-task.fnl"
+
+    base_fails=$("$root/eval/bin/judge" "$work/copy" "$drop" 2>"$work/base.err" || true)
+    if [[ -z "$base_fails" ]]; then
+        echo "$name: no hidden test fails on the pinned commit" >&2
+        return 1
+    fi
+    if grep --invert-match --quiet '^fail eval-task.fnl: ' <<<"$base_fails"; then
+        echo "$name: an existing test fails on the pinned commit; add it to drop if the task replaces it:" >&2
+        grep --invert-match '^fail eval-task.fnl: ' <<<"$base_fails" >&2
+        return 1
+    fi
+
+    cp "$task"/solution/*.al.fnl "$work/copy/al-bootstrap/programs/"
+    if ! (cd "$work/copy" && just reseed) >"$work/reseed.out" 2>&1; then
+        echo "$name: the reference solution doesn't reseed:" >&2
+        tail -n 30 "$work/reseed.out" >&2
+        return 1
+    fi
+
+    if ! solved_fails=$("$root/eval/bin/judge" "$work/copy" "$drop" 2>"$work/solved.err"); then
+        echo "$name: tests fail on the reference solution:" >&2
+        printf '%s\n' "$solved_fails" >&2
+        cat "$work/solved.err" >&2
+        return 1
+    fi
+    echo "$name: ok ($(wc -l <<<"$base_fails" | tr -d ' ') hidden tests fail on the pin, none on the solution)"
+}
+
+main "$@"
