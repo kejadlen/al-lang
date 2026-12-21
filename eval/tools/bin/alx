@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# The `alx` command: the al arm's tools (eval/tools/alx.fnl), run under
+# fennel. ALX_DB names the store. ALX_PINNED names the copy of the
+# repository whose al programs alx runs on, so that an edit to the programs
+# in the store can't break alx; it defaults to this repository.
+
+set -euo pipefail
+if [[ "${TRACE-0}" == "1" ]]; then
+    set -o xtrace
+fi
+
+main() {
+    local tools pinned
+    tools=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)
+    pinned=${ALX_PINNED:-$(cd "$tools/../.." && pwd)}
+    exec fennel --add-fennel-path "$pinned/al-bootstrap/?.fnl" \
+        --add-fennel-path "$tools/?.fnl" "$tools/alx.fnl" "$@"
+}
+
+main "$@"
