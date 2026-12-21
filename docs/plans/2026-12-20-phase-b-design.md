@@ -332,3 +332,9 @@ plain tables; the outline tests and the edits go through the store or `al`.
 The cases of al-lib's own tests that still have a subject moved too: the
 symbol rules and the sweep of `(fennel.syntax)` to the checker's tests,
 and the reader's cases to `cli-import.fnl`, against the Al `import`.
+
+### Done
+
+Part 4 drops the Rust toolchain from the flake, which now gives only
+`just` and Lua 5.4 with `fennel` and `lsqlite3`. Phase B is done: no Rust
+is left in Al.
