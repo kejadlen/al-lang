@@ -136,8 +136,8 @@ Commit the source with the regenerated files.
   exercise.
 - `al` itself stops working. `al` is these programs, so a broken compiled
   program can break the commands that would fix it. Restore the generated
-  files with `jj restore` or `git checkout`; `just reseed` compiles with
-  `fennel` directly, so it still works on a fixed source.
+  files with `jj restore` or `git checkout`, which brings `al` back; then
+  `just reseed` works on the fixed source.
 
 ## Shell pitfalls
 

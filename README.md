@@ -125,34 +125,32 @@ A file inserts whole or not at all.
 
 The Al-to-Fennel compiler is itself an Al program, and so are the programs
 behind `al show`, the checks, `al export`, `al tree`, `al path`, and the
-edits, and so are the store and the CLI. Stage 0 is `al-bootstrap/seed.fnl`, a checked-in copy
-of that compiler, compiled to Fennel by itself. The pieces are:
+edits, and so are the store and the CLI. Stage 0 is `al-bootstrap/seed.fnl`,
+a checked-in copy of that compiler, compiled to Fennel by itself. The pieces
+are:
 
-- `al-bootstrap/seed.fnl` is the seed. `al compile` embeds it, loads the
-  subtree from the store, and runs the seed on it under `fennel`.
+- `al-bootstrap/seed.fnl` is the seed. `al compile` loads the subtree from
+  the store and runs the seed on it.
 - `al-bootstrap/show.fnl`, `check.fnl`, `export.fnl`, `outline.fnl`,
   `edit.fnl`, `store.fnl`, and `cli.fnl` are the show program, the checker,
   the export program, the outline program, the edit program, the store, and
   the CLI, compiled by the seed.
-  `bin/al` runs the CLI (through `al-bootstrap/run-cli.fnl`), which
-  `require`s the others.
-  `fennel` is therefore required at runtime; without it, `al` fails and says
-  so.
+  `bin/al` runs the CLI under `fennel` (through `al-bootstrap/run-cli.fnl`),
+  and the CLI `require`s the others.
 - `al-bootstrap/programs/compiler.al.fnl` is the compiler's source, an Al
   program kept in the form `al export` prints. It is a function from a tree
-  to Fennel source. `al import` loads it into a database, and
-  [al-bootstrap/programs/README.md](al-bootstrap/programs/README.md) says how
-  to edit it.
+  to Fennel source. [al-bootstrap/programs/README.md](al-bootstrap/programs/README.md)
+  describes it and the other programs.
 - `al-bootstrap/programs/show.al.fnl`, `check.al.fnl`, `export.al.fnl`,
-  `outline.al.fnl`, `edit.al.fnl`, `store.al.fnl`, and `cli.al.fnl` are the other
-  programs' source, kept the same way.
+  `outline.al.fnl`, `edit.al.fnl`, `store.al.fnl`, and `cli.al.fnl` are the
+  other programs' source, kept the same way.
 - `al-bootstrap/driver.fnl` loads a compiled compiler and an exported tree,
   calls one on the other, and prints the result.
 - `al-bootstrap/examples.fnl` holds example Al programs and their values,
   which `al-bootstrap/run-examples.fnl` checks a compiled compiler against.
-- `al-bootstrap/bootstrap.sh` runs the stages. `just bootstrap` and
-  `just reseed` build `al` and call it. It imports the programs into a fresh
-  database and exports them before compiling them.
+- `al-bootstrap/bootstrap.sh` runs the stages, for `just bootstrap` and
+  `just reseed`. It imports the programs into a fresh database with `al` and
+  exports them before compiling them.
 
 `just bootstrap` compiles the compiler with the seed (stage 1), compiles it
 again with that result (stage 2), and once more (stage 3). It writes the stages
@@ -168,41 +166,24 @@ if it rejects one. Comparisons ignore the generated files' `;;` header.
 
 ### Changing an Al program
 
-The seed and the other programs' Fennel are generated, so a change to a
-program's source in `al-bootstrap/programs` leaves them stale, and
-`just bootstrap` fails and tells you to reseed:
-
-1. Edit the program through the store: `al import` its source, change it with
-   the editing commands, and `al export` it back over its file, as
-   [docs/guide.md](docs/guide.md) shows.
-2. Run `just reseed`. It compiles the compiler with the seed, then with each
-   result, until a compiler compiles itself to itself, and writes that to
-   `al-bootstrap/seed.fnl`, unless that compiler gets an example wrong. It
-   gives up after five rounds. Then it compiles the other programs with the
-   new seed into `al-bootstrap/show.fnl` and the rest.
-3. Run `just bootstrap` to confirm, and commit the source with the generated
-   files, which `bin/al` reads as they are. A change to what a program
-   prints also changes the text that the tests expect, so run `just test`
-   too.
+The seed and the other programs' Fennel are generated from the sources in
+`al-bootstrap/programs`, so a change to a source leaves them stale, and
+`just bootstrap` fails until `just reseed` regenerates them. A source changes
+only through the store: it is imported, edited with the `al` commands, and
+exported back over its file, so its diff shows only the edit.
+[docs/guide.md](docs/guide.md) shows how.
 
 `al` is itself these programs, so a broken compiled program can break the
-commands that would fix it. Restore the generated files with `jj restore` or
-`git checkout`; `just reseed` compiles with `fennel` directly, so it still
-works once the source is fixed.
+commands that would fix it. Restoring the generated files from version
+control brings `al` back, and `just reseed` then works on the fixed source.
 
-If the change uses something the seed can't compile, such as a new node kind
-in the compiler's own source, `just reseed` fails because the old seed's output
-doesn't load. Land the change in two steps. First teach the compiler the new
-feature without using it in its own source, and run `just reseed`, so the seed
-learns the feature. Then use the feature and run `just reseed` again. To start
-from a compiler other than the seed, pass its path:
-`just reseed path/to/compiler.fnl`. The old seed can also compile a change
-wrong in a way that carries over to the fixed point. Then the examples fail,
-and the same two steps apply. A new compiler feature or edge case needs a new
-example in `al-bootstrap/examples.fnl` for that check to cover it. The full
-text is in the "When the seed
-can't compile the compiler" section of
-[al-bootstrap/bootstrap.sh](al-bootstrap/bootstrap.sh).
+Each seed compiles the next compiler, so a change the seed can't compile,
+such as a new node kind used in the compiler's own source, lands in two
+steps: teach the compiler the feature and reseed, then use it. The same goes
+for a change the seed compiles wrong, which a fixed point alone can't catch;
+the examples in `al-bootstrap/examples.fnl` catch it, for what they exercise.
+"When the seed can't compile the compiler" in
+[al-bootstrap/bootstrap.sh](al-bootstrap/bootstrap.sh) has the details.
 
 ## Getting started
 
@@ -224,6 +205,10 @@ in Al that reaches a fixed point (see [Bootstrap](#bootstrap)).
 Third milestone, done: Al is a macro-free subset of Fennel, with Fennel's
 special forms as its node kinds (see [Language](#language)). The compiler and
 the show program are rewritten in that subset.
+
+Fourth milestone, done: Al is self-hosted. The store, the CLI, and the tests
+are Al programs or Fennel, and no Rust is left (see the
+[phase B design](docs/plans/2026-12-20-phase-b-design.md)).
 
 ## Open questions
 
