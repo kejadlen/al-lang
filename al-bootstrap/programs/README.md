@@ -178,7 +178,8 @@ The CLI checks the node it returns with the checker's one-node mode, so a
 child count, a name, or a `set` target reads as it does for the inserts.
 `runs` gives the stretches of a node's children whose length can change,
 which `insert-child` and `remove-child` place positions in. The request's
-`:command` picks `set-child`, `insert-child`, `remove-child`, `replace`,
+`:command` picks `set-child`, `insert-child`, `remove-child`,
+`swap-children`, `replace`,
 `set-value`, `set-name`, `set-op`, `set-params`, or `set-names`.
 
 ## The store and the CLI

@@ -4455,6 +4455,74 @@
                                                             {:kind :table
                                                              :keys ["name"
                                                                     "summary"
+                                                                    "about"
+                                                                    "args"
+                                                                    "run"]
+                                                             :children [; "name"
+                                                                        {:kind :str
+                                                                         :value "swap-children"}
+                                                                        ; "summary"
+                                                                        {:kind :str
+                                                                         :value "Exchange the children of PARENT at positions I and J"}
+                                                                        ; "about"
+                                                                        {:kind :str
+                                                                         :value "Any positions the kind has can be swapped, as for set-child, a call's callee and a let's body included. Only the children move: a let's names and a table's keys stay at their positions. I and J can be the same, which changes nothing."}
+                                                                        ; "args"
+                                                                        {:kind :list
+                                                                         :children [{:kind :call
+                                                                                     :children [{:kind :sym
+                                                                                                 :name "arg"}
+                                                                                                {:kind :str
+                                                                                                 :value "parent"}
+                                                                                                {:kind :str
+                                                                                                 :value "id"}
+                                                                                                {:kind :str
+                                                                                                 :value "The parent's entity ID"}]}
+                                                                                    {:kind :call
+                                                                                     :children [{:kind :sym
+                                                                                                 :name "arg"}
+                                                                                                {:kind :str
+                                                                                                 :value "i"}
+                                                                                                {:kind :str
+                                                                                                 :value "position"}
+                                                                                                {:kind :str
+                                                                                                 :value "The 1-based position of one child"}]}
+                                                                                    {:kind :call
+                                                                                     :children [{:kind :sym
+                                                                                                 :name "arg"}
+                                                                                                {:kind :str
+                                                                                                 :value "j"}
+                                                                                                {:kind :str
+                                                                                                 :value "position"}
+                                                                                                {:kind :str
+                                                                                                 :value "The 1-based position of the other"}]}]}
+                                                                        ; "run"
+                                                                        {:kind :fn
+                                                                         :params ["s"
+                                                                                  "a"]
+                                                                         :children [{:kind :call
+                                                                                     :children [{:kind :sym
+                                                                                                 :name "edit-one"}
+                                                                                                {:kind :sym
+                                                                                                 :name "s"}
+                                                                                                {:kind :sym
+                                                                                                 :name "a.parent"}
+                                                                                                {:kind :table
+                                                                                                 :keys ["command"
+                                                                                                        "position"
+                                                                                                        "other"]
+                                                                                                 :children [; "command"
+                                                                                                            {:kind :str
+                                                                                                             :value "swap-children"}
+                                                                                                            ; "position"
+                                                                                                            {:kind :sym
+                                                                                                             :name "a.i"}
+                                                                                                            ; "other"
+                                                                                                            {:kind :sym
+                                                                                                             :name "a.j"}]}]}]}]}
+                                                            {:kind :table
+                                                             :keys ["name"
+                                                                    "summary"
                                                                     "args"
                                                                     "run"]
                                                              :children [; "name"

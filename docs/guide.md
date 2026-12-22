@@ -44,6 +44,7 @@ Pick the command by what the change is:
 - A child added or removed where the count varies, such as a list element,
   a call argument, a body expression, or a let binding: `insert-child` and
   `remove-child`. A new binding or table entry takes `--name`.
+- Two children exchanged in place: `swap-children PARENT I J`.
 - A subtree swapped for another: `set-child PARENT POSITION CHILD`, or
   `replace OLD NEW` to swap it everywhere it is used. This is also how to
   change a node's kind or rewrite a whole function: build the new subtree,

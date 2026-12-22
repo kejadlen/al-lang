@@ -1129,6 +1129,127 @@
                                                                         {:kind :sym
                                                                          :name "out"}]}]}]}]}]}
             {:kind :fn
+             :name "swap-children"
+             :params ["node" "i" "j"]
+             :children [{:kind :let
+                         :names ["n" "allowed"]
+                         :children [; n
+                                    {:kind :length
+                                     :children [{:kind :or
+                                                 :children [{:kind :sym
+                                                             :name "node.children"}
+                                                            {:kind :list
+                                                             :children []}]}]}
+                                    ; allowed
+                                    {:kind :if
+                                     :children [{:kind "="
+                                                 :children [{:kind :sym
+                                                             :name "n"}
+                                                            {:kind :int
+                                                             :value 0}]}
+                                                {:kind :str
+                                                 :value "it has no children"}
+                                                ; else
+                                                {:kind ".."
+                                                 :children [{:kind :str
+                                                             :value "its children are at positions 1 to "}
+                                                            {:kind :sym
+                                                             :name "n"}]}]}
+                                    ; in
+                                    {:kind :if
+                                     :children [{:kind :or
+                                                 :children [{:kind "<"
+                                                             :children [{:kind :sym
+                                                                         :name "i"}
+                                                                        {:kind :int
+                                                                         :value 1}]}
+                                                            {:kind ">"
+                                                             :children [{:kind :sym
+                                                                         :name "i"}
+                                                                        {:kind :sym
+                                                                         :name "n"}]}]}
+                                                {:kind :call
+                                                 :children [{:kind :sym
+                                                             :name "bad-position"}
+                                                            {:kind :sym
+                                                             :name "node"}
+                                                            {:kind :sym
+                                                             :name "i"}
+                                                            {:kind :str
+                                                             :value "swap-children"}
+                                                            {:kind :sym
+                                                             :name "allowed"}]}
+                                                {:kind :or
+                                                 :children [{:kind "<"
+                                                             :children [{:kind :sym
+                                                                         :name "j"}
+                                                                        {:kind :int
+                                                                         :value 1}]}
+                                                            {:kind ">"
+                                                             :children [{:kind :sym
+                                                                         :name "j"}
+                                                                        {:kind :sym
+                                                                         :name "n"}]}]}
+                                                {:kind :call
+                                                 :children [{:kind :sym
+                                                             :name "bad-position"}
+                                                            {:kind :sym
+                                                             :name "node"}
+                                                            {:kind :sym
+                                                             :name "j"}
+                                                            {:kind :str
+                                                             :value "swap-children"}
+                                                            {:kind :sym
+                                                             :name "allowed"}]}
+                                                ; else
+                                                {:kind :let
+                                                 :names ["out" "children"]
+                                                 :children [; out
+                                                            {:kind :call
+                                                             :children [{:kind :sym
+                                                                         :name "copy"}
+                                                                        {:kind :sym
+                                                                         :name "node"}]}
+                                                            ; children
+                                                            {:kind :call
+                                                             :children [{:kind :sym
+                                                                         :name "copy-list"}
+                                                                        {:kind :sym
+                                                                         :name "node.children"}]}
+                                                            ; in
+                                                            {:kind :set
+                                                             :children [{:kind "."
+                                                                         :children [{:kind :sym
+                                                                                     :name "children"}
+                                                                                    {:kind :sym
+                                                                                     :name "i"}]}
+                                                                        {:kind "."
+                                                                         :children [{:kind :sym
+                                                                                     :name "node.children"}
+                                                                                    {:kind :sym
+                                                                                     :name "j"}]}]}
+                                                            {:kind :set
+                                                             :children [{:kind "."
+                                                                         :children [{:kind :sym
+                                                                                     :name "children"}
+                                                                                    {:kind :sym
+                                                                                     :name "j"}]}
+                                                                        {:kind "."
+                                                                         :children [{:kind :sym
+                                                                                     :name "node.children"}
+                                                                                    {:kind :sym
+                                                                                     :name "i"}]}]}
+                                                            {:kind :set
+                                                             :children [{:kind :sym
+                                                                         :name "out.children"}
+                                                                        {:kind :sym
+                                                                         :name "children"}]}
+                                                            {:kind :table
+                                                             :keys ["node"]
+                                                             :children [; "node"
+                                                                        {:kind :sym
+                                                                         :name "out"}]}]}]}]}]}
+            {:kind :fn
              :name "replace"
              :params ["node" "old" "child"]
              :children [{:kind :let
@@ -1682,6 +1803,20 @@
                                                              :name "node"}
                                                             {:kind :sym
                                                              :name "request.position"}]}
+                                                {:kind "="
+                                                 :children [{:kind :sym
+                                                             :name "command"}
+                                                            {:kind :str
+                                                             :value "swap-children"}]}
+                                                {:kind :call
+                                                 :children [{:kind :sym
+                                                             :name "swap-children"}
+                                                            {:kind :sym
+                                                             :name "node"}
+                                                            {:kind :sym
+                                                             :name "request.position"}
+                                                            {:kind :sym
+                                                             :name "request.other"}]}
                                                 {:kind "="
                                                  :children [{:kind :sym
                                                              :name "command"}
