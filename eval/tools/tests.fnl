@@ -22,15 +22,19 @@
 
 ;; Runs F with `alx`, a function of the arguments and an optional fragment
 ;; that returns {:out :err :code}, on a fresh store holding the program as
-;; `demo`, whose root is 15.
+;; `demo`, whose root is 15. alx runs on a copy of the pinned commit's
+;; programs, as it does in the eval, not on this checkout's.
 (fn with-store [f]
   (h.with-db
     (fn [db]
-      (let [root (h.al-ok db :import :- {:stdin program})]
+      (let [pinned (.. db ".pinned")
+            copied (h.run [(.. h.root "/eval/bin/pinned-copy") pinned])
+            _ (assert (= 0 copied.code) copied.err)
+            root (h.al-ok db :import :- {:stdin program})]
         (h.write (.. db ".roots") (.. "demo " root "\n"))
         (let [result [(pcall f (fn [args ?fragment]
                                  (h.run [alx-path (table.unpack args)]
-                                        {:env {:ALX_DB db} :stdin ?fragment})))]]
+                                        {:env {:ALX_DB db :ALX_PINNED pinned} :stdin ?fragment})))]]
           (os.remove (.. db ".roots"))
           (assert (. result 1) (. result 2)))))))
 
