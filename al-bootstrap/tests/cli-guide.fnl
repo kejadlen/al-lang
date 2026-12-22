@@ -21,9 +21,9 @@
     (h.write (.. repo "/" file) (h.read (.. h.root "/" file))))
   (os.execute (.. "chmod +x " (h.quote-arg (.. repo "/bin/al"))))
   (each [_ file (ipairs ["bootstrap.sh" "driver.fnl" "examples.fnl" "run-examples.fnl" "run-cli.fnl"
-                         "seed.fnl" "show.fnl" "check.fnl" "export.fnl" "outline.fnl" "edit.fnl"
+                         "seed.fnl" "shared.fnl" "show.fnl" "check.fnl" "export.fnl" "outline.fnl" "edit.fnl"
                          "store.fnl" "cli.fnl"
-                         "programs/compiler.al.fnl" "programs/show.al.fnl" "programs/check.al.fnl"
+                         "programs/compiler.al.fnl" "programs/shared.al.fnl" "programs/show.al.fnl" "programs/check.al.fnl"
                          "programs/export.al.fnl" "programs/outline.al.fnl" "programs/edit.al.fnl"
                          "programs/store.al.fnl" "programs/cli.al.fnl"])]
     (h.write (.. repo "/al-bootstrap/" file) (h.read (.. h.root "/al-bootstrap/" file))))

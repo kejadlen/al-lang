@@ -25,64 +25,14 @@
                                                                         {:kind :sym
                                                                          :name "x"}]}]}]}
                                     {:kind :sym :name "ys"}]}]}
-            {:kind :fn
+            {:kind :local
+             :name "shared"
+             :children [{:kind :call
+                         :children [{:kind :sym :name "require"}
+                                    {:kind :str :value "shared"}]}]}
+            {:kind :local
              :name "string->fennel"
-             :params ["s"]
-             :children [{:kind :let
-                         :names ["escaped"]
-                         :children [; escaped
-                                    {:kind :call
-                                     :children [{:kind :sym
-                                                 :name "string.gsub"}
-                                                {:kind :sym :name "s"}
-                                                {:kind :str :value "[%c\"\\]"}
-                                                {:kind :fn
-                                                 :params ["c"]
-                                                 :children [{:kind :if
-                                                             :children [{:kind "="
-                                                                         :children [{:kind :sym
-                                                                                     :name "c"}
-                                                                                    {:kind :str
-                                                                                     :value "\""}]}
-                                                                        {:kind :str
-                                                                         :value "\\\""}
-                                                                        {:kind "="
-                                                                         :children [{:kind :sym
-                                                                                     :name "c"}
-                                                                                    {:kind :str
-                                                                                     :value "\\"}]}
-                                                                        {:kind :str
-                                                                         :value "\\\\"}
-                                                                        {:kind "="
-                                                                         :children [{:kind :sym
-                                                                                     :name "c"}
-                                                                                    {:kind :str
-                                                                                     :value "\n"}]}
-                                                                        {:kind :str
-                                                                         :value "\\n"}
-                                                                        {:kind "="
-                                                                         :children [{:kind :sym
-                                                                                     :name "c"}
-                                                                                    {:kind :str
-                                                                                     :value "\t"}]}
-                                                                        {:kind :str
-                                                                         :value "\\t"}
-                                                                        ; else
-                                                                        {:kind :call
-                                                                         :children [{:kind :sym
-                                                                                     :name "string.format"}
-                                                                                    {:kind :str
-                                                                                     :value "\\%03d"}
-                                                                                    {:kind :call
-                                                                                     :children [{:kind :sym
-                                                                                                 :name "string.byte"}
-                                                                                                {:kind :sym
-                                                                                                 :name "c"}]}]}]}]}]}
-                                    ; in
-                                    {:kind ".."
-                                     :children [{:kind :str :value "\""}
-                                                {:kind :sym :name "escaped"}
-                                                {:kind :str :value "\""}]}]}]}
+             :children [{:kind :sym :name "shared.string->fennel"}]}
             {:kind :local
              :name "plain-forms"
              :children [{:kind :table

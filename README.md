@@ -137,19 +137,21 @@ are:
 
 - `al-bootstrap/seed.fnl` is the seed. `al compile` loads the subtree from
   the store and runs the seed on it.
-- `al-bootstrap/show.fnl`, `check.fnl`, `export.fnl`, `outline.fnl`,
-  `edit.fnl`, `store.fnl`, and `cli.fnl` are the show program, the checker,
-  the export program, the outline program, the edit program, the store, and
-  the CLI, compiled by the seed.
+- `al-bootstrap/shared.fnl`, `show.fnl`, `check.fnl`, `export.fnl`,
+  `outline.fnl`, `edit.fnl`, `store.fnl`, and `cli.fnl` are the shared
+  program, the show program, the checker, the export program, the outline
+  program, the edit program, the store, and the CLI, compiled by the seed.
   `bin/al` runs the CLI under `fennel` (through `al-bootstrap/run-cli.fnl`),
-  and the CLI `require`s the others.
+  and the CLI `require`s the others. The shared program holds the helpers
+  that several programs use, the seed among them, and each of those
+  `require`s it, so a compiled program loads the `shared.fnl` next to it.
 - `al-bootstrap/programs/compiler.al.fnl` is the compiler's source, an Al
   program kept in the form `al export` prints. It is a function from a tree
   to Fennel source. [al-bootstrap/programs/README.md](al-bootstrap/programs/README.md)
   describes it and the other programs.
-- `al-bootstrap/programs/show.al.fnl`, `check.al.fnl`, `export.al.fnl`,
-  `outline.al.fnl`, `edit.al.fnl`, `store.al.fnl`, and `cli.al.fnl` are the
-  other programs' source, kept the same way.
+- `al-bootstrap/programs/shared.al.fnl`, `show.al.fnl`, `check.al.fnl`,
+  `export.al.fnl`, `outline.al.fnl`, `edit.al.fnl`, `store.al.fnl`, and
+  `cli.al.fnl` are the other programs' source, kept the same way.
 - `al-bootstrap/driver.fnl` loads a compiled compiler and an exported tree,
   calls one on the other, and prints the result.
 - `al-bootstrap/examples.fnl` holds example Al programs and their values,
@@ -169,6 +171,12 @@ gives its expected value. It then compiles each of the other programs with
 the seed and fails unless the result equals its checked-in Fennel, such as
 `al-bootstrap/show.fnl`, and runs the checker on every program, failing
 if it rejects one. Comparisons ignore the generated files' `;;` header.
+
+The seed quotes strings with the shared program's `string->fennel`, so
+the fixed point is the seed and `al-bootstrap/shared.fnl` together: the
+seed, loading `shared.fnl`, compiles the compiler to the seed and the
+shared program to `shared.fnl`. `just reseed` compiles the two in turn
+until neither changes.
 
 ### Changing an Al program
 

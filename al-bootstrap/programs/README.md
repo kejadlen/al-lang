@@ -6,6 +6,9 @@ fnlfmt, which `al import` loads into a database.
 
 - `compiler.al.fnl` is the compiler. `../seed.fnl` is this program compiled
   by itself, and `al compile` runs it.
+- `shared.al.fnl` is the shared program, the helpers other programs use.
+  `../shared.fnl` is this program compiled by the seed, and the programs
+  that use it `require` it.
 - `show.al.fnl` is the show program. `../show.fnl` is this program compiled
   by the seed, and `al show` runs it.
 - `check.al.fnl` is the checker. `../check.fnl` is this program compiled by
@@ -134,14 +137,14 @@ Fennel reads `[]` and `{}` as the same empty table, so `sequence?` calls a
 table a sequence when its keys are exactly 1 to n. `al import` has already
 refused duplicate keys, which a Lua table can't hold.
 
-Its definitions: the shared `string->fennel`, the tables of macro forms, special forms, literals, operator
+Its definitions: `string->fennel` from the shared program, the tables of macro forms, special forms, literals, operator
 arities, and known kinds, then `describe` for a value in a message, the
 symbol checks (`well-formed?`, `classify`, `reference-error`,
 `binding-error`), the field checks (`string-field`, `value-field`,
 `sequence-field`, `sequence-items`, `fields-error`, `children-error`,
 `unknown-field`), the child counts (`count-error` with `at-least`,
 `exactly`, and `operands`), `target-error` for a `set`, `own-error`,
-which runs them in order, the path lines (`detail`, `label-in`, `fail`),
+which runs them in order, the path lines (`detail`, the shared `label-in`, and `fail`),
 and `check-node`, which walks the tree. The path is a stack that
 `check-node` pushes an ancestor's line onto before its children and pops
 after.
@@ -160,7 +163,7 @@ text, with no trailing newline, one node per line and no indentation, which
 The program's value is a function of a request. `{:tree TREE :max-depth
 N}` gives `al tree`'s outline: a line per node, its ID right-aligned, then
 the node indented two spaces per level after its label in its parent
-(`label-in`, as the checker labels a path), then its kind and fields
+(the shared `label-in`, as the checker labels a path), then its kind and fields
 (`line-text`), with `...` after a node at the depth limit whose children
 are left out. The chains `store.chains` returns give `al path`'s chains
 of ancestors in the same lines, each headed `path N of M` when there are
@@ -223,20 +226,32 @@ that would contain its new parent, checks the result, and writes it with
 
 ## The shared helpers
 
-Al has no library, so a program copies what it shares with another. The
-compiler and the show program define the same four things first in their
-top-level `do`:
+The shared program's value is a table of the helpers that several programs
+use:
 
-- `(map f xs)` is `f` applied to each element of `xs`.
-- `(string->fennel s)` is `s` as a Fennel string literal, with `"`, `\`,
-  and a newline escaped as `\"`, `\\`, and `\n`, and any other control
-  character as a three-digit decimal escape.
-- `plain-forms` is a table whose keys are the kinds that both programs
-  print as `(kind children...)`.
-- `(as-written name)` is `name`, for `bindings` to print a let's names
-  unquoted.
+- `(string->fennel s)` is `s` as a Fennel string literal, with `"`, `\`, a
+  newline, and a tab escaped as `\"`, `\\`, `\n`, and `\t`, and any other
+  control character as a three-digit decimal escape. The compiler, the show
+  program, the checker, the export program, the outline program, and the
+  edit program use it.
+- `(label-in parent i)` is the label of a parent's ith child on a path
+  line, such as `2 body: `. The checker and the outline program use it.
 
-`string->fennel` is also in the checker, the export program, the outline
-program, and the edit program; `label-in` is in the checker and the outline
-program; and `leaf?` is in the checker and the export program. A test
-checks that every copy is the same, so change them all when you change one.
+A program that uses one binds it in its top-level `do`, where its copy
+was, with `(local shared (require "shared"))` and then `(local
+string->fennel shared.string->fennel)`, so its calls read as before. The
+checker accepts `require` as it accepts any call, and Fennel finds the
+module when the program loads: on the path `bin/al` gives it, and in
+`bootstrap.sh`, next to the compiled program that loads it. The
+[shared helpers design](../../docs/plans/2026-12-22-shared-helpers-design.md)
+says why the seed, too, loads `shared.fnl`, and how `just reseed` settles
+the two.
+
+A few helpers are still copied. The compiler and the show program define
+the same things first in their top-level `do`: `(map f xs)`, `f` applied to
+each element of `xs`, then the shared program and `string->fennel` bound
+from it, then `plain-forms`, a table whose keys are the kinds that both
+programs print as `(kind children...)`, and `(as-written name)`, which is
+`name`, for `bindings` to print a let's names unquoted. `leaf?` is in the
+checker and the export program. A test checks that every copy is the same,
+so change them all when you change one.

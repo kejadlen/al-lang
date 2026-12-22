@@ -23,9 +23,10 @@
 (fn ok [r] (assert (= 0 r.code) r.err) r)
 (fn fails [r] (assert (not= 0 r.code) (.. "expected a failure:\n" r.out)) r)
 
-;; `fennel driver.fnl COMPILER TREE-FILE`.
+;; `fennel driver.fnl COMPILER TREE-FILE`, loading the shared.fnl next to
+;; COMPILER.
 (fn drive [compiler tree-file]
-  (. (ok (h.run [:fennel (.. dir "/driver.fnl") compiler tree-file])) :out))
+  (. (ok (h.run [:fennel :--add-fennel-path (.. (compiler:match "^(.*)/") "/?.fnl") (.. dir "/driver.fnl") compiler tree-file])) :out))
 
 ;; Calls (f tmp) after `bootstrap.sh check` on the compiler, exported to
 ;; TMP/compiler.fnl, with the checked-in seed, as `just bootstrap` does. It

@@ -70,6 +70,19 @@ POSITION CHILD` on the root, with CHILD a named `fn` or a `local`. Put it
 before the forms that use it, since a definition binds its name only for
 the forms after it.
 
+In al's own programs, a helper that several of them use lives in the shared
+program, `al-bootstrap/programs/shared.al.fnl`, whose value is a table of
+helpers. A program uses one by binding it, as the checker does:
+
+```fennel
+(local shared (require "shared"))
+(local string->fennel shared.string->fennel)
+```
+
+To share another helper, add its `fn` to the shared program, add it to the
+shared program's table, and replace each copy with a `local` like the one
+above.
+
 ## Change one of al's own programs
 
 The programs in `al-bootstrap/programs` are kept as export files. Import
@@ -117,8 +130,10 @@ The last two blocks regenerate and check:
 
 1. `just reseed` compiles the changed compiler until it compiles itself to
    itself, runs the examples in `al-bootstrap/examples.fnl` with it, and
-   only then writes `al-bootstrap/seed.fnl`. It then compiles the other
-   programs with the new seed into their `.fnl` files.
+   only then writes `al-bootstrap/seed.fnl`. It compiles the shared
+   program with the new seed into `al-bootstrap/shared.fnl`, and reseeds
+   again if that changed it, since the seed loads `shared.fnl`. It then
+   compiles the other programs with the new seed into their `.fnl` files.
 2. `just bootstrap` checks the result from a fresh database and runs the
    examples again.
 3. Run `just test`. A change to what the compiler or the show program

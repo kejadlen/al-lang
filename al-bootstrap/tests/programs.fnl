@@ -9,7 +9,7 @@
 (local {: same : has : al-ok} h)
 
 (local dir (.. h.root "/al-bootstrap"))
-(local names [:compiler :show :check :export :outline :edit :store :cli])
+(local names [:compiler :shared :show :check :export :outline :edit :store :cli])
 (fn source [name] (.. dir "/programs/" name ".al.fnl"))
 
 ;; A generated file without its header.
@@ -29,16 +29,33 @@
  ["the compiler as written is the program the seed was compiled from"
   #(same (body (h.read (.. dir "/seed.fnl"))) (.. (seed (fennel.dofile (source :compiler))) "\n"))]
 
- ["the compiler and the show program begin with the same four helpers"
-  #(let [first-four (fn [name] (fcollect [i 1 4] (. (fennel.dofile (source name)) :children i)))
-         compiler (first-four :compiler)
-         show (first-four :show)]
-     (same "map string->fennel plain-forms as-written" (table.concat (icollect [_ f (ipairs compiler)] f.name) " "))
-     (for [i 1 4] (same (fennel.view (. compiler i)) (fennel.view (. show i)))))]
+ ["the compiler and the show program begin with the same helpers"
+  #(let [first-five (fn [name] (fcollect [i 1 5] (. (fennel.dofile (source name)) :children i)))
+         compiler (first-five :compiler)
+         show (first-five :show)]
+     (same "map shared string->fennel plain-forms as-written" (table.concat (icollect [_ f (ipairs compiler)] f.name) " "))
+     (for [i 1 5] (same (fennel.view (. compiler i)) (fennel.view (. show i)))))]
 
- ["the shared helpers are the same in every program that defines one"
+ ["the shared program alone defines string->fennel and label-in, and the others bind them from it"
+  #(let [one-line (fn [form] (fennel.view form {:one-line? true}))
+         require-shared (one-line {:kind :local :name :shared
+                                   :children [{:kind :call :children [{:kind :sym :name "require"} {:kind :str :value "shared"}]}]})]
+     (each [_ helper (ipairs [:string->fennel :label-in])]
+       (let [defines (fn [name]
+                       (accumulate [found false _ form (ipairs (. (fennel.dofile (source name)) :children))]
+                         (or found (and (= form.kind :fn) (= form.name helper)))))
+             users (icollect [_ name (ipairs names)]
+                     (when (and (not= name :shared) (. (definitions name) helper)) name))]
+         (same "shared" (table.concat (icollect [_ name (ipairs names)] (when (defines name) name)) " ") helper)
+         (assert (<= 2 (length users)) (.. helper " is used by fewer than two programs"))
+         (each [_ name (ipairs users)]
+           (same (one-line {:kind :local :name helper :children [{:kind :sym :name (.. "shared." helper)}]})
+                 (. (definitions name) helper) name)
+           (same require-shared (. (definitions name) :shared) name)))))]
+
+ ["the helpers still copied are the same in every program that defines one"
   #(let [all (collect [_ name (ipairs names)] (values name (definitions name)))]
-     (each [_ helper (ipairs [:map :string->fennel :plain-forms :as-written :label-in :leaf?])]
+     (each [_ helper (ipairs [:map :plain-forms :as-written :leaf?])]
        (let [copies (icollect [_ name (ipairs names)]
                       (let [text (. all name helper)] (when text [name text])))]
          (assert (<= 2 (length copies)) (.. helper " is in fewer than two programs"))

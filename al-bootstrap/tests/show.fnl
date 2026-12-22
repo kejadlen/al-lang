@@ -48,6 +48,6 @@
  ["every example gives its value when its shown text runs instead"
   ;; run-examples.fnl takes show.fnl as the compiler.
   #(let [dir (.. h.root "/al-bootstrap")
-         r (h.run [:fennel (.. dir "/run-examples.fnl") (.. dir "/show.fnl") (.. dir "/examples.fnl")])]
+         r (h.run [:fennel :--add-fennel-path (.. dir "/?.fnl") (.. dir "/run-examples.fnl") (.. dir "/show.fnl") (.. dir "/examples.fnl")])]
      (assert (= 0 r.code) r.err)
      (h.has r.out "to the right values"))]]

@@ -13,10 +13,16 @@
 # In the first two commands, AL is the `al` binary and DIR an al-bootstrap
 # directory: DIR/programs/compiler.al.fnl is the compiler's source and
 # DIR/seed.fnl its generated Fennel, and each other program NAME in
-# `programs` below (the show program, the checker, the export program, the
-# outline program, the store, and the CLI) has its source in
-# DIR/programs/NAME.al.fnl and its generated Fennel in DIR/NAME.fnl. AL is
-# bin/al, the Al CLI.
+# `programs` below (the shared program, the show program, the checker, the
+# export program, the outline program, the edit program, the store, and the
+# CLI) has its source in DIR/programs/NAME.al.fnl and its generated Fennel
+# in DIR/NAME.fnl. AL is bin/al, the Al CLI.
+#
+# The seed and other programs `require` the shared program, and a compiled
+# program loads the shared.fnl next to it: each command runs fennel with
+# the program's directory on the path. So check and reseed first copy a
+# shared.fnl into OUT, for the compilers they write there: check the one
+# next to SEED, and reseed the one next to DEST.
 #
 #   bootstrap.sh bootstrap AL DIR OUT
 #       What `just bootstrap` runs. Empties OUT, imports the programs into
@@ -27,7 +33,10 @@
 #
 #   bootstrap.sh regenerate AL DIR OUT FROM
 #       What `just reseed` runs. Exports the programs as bootstrap does,
-#       runs reseed on the compiler from FROM into DIR/seed.fnl, and then
+#       and compiles the shared program with FROM into DIR/shared.fnl.
+#       Then runs reseed on the compiler from FROM into DIR/seed.fnl and
+#       program on the shared program with the new seed, and repeats from
+#       the new seed until DIR/shared.fnl stops changing. Last, it runs
 #       program on each other program with the new seed into DIR/NAME.fnl.
 #
 #   bootstrap.sh check SEED TREE OUT
@@ -127,13 +136,32 @@ same() {
     cmp -s <(body "$1") <(body "$2")
 }
 
+# fennel_for PROGRAM ARGS...: runs fennel ARGS... with PROGRAM's directory
+# on the path, so a compiled program loads the shared.fnl next to it.
+fennel_for() {
+    local dir
+    dir=$(dirname "$1")
+    shift
+    fennel --add-fennel-path "$dir/?.fnl" "$@"
+}
+
+# use_shared FROM OUT: copies the shared.fnl next to FROM into OUT, for the
+# compilers written there, unless FROM has none.
+use_shared() {
+    local shared
+    shared=$(dirname "$1")/shared.fnl
+    if [[ -f $shared ]]; then
+        cp "$shared" "$2/shared.fnl"
+    fi
+}
+
 # stage COMPILER TREE OUTPUT: compiles TREE with COMPILER into OUTPUT.
 stage() {
     if [[ ! -f $1 ]]; then
         echo "bootstrap: $1 does not exist" >&2
         return 1
     fi
-    if ! fennel "$driver" "$1" "$2" >"$3"; then
+    if ! fennel_for "$1" "$driver" "$1" "$2" >"$3"; then
         echo "bootstrap: $1 failed to compile $2 (Fennel's error is above)." >&2
         echo "If the compiler now uses something $1 can't compile, see" >&2
         echo "\"When the seed can't compile the compiler\" in al-bootstrap/bootstrap.sh." >&2
@@ -143,6 +171,7 @@ stage() {
 
 check() {
     local seed=$1 tree=$2 out=$3
+    use_shared "$seed" "$out"
     stage "$seed" "$tree" "$out/stage1.fnl" || return 1
     stage "$out/stage1.fnl" "$tree" "$out/stage2.fnl" || return 1
     stage "$out/stage2.fnl" "$tree" "$out/stage3.fnl" || return 1
@@ -161,7 +190,7 @@ check() {
 
 # examples COMPILER: runs the examples with COMPILER.
 examples() {
-    if ! fennel "$here/run-examples.fnl" "$1" "$here/examples.fnl"; then
+    if ! fennel_for "$1" "$here/run-examples.fnl" "$1" "$here/examples.fnl"; then
         echo "bootstrap: $1 compiles the compiler to itself, but it compiles" >&2
         echo "the examples above (al-bootstrap/examples.fnl) wrong. Either the compiler change" >&2
         echo "is wrong, or the compiler it started from compiled the change wrong and the" >&2
@@ -174,6 +203,7 @@ examples() {
 reseed() {
     local from=$1 tree=$2 out=$3 dest=$4
     local current=$from round next
+    use_shared "$dest" "$out"
     for ((round = 1; round <= max_rounds; round++)); do
         next=$out/reseed$round.fnl
         stage "$current" "$tree" "$next" || return 1
@@ -229,7 +259,7 @@ program() {
 # The Al programs besides the compiler. Each NAME has its source in
 # DIR/programs/NAME.al.fnl and its Fennel, compiled by the seed, in
 # DIR/NAME.fnl.
-programs=(show check export outline edit store cli)
+programs=(shared show check export outline edit store cli)
 
 # export_programs AL DIR OUT: empties OUT, imports DIR's programs into a
 # fresh OUT/al.db, and exports them to OUT/compiler.fnl and
@@ -266,7 +296,7 @@ check_trees() {
     local checker=$1 out=$2 name tree result
     for name in compiler "${programs[@]}"; do
         tree=$(tree_of "$out" "$name")
-        if ! result=$(fennel "$driver" "$checker" "$tree"); then
+        if ! result=$(fennel_for "$checker" "$driver" "$checker" "$tree"); then
             echo "bootstrap: $checker failed on $tree (Fennel's error is above)" >&2
             return 1
         fi
@@ -289,11 +319,32 @@ bootstrap() {
     check_trees "$out/check.fnl" "$out"
 }
 
+# shared_program COMPILER OUT DIR: compiles the shared program's tree in OUT
+# with COMPILER into DIR/shared.fnl.
+shared_program() {
+    program "$1" "$2/shared-tree.fnl" "$2/shared.fnl" "$3/shared.fnl" \
+        "al-bootstrap/programs/shared.al.fnl"
+}
+
 regenerate() {
-    local al=$1 dir=$2 out=$3 from=$4 name
+    local al=$1 dir=$2 out=$3 from=$4 name pass
     export_programs "$al" "$dir" "$out" || return 1
-    reseed "$from" "$out/compiler.fnl" "$out" "$dir/seed.fnl" || return 1
+    shared_program "$from" "$out" "$dir" || return 1
+    for ((pass = 1; ; pass++)); do
+        reseed "$from" "$out/compiler.fnl" "$out" "$dir/seed.fnl" || return 1
+        cp "$dir/shared.fnl" "$out/shared-before.fnl"
+        shared_program "$dir/seed.fnl" "$out" "$dir" || return 1
+        if same "$out/shared-before.fnl" "$dir/shared.fnl"; then
+            break
+        fi
+        if ((pass == max_rounds)); then
+            echo "regenerate: no fixed point after $max_rounds passes: each seed compiled the shared program to a new $dir/shared.fnl" >&2
+            return 1
+        fi
+        from=$dir/seed.fnl
+    done
     for name in "${programs[@]}"; do
+        [[ $name == shared ]] && continue
         program "$dir/seed.fnl" "$out/$name-tree.fnl" "$out/$name.fnl" "$dir/$name.fnl" \
             "al-bootstrap/programs/$name.al.fnl" || return 1
     done
