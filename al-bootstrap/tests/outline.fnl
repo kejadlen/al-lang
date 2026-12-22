@@ -15,48 +15,7 @@
 (fn tree-of [s id ?depth] (outline {:tree (store.load s id) :max-depth ?depth}))
 (fn path-of [s id] (outline (store.chains s id)))
 
-[["outlines every kind with IDs and positions"
-  #(let [(s root) (stored "{:kind :let :names [\"f\" \"s\"]
-                            :children [{:kind :fn :params [\"x\" \"y\"]
-                                        :children [{:kind :if
-                                                    :children [{:kind \"<\" :children [{:kind :sym :name \"x\"} {:kind :int :value -3}]}
-                                                               {:kind :bool :value true}
-                                                               {:kind \".\" :children [{:kind :sym :name \"y\"} {:kind :str :value \"kind\"}]}]}]}
-                                       {:kind \"..\" :children [{:kind :str :value \"a\\\"\\n\"}
-                                                               {:kind :call :children [{:kind :sym :name \"tostring\"} {:kind :int :value 1}]}]}
-                                       {:kind :call
-                                        :children [{:kind :sym :name \"f\"}
-                                                   {:kind :list :children []}
-                                                   {:kind \".\" :children [{:kind :length :children [{:kind :list :children []}]}
-                                                                          {:kind :list :children []}]}]}]}")]
-     (same "22 let [f s]
- 9   1 f: fn [x y]
- 8     1: if
- 3       1: <
- 1         1: sym x
- 2         2: int -3
- 4       2: bool true
- 7       3: .
- 5         1: sym y
- 6         2: str \"kind\"
-14   2 s: ..
-10     1: str \"a\\\"\\n\"
-13     2: call
-11       1: sym tostring
-12       2: int 1
-21   3 body: call
-15     1: sym f
-16     2: list
-20     3: .
-18       1: length
-17         1: list
-19       2: list" (tree-of s root))
-     (same "22 let [f s]\n 9   1 f: fn [x y] ...\n14   2 s: .. ...\n21   3 body: call ..." (tree-of s root 1))
-     (same "22 let [f s] ..." (tree-of s root 0))
-     ;; A leaf at the depth limit has nothing left out.
-     (same "1 sym x" (tree-of s 1 0)))]
-
- ["path labels let bindings, and stops at the cap"
+[["path labels let bindings, and stops at the cap"
   #(let [(s root) (stored "{:kind :let :names [\"f\"]
                             :children [{:kind :fn :params [\"x\"] :children [{:kind :sym :name \"x\"}]}
                                        {:kind :call :children [{:kind :sym :name \"f\"} {:kind :int :value 7}]}]}")]

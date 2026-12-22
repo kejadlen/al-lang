@@ -376,6 +376,22 @@
                                                  :name "table.concat"}
                                                 {:kind :sym :name "out"}
                                                 {:kind :str :value "\n"}]}]}]}
+            {:kind :fn
+             :name "cut-text"
+             :params ["n"]
+             :children [{:kind ".."
+                         :children [{:kind :str :value " ... ("}
+                                    {:kind :sym :name "n"}
+                                    {:kind :if
+                                     :children [{:kind "="
+                                                 :children [{:kind :sym
+                                                             :name "n"}
+                                                            {:kind :int
+                                                             :value 1}]}
+                                                {:kind :str :value " child)"}
+                                                ; else
+                                                {:kind :str
+                                                 :value " children)"}]}]}]}
             {:kind :var :name "outline-node" :children [{:kind :nil}]}
             {:kind :set
              :children [{:kind :sym :name "outline-node"}
@@ -434,8 +450,12 @@
                                                                                     {:kind :if
                                                                                      :children [{:kind :sym
                                                                                                  :name "cut"}
-                                                                                                {:kind :str
-                                                                                                 :value " ..."}
+                                                                                                {:kind :call
+                                                                                                 :children [{:kind :sym
+                                                                                                             :name "cut-text"}
+                                                                                                            {:kind :length
+                                                                                                             :children [{:kind :sym
+                                                                                                                         :name "children"}]}]}
                                                                                                 ; else
                                                                                                 {:kind :str
                                                                                                  :value ""}]}]}]}]}
