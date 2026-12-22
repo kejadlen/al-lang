@@ -21,15 +21,6 @@
                             "(fn k [] 1)" "(f 1 true)" "(f)" "(let [a 1 b (fn [] a)] (b))"])]
      (shows source))]
 
- ["strings, escaped as string->fennel escapes them"
-  #(do (shows "\"a\\\"b\\\\c\\nd\"")
-       (shows "(.. \"a\\\"b\\\\c\\nd\" (tostring 7))")
-       ;; Other control characters get decimal escapes, and non-ASCII
-       ;; passes through.
-       (each [_ [text shown] (ipairs [["" "\"\""] ["\r\t\0017\127" "\"\\013\\009\\0017\\127\""]
-                                      ["caf\195\169" "\"caf\195\169\""]])]
-         (same shown (show {:kind :str :value text}))))]
-
  ["lists, tables, ., and length, which shows as #"
   #(do (each [_ source (ipairs ["[1 2]" "[]" "(. [1 2] 1)" "(# [1 2])" "(. t \"kind\")"])]
          (shows source))

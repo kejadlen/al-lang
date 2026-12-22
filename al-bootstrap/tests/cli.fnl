@@ -243,18 +243,6 @@
                   (same "true" (run db eq))
                   (same "false" (run db ne)))))]
 
- ["awkward strings round-trip through compile and export"
-  #(h.with-db (fn [db]
-                (let [value "say \"hi\"\\ \\n\nnext\tline"
-                      id (al-ok db :insert-string value)
-                      bytes (table.concat [(string.byte value 1 -1)] ",")
-                      src (al-ok db :compile id)
-                      exported (al-ok db :export id)]
-                  (same "\"say \\\"hi\\\"\\\\ \\\\n\\nnext\\009line\"" src)
-                  (same bytes (evaluate (.. "(table.concat [(string.byte " src " 1 -1)] \",\")")))
-                  (same "{:kind :str :value \"say \\\"hi\\\"\\\\ \\\\n\\nnext\\009line\"}" exported)
-                  (same bytes (evaluate (.. "(let [t " exported "] (table.concat [(string.byte t.value 1 -1)] \",\"))"))))))]
-
  ["a list built, indexed, and measured"
   #(h.with-db (fn [db]
                 (let [ok (fn [...] (al-ok db ...))

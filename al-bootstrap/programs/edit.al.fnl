@@ -34,6 +34,13 @@
                                                                                      :value "\n"}]}
                                                                         {:kind :str
                                                                          :value "\\n"}
+                                                                        {:kind "="
+                                                                         :children [{:kind :sym
+                                                                                     :name "c"}
+                                                                                    {:kind :str
+                                                                                     :value "\t"}]}
+                                                                        {:kind :str
+                                                                         :value "\\t"}
                                                                         ; else
                                                                         {:kind :call
                                                                          :children [{:kind :sym
