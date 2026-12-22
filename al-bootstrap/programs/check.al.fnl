@@ -380,6 +380,7 @@
                                 "set"
                                 "each"
                                 "for"
+                                "while"
                                 "table"
                                 "."]
                          :children [; "int"
@@ -416,6 +417,8 @@
                                     {:kind :bool :value true}
                                     ; "for"
                                     {:kind :bool :value true}
+                                    ; "while"
+                                    {:kind :bool :value true}
                                     ; "table"
                                     {:kind :bool :value true}
                                     ; "."
@@ -423,7 +426,7 @@
             {:kind :local
              :name "kinds"
              :children [{:kind :str
-                         :value "int, bool, str, nil, sym, if, call, list, length, fn, let, do, local, var, set, each, for, table, \".\", or a Fennel operator such as \"+\""}]}
+                         :value "int, bool, str, nil, sym, if, call, list, length, fn, let, do, local, var, set, each, for, while, table, \".\", or a Fennel operator such as \"+\""}]}
             {:kind :fn
              :name "sequence?"
              :params ["x"]
@@ -1620,6 +1623,20 @@
                                                              :value 2}
                                                             {:kind :str
                                                              :value "children (the iterator, then the body)"}]}
+                                                {:kind "="
+                                                 :children [{:kind :sym
+                                                             :name "kind"}
+                                                            {:kind :str
+                                                             :value "while"}]}
+                                                {:kind :call
+                                                 :children [{:kind :sym
+                                                             :name "at-least"}
+                                                            {:kind :sym
+                                                             :name "n"}
+                                                            {:kind :int
+                                                             :value 2}
+                                                            {:kind :str
+                                                             :value "children (the condition, then the body)"}]}
                                                 {:kind "="
                                                  :children [{:kind :sym
                                                              :name "kind"}

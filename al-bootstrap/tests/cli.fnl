@@ -143,7 +143,7 @@
   #(let [help (al-ok nil :--help)
          commands (icollect [_ line (ipairs (h.lines (help:match "^(.-)Other commands:")))]
                     (when (= "  " (line:sub 1 2)) (h.first-word line)))]
-     (same 38 (length commands) help)
+     (same 39 (length commands) help)
      (each [_ command (ipairs commands)]
        (each [_ args (ipairs [[:help command] [command :--help]])]
          (has (al-ok nil (table.unpack args)) (.. "Usage: al --db <FILE> " command)

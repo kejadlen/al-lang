@@ -70,8 +70,9 @@ compiles to the Fennel form it names, with Fennel's semantics, and its
 symbols and names as written, so `tostring` and `table.insert` reach Lua's
 library. `fn` compiles to `(fn name [params] body...)`, without the
 name when it has none, `let` to `(let [name value ...] body...)`,
-`var` to `(var name value)`, `local`, `each`, and `for` to their
-forms (`for` always with its step), a `table` to `{"key" value ...}`, its
+`var` to `(var name value)`, `local`, `each`, `for`, and `while` to their
+forms (`for` without its step when the step is the int 1), a `table` to
+`{"key" value ...}`, its
 keys quoted as `string->fennel` quotes them, `length` to `(length x)`, a
 `list` to `[a b]`, and a `call` to `(callee args...)`. `nil` is `nil`, a
 `sym` its name, a `bool` `true` or `false`, a `str` its text quoted by

@@ -89,8 +89,8 @@ Each node kind has an insert command, as listed below:
 - Bindings: Fennel's sequential `let`, and `local`, `var`, and `set`
   (`insert-let`, `insert-local`, `insert-var`, and `insert-set`).
 - Control: `if` with any number of condition and branch pairs, `do`,
-  `each`, and `for` (`insert-if`, `insert-do`, `insert-each`, and
-  `insert-for`).
+  `each`, `for`, and `while` (`insert-if`, `insert-do`, `insert-each`,
+  `insert-for`, and `insert-while`).
 - Tables: sequence tables (`list`), key-value tables (`table`), `.` to
   read either, and `length` (`insert-list`, `insert-table`, `insert-dot`,
   and `insert-length`).

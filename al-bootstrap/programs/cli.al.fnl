@@ -4193,6 +4193,70 @@
                                                                                                                                     {:kind :sym
                                                                                                                                      :name "a.step"}]}
                                                                                                                         {:kind :sym
+                                                                                                                         :name "a.body"}]}]}]}]}]}
+                                                            {:kind :table
+                                                             :keys ["name"
+                                                                    "summary"
+                                                                    "about"
+                                                                    "args"
+                                                                    "run"]
+                                                             :children [; "name"
+                                                                        {:kind :str
+                                                                         :value "insert-while"}
+                                                                        ; "summary"
+                                                                        {:kind :str
+                                                                         :value "Insert a while loop and print its entity ID: (while condition body...)"}
+                                                                        ; "about"
+                                                                        {:kind :str
+                                                                         :value "The body runs again each time the condition holds, and the loop's value is nil."}
+                                                                        ; "args"
+                                                                        {:kind :list
+                                                                         :children [{:kind :call
+                                                                                     :children [{:kind :sym
+                                                                                                 :name "arg"}
+                                                                                                {:kind :str
+                                                                                                 :value "condition"}
+                                                                                                {:kind :str
+                                                                                                 :value "id"}
+                                                                                                {:kind :str
+                                                                                                 :value "The condition's entity ID"}]}
+                                                                                    {:kind :call
+                                                                                     :children [{:kind :sym
+                                                                                                 :name "many"}
+                                                                                                {:kind :str
+                                                                                                 :value "body"}
+                                                                                                {:kind :str
+                                                                                                 :value "id"}
+                                                                                                {:kind :int
+                                                                                                 :value 1}
+                                                                                                {:kind :str
+                                                                                                 :value "The body expressions' entity IDs, in order"}]}]}
+                                                                        ; "run"
+                                                                        {:kind :fn
+                                                                         :params ["s"
+                                                                                  "a"]
+                                                                         :children [{:kind :call
+                                                                                     :children [{:kind :sym
+                                                                                                 :name "insert-new"}
+                                                                                                {:kind :sym
+                                                                                                 :name "s"}
+                                                                                                {:kind :table
+                                                                                                 :keys ["node"
+                                                                                                        "ids"]
+                                                                                                 :children [; "node"
+                                                                                                            {:kind :table
+                                                                                                             :keys ["kind"]
+                                                                                                             :children [; "kind"
+                                                                                                                        {:kind :str
+                                                                                                                         :value "while"}]}
+                                                                                                            ; "ids"
+                                                                                                            {:kind :call
+                                                                                                             :children [{:kind :sym
+                                                                                                                         :name "append"}
+                                                                                                                        {:kind :list
+                                                                                                                         :children [{:kind :sym
+                                                                                                                                     :name "a.condition"}]}
+                                                                                                                        {:kind :sym
                                                                                                                          :name "a.body"}]}]}]}]}]}]}]}
                                     {:kind :table
                                      :keys ["title" "commands"]

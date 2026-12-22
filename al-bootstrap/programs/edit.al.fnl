@@ -77,6 +77,7 @@
                                 "set"
                                 "each"
                                 "for"
+                                "while"
                                 "table"
                                 "."]
                          :children [; "int"
@@ -112,6 +113,8 @@
                                     ; "each"
                                     {:kind :bool :value true}
                                     ; "for"
+                                    {:kind :bool :value true}
+                                    ; "while"
                                     {:kind :bool :value true}
                                     ; "table"
                                     {:kind :bool :value true}
@@ -189,7 +192,7 @@
             {:kind :local
              :name "variadic-kinds"
              :children [{:kind :str
-                         :value "list, call, if, fn, let, do, each, for, table, and `.` nodes and Fennel operators (other kinds have a fixed number of children)"}]}
+                         :value "list, call, if, fn, let, do, each, for, while, table, and `.` nodes and Fennel operators (other kinds have a fixed number of children)"}]}
             {:kind :fn
              :name "article"
              :params ["kind"]
@@ -438,11 +441,17 @@
                                                                          :name "len"}
                                                                         {:kind :str
                                                                          :value "body expressions"}]}]}
-                                                {:kind "="
-                                                 :children [{:kind :sym
-                                                             :name "kind"}
-                                                            {:kind :str
-                                                             :value "each"}]}
+                                                {:kind :or
+                                                 :children [{:kind "="
+                                                             :children [{:kind :sym
+                                                                         :name "kind"}
+                                                                        {:kind :str
+                                                                         :value "each"}]}
+                                                            {:kind "="
+                                                             :children [{:kind :sym
+                                                                         :name "kind"}
+                                                                        {:kind :str
+                                                                         :value "while"}]}]}
                                                 {:kind :list
                                                  :children [{:kind :call
                                                              :children [{:kind :sym

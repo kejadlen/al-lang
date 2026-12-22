@@ -7,7 +7,7 @@
             {:kind :local
              :name "schema"
              :children [{:kind :str
-                         :value "PRAGMA foreign_keys = ON;\n\nBEGIN;\n\nCREATE TABLE IF NOT EXISTS nodes (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    kind TEXT NOT NULL CHECK(kind IN ('int', 'bool', 'str', 'nil', 'sym', 'if', 'call', 'list', 'length', 'fn', 'let', 'do', 'local', 'var', 'set', 'each', 'for', 'table', '.', '+', '-', '*', '/', '//', '%', '..', '=', 'not=', '<', '>', '<=', '>=', 'and', 'or', 'not', 'band', 'bor', 'bxor', 'bnot', 'lshift', 'rshift')),\n    value CHECK(CASE kind\n        WHEN 'int' THEN typeof(value) = 'integer'\n        WHEN 'bool' THEN value IN (0, 1)\n        WHEN 'str' THEN typeof(value) = 'text'\n        ELSE value IS NULL END),\n    name TEXT CHECK(CASE\n        WHEN kind IN ('sym', 'local', 'var', 'for') THEN name IS NOT NULL\n        WHEN kind = 'fn' THEN 1\n        ELSE name IS NULL END)\n);\n\nCREATE TABLE IF NOT EXISTS children (\n    parent_id INTEGER NOT NULL REFERENCES nodes(id),\n    child_id INTEGER NOT NULL REFERENCES nodes(id),\n    position INTEGER NOT NULL,\n    UNIQUE(parent_id, position)\n);\n\nCREATE TABLE IF NOT EXISTS names (\n    node_id INTEGER NOT NULL REFERENCES nodes(id),\n    position INTEGER NOT NULL,\n    name TEXT NOT NULL,\n    UNIQUE(node_id, position)\n);\n\nCOMMIT;"}]}
+                         :value "PRAGMA foreign_keys = ON;\n\nBEGIN;\n\nCREATE TABLE IF NOT EXISTS nodes (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    kind TEXT NOT NULL CHECK(kind IN ('int', 'bool', 'str', 'nil', 'sym', 'if', 'call', 'list', 'length', 'fn', 'let', 'do', 'local', 'var', 'set', 'each', 'for', 'while', 'table', '.', '+', '-', '*', '/', '//', '%', '..', '=', 'not=', '<', '>', '<=', '>=', 'and', 'or', 'not', 'band', 'bor', 'bxor', 'bnot', 'lshift', 'rshift')),\n    value CHECK(CASE kind\n        WHEN 'int' THEN typeof(value) = 'integer'\n        WHEN 'bool' THEN value IN (0, 1)\n        WHEN 'str' THEN typeof(value) = 'text'\n        ELSE value IS NULL END),\n    name TEXT CHECK(CASE\n        WHEN kind IN ('sym', 'local', 'var', 'for') THEN name IS NOT NULL\n        WHEN kind = 'fn' THEN 1\n        ELSE name IS NULL END)\n);\n\nCREATE TABLE IF NOT EXISTS children (\n    parent_id INTEGER NOT NULL REFERENCES nodes(id),\n    child_id INTEGER NOT NULL REFERENCES nodes(id),\n    position INTEGER NOT NULL,\n    UNIQUE(parent_id, position)\n);\n\nCREATE TABLE IF NOT EXISTS names (\n    node_id INTEGER NOT NULL REFERENCES nodes(id),\n    position INTEGER NOT NULL,\n    name TEXT NOT NULL,\n    UNIQUE(node_id, position)\n);\n\nCOMMIT;"}]}
             {:kind :fn
              :name "fail"
              :params ["message"]
@@ -327,6 +327,16 @@
                                                              :name "c"}
                                                             {:kind :int
                                                              :value 4}]}
+                                                {:kind "="
+                                                 :children [{:kind :sym
+                                                             :name "kind"}
+                                                            {:kind :str
+                                                             :value "while"}]}
+                                                {:kind ">="
+                                                 :children [{:kind :sym
+                                                             :name "c"}
+                                                            {:kind :int
+                                                             :value 2}]}
                                                 {:kind "="
                                                  :children [{:kind :sym
                                                              :name "kind"}

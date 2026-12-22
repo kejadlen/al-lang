@@ -87,6 +87,7 @@
              :name "plain-forms"
              :children [{:kind :table
                          :keys ["do"
+                                "while"
                                 "set"
                                 "."
                                 "+"
@@ -112,6 +113,8 @@
                                 "lshift"
                                 "rshift"]
                          :children [; "do"
+                                    {:kind :bool :value true}
+                                    ; "while"
                                     {:kind :bool :value true}
                                     ; "set"
                                     {:kind :bool :value true}

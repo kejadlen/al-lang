@@ -32,7 +32,7 @@
   #(rejects [[[1 2] "expected a node table such as {:kind :int :value 1}, not a sequence" "?"]
              [{:value 1} "this table has no :kind, so it isn't a node" "?"]
              [{:kind 3} ":kind must be a string such as :int, not an integer" "?"]
-             [{:kind :float :value 1} "unknown node kind :float: expected int, bool, str, nil, sym, if, call, list, length, fn, let, do, local, var, set, each, for, table, \".\", or a Fennel operator such as \"+\"" "float"]
+             [{:kind :float :value 1} "unknown node kind :float: expected int, bool, str, nil, sym, if, call, list, length, fn, let, do, local, var, set, each, for, while, table, \".\", or a Fennel operator such as \"+\"" "float"]
              [{:kind "==" :children []} "unknown node kind :==" "=="]
              ;; A macro form as a kind is just an unknown kind.
              [{:kind :macro :children []} "unknown node kind :macro" "macro"]
