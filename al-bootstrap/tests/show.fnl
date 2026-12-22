@@ -10,6 +10,9 @@
 ;; SOURCE shows as itself.
 (fn shows [source] (same source (show (tree source))))
 
+;; A function that uses every Fennel-form kind, with a for that counts by one.
+(local every-kind-source "(fn total [xs] (var sum 0) (each [_ v (ipairs xs)] (set sum (+ sum v))) (for [i 1 3 1] (set sum (- sum (% i 2)))) (local t {\"sum\" sum \"a b\" (// 7 2)}) (let [k (. t \"sum\") half (/ 1 2)] (do (set t.k k) nil) (if (not= k nil) (.. \"\" (length xs) \" \" (* k 1) \" \" half \" \" (. t \"a b\") \" \" t.k) (and (or (< 1 2) (> 1 2)) (<= 1 1) (>= 1 1) (= 1 1) (not true)))))")
+
 [["literals, operators, and if"
   #(each [_ source (ipairs ["42" "-7" "true" "false" "(+ 1 2)" "(+ (* 2 3) 1)"
                             "(< 1 2)" "(= 1 2)" "(not= 1 2)" "(/ 1 2)" "(// 1 2)"
@@ -27,6 +30,12 @@
        (same "(fn [] {})" (show {:kind :fn :params [] :children [{:kind :table :keys [] :children []}]}))
        (same "{\"a\\\"b\" 1 \"c\\nd\" 2}"
              (show {:kind :table :keys ["a\"b" "c\nd"] :children [{:kind :int :value 1} {:kind :int :value 2}]})))]
+
+ ["every kind shows as the Fennel it compiles to, but length as # and keys in shorthand"
+  #(let [t (tree every-kind-source)
+         shown (show t)]
+     (same (-> (seed t) (: :gsub "%(length xs%)" "(# xs)") (: :gsub "{\"sum\" sum" "{:sum sum")) shown)
+     (same "3 4 0.5 3 4" (evaluate (.. "(tostring (" shown " [1 2 3]))"))))]
 
  ["the smallest integer shows as Fennel reads it"
   #(same "(- -9223372036854775807 1)" (show {:kind :int :value math.mininteger}))]

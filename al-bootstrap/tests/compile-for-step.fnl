@@ -2,7 +2,6 @@
 (local h (require :tests.support.harness))
 (local tree (require :tests.support.from-fennel))
 (local seed (require :seed))
-(local show (require :show))
 
 ;; A function that uses every Fennel-form kind, with a for that counts by one.
 (local every-kind-source "(fn total [xs] (var sum 0) (each [_ v (ipairs xs)] (set sum (+ sum v))) (for [i 1 3 1] (set sum (- sum (% i 2)))) (local t {\"sum\" sum \"a b\" (// 7 2)}) (let [k (. t \"sum\") half (/ 1 2)] (do (set t.k k) nil) (if (not= k nil) (.. \"\" (length xs) \" \" (* k 1) \" \" half \" \" (. t \"a b\") \" \" t.k) (and (or (< 1 2) (> 1 2)) (<= 1 1) (>= 1 1) (= 1 1) (not true)))))")
@@ -23,14 +22,6 @@
            compiled)
      ;; sum is 6, less 1 % 2 + 2 % 2 + 3 % 2, so k is 4; (// 7 2) is 3.
      (same "3 4 0.5 3 4" (evaluate (.. "(tostring (" compiled " [1 2 3]))"))))]
- ["every kind shows as the Fennel it compiles to, but length as #, a step of 1 shown, and keys in shorthand"
-  #(let [t (tree every-kind-source)
-         shown (show t)
-         hashed (-> (seed t) (: :gsub "%(length xs%)" "(# xs)") (: :gsub "{\"sum\" sum" "{:sum sum"))
-         expected (pick-values 1 (hashed:gsub "%(for %[i 1 3%]" "(for [i 1 3 1]"))]
-     (same expected shown)
-     (same (-> every-kind-source (: :gsub "%(length xs%)" "(# xs)") (: :gsub "{\"sum\" sum" "{:sum sum")) shown)
-     (same "3 4 0.5 3 4" (evaluate (.. "(tostring (" shown " [1 2 3]))"))))]
  ["a step of 1 is left out"
   #(compiles-to (summing "(for [i 1 4 1] (set sum (+ sum i)))")
                 (summing "(for [i 1 4] (set sum (+ sum i)))")
@@ -55,7 +46,7 @@
   #(compiles-to (summing "(for [i 1 3 1] (for [j i 3 1] (set sum (+ sum j))) (set sum (+ sum 100)))")
                 (summing "(for [i 1 3] (for [j i 3] (set sum (+ sum j))) (set sum (+ sum 100)))")
                 "314")]
- ["al compile leaves out a step of 1, and al show still shows it"
+ ["al compile and al show leave out a step of 1"
   #(h.with-db
     (fn [db]
       (let [ok (fn [...] (h.al-ok db ...))
@@ -63,4 +54,4 @@
             loop (ok :insert-for :i one (ok :insert-literal :3) one
                      :--body (ok :insert-call (ok :insert-sym :print) (ok :insert-sym :i)))]
         (same "(for [i 1 3] (print i))" (ok :compile loop))
-        (same "(for [i 1 3 1] (print i))" (ok :show loop)))))]]
+        (same "(for [i 1 3] (print i))" (ok :show loop)))))]]
