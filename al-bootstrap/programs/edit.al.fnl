@@ -127,7 +127,13 @@
                                 ">="
                                 "and"
                                 "or"
-                                "not"]
+                                "not"
+                                "band"
+                                "bor"
+                                "bxor"
+                                "bnot"
+                                "lshift"
+                                "rshift"]
                          :children [; "+"
                                     {:kind :bool :value true}
                                     ; "-"
@@ -159,6 +165,18 @@
                                     ; "or"
                                     {:kind :bool :value true}
                                     ; "not"
+                                    {:kind :bool :value true}
+                                    ; "band"
+                                    {:kind :bool :value true}
+                                    ; "bor"
+                                    {:kind :bool :value true}
+                                    ; "bxor"
+                                    {:kind :bool :value true}
+                                    ; "bnot"
+                                    {:kind :bool :value true}
+                                    ; "lshift"
+                                    {:kind :bool :value true}
+                                    ; "rshift"
                                     {:kind :bool :value true}]}]}
             {:kind :local
              :name "variadic-kinds"
@@ -1420,7 +1438,7 @@
                                                                         {:kind :sym
                                                                          :name "op"}
                                                                         {:kind :str
-                                                                         :value " (expected +, -, *, /, //, %, .., =, not=, <, >, <=, >=, and, or, or not (and length, the length kind))"}]}]}
+                                                                         :value " (expected +, -, *, /, //, %, .., =, not=, <, >, <=, >=, and, or, not, band, bor, bxor, bnot, lshift, or rshift (and length, the length kind))"}]}]}
                                                 {:kind :do
                                                  :children [{:kind :set
                                                              :children [{:kind :sym

@@ -95,7 +95,7 @@ Each node kind has an insert command, as listed below:
   read either, and `length` (`insert-list`, `insert-table`, `insert-dot`,
   and `insert-length`).
 - Operators, spelled as in Fennel: `+ - * / // % .. = not= < > <= >= and
-  or not` (`insert-op`).
+  or not band bor bxor bnot lshift rshift` (`insert-op`).
 
 The [node-kind contract](docs/plans/2026-12-18-bootstrap-design.md#contracts)
 gives each kind's `show` form, Fennel output, and `export` shape. The

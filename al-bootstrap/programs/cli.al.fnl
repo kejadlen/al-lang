@@ -409,7 +409,13 @@
                                 ">="
                                 "and"
                                 "or"
-                                "not"]
+                                "not"
+                                "band"
+                                "bor"
+                                "bxor"
+                                "bnot"
+                                "lshift"
+                                "rshift"]
                          :children [; "+"
                                     {:kind :bool :value true}
                                     ; "-"
@@ -441,6 +447,18 @@
                                     ; "or"
                                     {:kind :bool :value true}
                                     ; "not"
+                                    {:kind :bool :value true}
+                                    ; "band"
+                                    {:kind :bool :value true}
+                                    ; "bor"
+                                    {:kind :bool :value true}
+                                    ; "bxor"
+                                    {:kind :bool :value true}
+                                    ; "bnot"
+                                    {:kind :bool :value true}
+                                    ; "lshift"
+                                    {:kind :bool :value true}
+                                    ; "rshift"
                                     {:kind :bool :value true}]}]}
             {:kind :fn
              :name "insert-new"
@@ -3382,7 +3400,7 @@
                                                                          :value "Insert an operator and print its entity ID: (op operands...)"}
                                                                         ; "about"
                                                                         {:kind :str
-                                                                         :value "The operators keep Fennel's meaning: / divides as floats and // floors, = and not= compare, and .. joins strings. Each takes two or more operands, except - (one or more), % (exactly two), and not (exactly one). length builds the length kind, which takes exactly one."}
+                                                                         :value "The operators keep Fennel's meaning: / divides as floats and // floors, = and not= compare, and .. joins strings. band, bor, bxor, bnot, lshift, and rshift are the bitwise and, or, xor, not, and shifts. Each takes two or more operands, except - (one or more), %, lshift, and rshift (exactly two), and not and bnot (exactly one). length builds the length kind, which takes exactly one."}
                                                                         ; "args"
                                                                         {:kind :list
                                                                          :children [{:kind :call
@@ -3393,7 +3411,7 @@
                                                                                                 {:kind :str
                                                                                                  :value "op"}
                                                                                                 {:kind :str
-                                                                                                 :value "One of + - * / // % .. = not= < > <= >= and or not length"}]}
+                                                                                                 :value "One of + - * / // % .. = not= < > <= >= and or not band bor bxor bnot lshift rshift length"}]}
                                                                                     {:kind :call
                                                                                      :children [{:kind :sym
                                                                                                  :name "many"}
@@ -3458,7 +3476,7 @@
                                                                                                                                     {:kind :sym
                                                                                                                                      :name "a.op"}
                                                                                                                                     {:kind :str
-                                                                                                                                     :value " (expected +, -, *, /, //, %, .., =, not=, <, >, <=, >=, and, or, or not (and length, the length kind))"}]}]}]}]}]}]}
+                                                                                                                                     :value " (expected +, -, *, /, //, %, .., =, not=, <, >, <=, >=, and, or, not, band, bor, bxor, bnot, lshift, or rshift (and length, the length kind))"}]}]}]}]}]}]}
                                                             {:kind :table
                                                              :keys ["name"
                                                                     "summary"
@@ -4504,7 +4522,7 @@
                                                                                                 {:kind :str
                                                                                                  :value "op"}
                                                                                                 {:kind :str
-                                                                                                 :value "One of + - * / // % .. = not= < > <= >= and or not"}]}]}
+                                                                                                 :value "One of + - * / // % .. = not= < > <= >= and or not band bor bxor bnot lshift rshift"}]}]}
                                                                         ; "run"
                                                                         {:kind :fn
                                                                          :params ["s"

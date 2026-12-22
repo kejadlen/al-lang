@@ -96,7 +96,13 @@
                                 ">="
                                 "and"
                                 "or"
-                                "not"]
+                                "not"
+                                "band"
+                                "bor"
+                                "bxor"
+                                "bnot"
+                                "lshift"
+                                "rshift"]
                          :children [; "do"
                                     {:kind :bool :value true}
                                     ; "set"
@@ -134,6 +140,18 @@
                                     ; "or"
                                     {:kind :bool :value true}
                                     ; "not"
+                                    {:kind :bool :value true}
+                                    ; "band"
+                                    {:kind :bool :value true}
+                                    ; "bor"
+                                    {:kind :bool :value true}
+                                    ; "bxor"
+                                    {:kind :bool :value true}
+                                    ; "bnot"
+                                    {:kind :bool :value true}
+                                    ; "lshift"
+                                    {:kind :bool :value true}
+                                    ; "rshift"
                                     {:kind :bool :value true}]}]}
             {:kind :fn
              :name "as-written"

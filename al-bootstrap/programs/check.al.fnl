@@ -287,7 +287,13 @@
                                 ">="
                                 "and"
                                 "or"
-                                "not"]
+                                "not"
+                                "band"
+                                "bor"
+                                "bxor"
+                                "bnot"
+                                "lshift"
+                                "rshift"]
                          :children [; "+"
                                     {:kind :int :value 2}
                                     ; "-"
@@ -319,15 +325,33 @@
                                     ; "or"
                                     {:kind :int :value 2}
                                     ; "not"
-                                    {:kind :int :value 1}]}]}
+                                    {:kind :int :value 1}
+                                    ; "band"
+                                    {:kind :int :value 2}
+                                    ; "bor"
+                                    {:kind :int :value 2}
+                                    ; "bxor"
+                                    {:kind :int :value 2}
+                                    ; "bnot"
+                                    {:kind :int :value 1}
+                                    ; "lshift"
+                                    {:kind :int :value 2}
+                                    ; "rshift"
+                                    {:kind :int :value 2}]}]}
             {:kind :local
              :name "max-operands"
              :children [{:kind :table
-                         :keys ["%" "not"]
+                         :keys ["%" "not" "bnot" "lshift" "rshift"]
                          :children [; "%"
                                     {:kind :int :value 2}
                                     ; "not"
-                                    {:kind :int :value 1}]}]}
+                                    {:kind :int :value 1}
+                                    ; "bnot"
+                                    {:kind :int :value 1}
+                                    ; "lshift"
+                                    {:kind :int :value 2}
+                                    ; "rshift"
+                                    {:kind :int :value 2}]}]}
             {:kind :local
              :name "known"
              :children [{:kind :table
