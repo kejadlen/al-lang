@@ -2599,6 +2599,23 @@
                                                                         {:kind :sym
                                                                          :name "key"}]}]}]}]}]}
             {:kind :local
+             :name "program-roots"
+             :children [{:kind :table
+                         :keys ["key" "label" "kind" "many" "least" "help"]
+                         :children [; "key"
+                                    {:kind :str :value "entity-ids"}
+                                    ; "label"
+                                    {:kind :str :value "ENTITY_ID"}
+                                    ; "kind"
+                                    {:kind :str :value "id"}
+                                    ; "many"
+                                    {:kind :bool :value true}
+                                    ; "least"
+                                    {:kind :int :value 1}
+                                    ; "help"
+                                    {:kind :str
+                                     :value "The roots of the programs, printed in this order"}]}]}
+            {:kind :local
              :name "groups"
              :children [{:kind :list
                          :children [{:kind :table
@@ -2843,35 +2860,38 @@
                                                                          :value "Compile an entity to a Fennel expression with the seed compiler"}
                                                                         ; "args"
                                                                         {:kind :list
-                                                                         :children [{:kind :call
-                                                                                     :children [{:kind :sym
-                                                                                                 :name "arg"}
-                                                                                                {:kind :str
-                                                                                                 :value "entity-id"}
-                                                                                                {:kind :str
-                                                                                                 :value "id"}
-                                                                                                {:kind :str
-                                                                                                 :value "The root of the program"}]}]}
+                                                                         :children [{:kind :sym
+                                                                                     :name "program-roots"}]}
                                                                         ; "run"
                                                                         {:kind :fn
                                                                          :params ["s"
                                                                                   "a"]
-                                                                         :children [{:kind :call
-                                                                                     :children [{:kind :sym
-                                                                                                 :name "print-line"}
+                                                                         :children [{:kind :each
+                                                                                     :names ["_"
+                                                                                             "id"]
+                                                                                     :children [{:kind :call
+                                                                                                 :children [{:kind :sym
+                                                                                                             :name "ipairs"}
+                                                                                                            {:kind :sym
+                                                                                                             :name "a.entity-ids"}]}
                                                                                                 {:kind :call
-                                                                                                 :children [{:kind :call
-                                                                                                             :children [{:kind :sym
-                                                                                                                         :name "require"}
-                                                                                                                        {:kind :str
-                                                                                                                         :value "seed"}]}
+                                                                                                 :children [{:kind :sym
+                                                                                                             :name "print-line"}
                                                                                                             {:kind :call
-                                                                                                             :children [{:kind :sym
-                                                                                                                         :name "store.load"}
-                                                                                                                        {:kind :sym
-                                                                                                                         :name "s"}
-                                                                                                                        {:kind :sym
-                                                                                                                         :name "a.entity-id"}]}]}]}]}]}
+                                                                                                             :children [{:kind :call
+                                                                                                                         :children [{:kind :sym
+                                                                                                                                     :name "require"}
+                                                                                                                                    {:kind :str
+                                                                                                                                     :value "seed"}]}
+                                                                                                                        {:kind :call
+                                                                                                                         :children [{:kind :sym
+                                                                                                                                     :name "store.load"}
+                                                                                                                                    {:kind :sym
+                                                                                                                                     :name "s"}
+                                                                                                                                    {:kind :sym
+                                                                                                                                     :name "id"}]}]}]}]}
+                                                                                    {:kind :int
+                                                                                     :value 0}]}]}
                                                             {:kind :table
                                                              :keys ["name"
                                                                     "summary"
@@ -2889,38 +2909,41 @@
                                                                          :value "Each kind shows as the Fennel it compiles to, laid out by fnlfmt, so the text runs to the same value as `al compile`'s."}
                                                                         ; "args"
                                                                         {:kind :list
-                                                                         :children [{:kind :call
-                                                                                     :children [{:kind :sym
-                                                                                                 :name "arg"}
-                                                                                                {:kind :str
-                                                                                                 :value "entity-id"}
-                                                                                                {:kind :str
-                                                                                                 :value "id"}
-                                                                                                {:kind :str
-                                                                                                 :value "The root of the program"}]}]}
+                                                                         :children [{:kind :sym
+                                                                                     :name "program-roots"}]}
                                                                         ; "run"
                                                                         {:kind :fn
                                                                          :params ["s"
                                                                                   "a"]
-                                                                         :children [{:kind :call
-                                                                                     :children [{:kind :sym
-                                                                                                 :name "print-line"}
+                                                                         :children [{:kind :each
+                                                                                     :names ["_"
+                                                                                             "id"]
+                                                                                     :children [{:kind :call
+                                                                                                 :children [{:kind :sym
+                                                                                                             :name "ipairs"}
+                                                                                                            {:kind :sym
+                                                                                                             :name "a.entity-ids"}]}
                                                                                                 {:kind :call
                                                                                                  :children [{:kind :sym
-                                                                                                             :name "formatted"}
+                                                                                                             :name "print-line"}
                                                                                                             {:kind :call
-                                                                                                             :children [{:kind :call
-                                                                                                                         :children [{:kind :sym
-                                                                                                                                     :name "require"}
-                                                                                                                                    {:kind :str
-                                                                                                                                     :value "show"}]}
+                                                                                                             :children [{:kind :sym
+                                                                                                                         :name "formatted"}
                                                                                                                         {:kind :call
-                                                                                                                         :children [{:kind :sym
-                                                                                                                                     :name "store.load"}
-                                                                                                                                    {:kind :sym
-                                                                                                                                     :name "s"}
-                                                                                                                                    {:kind :sym
-                                                                                                                                     :name "a.entity-id"}]}]}]}]}]}]}]}]}
+                                                                                                                         :children [{:kind :call
+                                                                                                                                     :children [{:kind :sym
+                                                                                                                                                 :name "require"}
+                                                                                                                                                {:kind :str
+                                                                                                                                                 :value "show"}]}
+                                                                                                                                    {:kind :call
+                                                                                                                                     :children [{:kind :sym
+                                                                                                                                                 :name "store.load"}
+                                                                                                                                                {:kind :sym
+                                                                                                                                                 :name "s"}
+                                                                                                                                                {:kind :sym
+                                                                                                                                                 :name "id"}]}]}]}]}]}
+                                                                                    {:kind :int
+                                                                                     :value 0}]}]}]}]}
                                     {:kind :table
                                      :keys ["title" "commands"]
                                      :children [; "title"
