@@ -320,6 +320,38 @@
                                                 {:kind :sym
                                                  :name "string->fennel"}]}
                                     {:kind :str :value "}"}]}]}
+            {:kind :fn
+             :name "compile-step"
+             :params ["node"]
+             :children [{:kind :let
+                         :names ["step"]
+                         :children [; step
+                                    {:kind "."
+                                     :children [{:kind :sym
+                                                 :name "node.children"}
+                                                {:kind :int :value 3}]}
+                                    ; in
+                                    {:kind :if
+                                     :children [{:kind :and
+                                                 :children [{:kind "="
+                                                             :children [{:kind :sym
+                                                                         :name "step.kind"}
+                                                                        {:kind :str
+                                                                         :value "int"}]}
+                                                            {:kind "="
+                                                             :children [{:kind :sym
+                                                                         :name "step.value"}
+                                                                        {:kind :int
+                                                                         :value 1}]}]}
+                                                {:kind :str :value ""}
+                                                {:kind ".."
+                                                 :children [{:kind :str
+                                                             :value " "}
+                                                            {:kind :call
+                                                             :children [{:kind :sym
+                                                                         :name "compile-node"}
+                                                                        {:kind :sym
+                                                                         :name "step"}]}]}]}]}]}
             {:kind :set
              :children [{:kind :sym :name "compile-node"}
                         {:kind :fn
@@ -540,15 +572,11 @@
                                                                                      :name "node"}
                                                                                     {:kind :int
                                                                                      :value 2}]}
-                                                                        {:kind :str
-                                                                         :value " "}
                                                                         {:kind :call
                                                                          :children [{:kind :sym
-                                                                                     :name "compile-child"}
+                                                                                     :name "compile-step"}
                                                                                     {:kind :sym
-                                                                                     :name "node"}
-                                                                                    {:kind :int
-                                                                                     :value 3}]}
+                                                                                     :name "node"}]}
                                                                         {:kind :str
                                                                          :value "] "}
                                                                         {:kind :call

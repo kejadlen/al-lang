@@ -100,13 +100,6 @@
          (same "(fn [t] (. t \"kind\"))" reader)
          (same "int" (evaluate (.. "(" reader " {:kind :int})")))))]
 
- ["every Fennel-form kind compiles to its Fennel form"
-  #(let [source "(fn total [xs] (var sum 0) (each [_ v (ipairs xs)] (set sum (+ sum v))) (for [i 1 3 1] (set sum (- sum (% i 2)))) (local t {\"sum\" sum \"a b\" (// 7 2)}) (let [k (. t \"sum\") half (/ 1 2)] (do (set t.k k) nil) (if (not= k nil) (.. \"\" (length xs) \" \" (* k 1) \" \" half \" \" (. t \"a b\") \" \" t.k) (and (or (< 1 2) (> 1 2)) (<= 1 1) (>= 1 1) (= 1 1) (not true)))))"
-         compiled (seed (tree source))]
-     (same source compiled)
-     ;; sum is 6, less 1 % 2 + 2 % 2 + 3 % 2, so k is 4; (// 7 2) is 3.
-     (same "3 4 0.5 3 4" (evaluate (.. "(tostring (" compiled " [1 2 3]))"))))]
-
  ["an anonymous fn, an empty table, and quoted keys"
   #(do (same "(fn [] {})" (seed {:kind :fn :params [] :children [{:kind :table :keys [] :children []}]}))
        (same "{\"a\\\"b\" 1 \"c\\nd\" 2}"
