@@ -306,7 +306,7 @@ $ fennel --eval "$(al --db lists.db compile 7)"
 
 Notice that index 2 gave 20: lists count from 1, as Lua's tables do.
 
-A table can also have keys. Build `{"x" 3 "y" 4}`, with each entry written
+A table can also have keys. Build `{:x 3 :y 4}`, with each entry written
 as `KEY=ENTITY-ID`, and read its `y`:
 
 ```
@@ -317,13 +317,13 @@ $ al --db lists.db insert-literal 4
 $ al --db lists.db insert-table x=8 y=9
 10
 $ al --db lists.db show 10
-{"x" 3 "y" 4}
+{:x 3 :y 4}
 $ al --db lists.db insert-string y
 11
 $ al --db lists.db insert-dot 10 11
 12
 $ al --db lists.db show 12
-(. {"x" 3 "y" 4} "y")
+(. {:x 3 :y 4} "y")
 $ fennel --eval "$(al --db lists.db compile 12)"
 4
 ```

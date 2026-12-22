@@ -23,13 +23,13 @@
            compiled)
      ;; sum is 6, less 1 % 2 + 2 % 2 + 3 % 2, so k is 4; (// 7 2) is 3.
      (same "3 4 0.5 3 4" (evaluate (.. "(tostring (" compiled " [1 2 3]))"))))]
- ["every kind shows as the Fennel it compiles to, but length as # and a step of 1 shown"
+ ["every kind shows as the Fennel it compiles to, but length as #, a step of 1 shown, and keys in shorthand"
   #(let [t (tree every-kind-source)
          shown (show t)
-         hashed (pick-values 1 (: (seed t) :gsub "%(length xs%)" "(# xs)"))
+         hashed (-> (seed t) (: :gsub "%(length xs%)" "(# xs)") (: :gsub "{\"sum\" sum" "{:sum sum"))
          expected (pick-values 1 (hashed:gsub "%(for %[i 1 3%]" "(for [i 1 3 1]"))]
      (same expected shown)
-     (same (pick-values 1 (every-kind-source:gsub "%(length xs%)" "(# xs)")) shown)
+     (same (-> every-kind-source (: :gsub "%(length xs%)" "(# xs)") (: :gsub "{\"sum\" sum" "{:sum sum")) shown)
      (same "3 4 0.5 3 4" (evaluate (.. "(tostring (" shown " [1 2 3]))"))))]
  ["a step of 1 is left out"
   #(compiles-to (summing "(for [i 1 4 1] (set sum (+ sum i)))")

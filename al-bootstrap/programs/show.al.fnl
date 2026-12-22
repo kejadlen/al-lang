@@ -300,6 +300,24 @@
                                                              :value 1}]}]}
                                     {:kind :str :value ")"}]}]}
             {:kind :fn
+             :name "key->fennel"
+             :params ["key"]
+             :children [{:kind :if
+                         :children [{:kind :call
+                                     :children [{:kind :sym
+                                                 :name "string.find"}
+                                                {:kind :sym :name "key"}
+                                                {:kind :str
+                                                 :value "^[A-Za-z_][A-Za-z0-9_%-]*$"}]}
+                                    {:kind ".."
+                                     :children [{:kind :str :value ":"}
+                                                {:kind :sym :name "key"}]}
+                                    ; else
+                                    {:kind :call
+                                     :children [{:kind :sym
+                                                 :name "string->fennel"}
+                                                {:kind :sym :name "key"}]}]}]}
+            {:kind :fn
              :name "show-table"
              :params ["node"]
              :children [{:kind ".."
@@ -309,7 +327,7 @@
                                                 {:kind :sym :name "node"}
                                                 {:kind :sym :name "node.keys"}
                                                 {:kind :sym
-                                                 :name "string->fennel"}]}
+                                                 :name "key->fennel"}]}
                                     {:kind :str :value "}"}]}]}
             {:kind :set
              :children [{:kind :sym :name "show-node"}
