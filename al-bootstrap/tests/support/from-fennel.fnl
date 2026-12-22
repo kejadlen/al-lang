@@ -49,7 +49,9 @@
         (= h "for")
         (let [b (. x 2)]
           {:kind :for :name (name-of (. b 1))
-           :children [(convert (. b 2)) (convert (. b 3)) (convert (. b 4)) (table.unpack (convert-all x 3))]})
+           :children [(convert (. b 2)) (convert (. b 3))
+                      (if (>= (length b) 4) (convert (. b 4)) {:kind :int :value 1})
+                      (table.unpack (convert-all x 3))]})
         {:kind :call :children (convert-all x 1)})))
 
 (set convert
