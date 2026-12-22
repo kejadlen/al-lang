@@ -33,8 +33,9 @@ to, and that the checker accepts every program. The generated files are
 checked in, so edit a program, then regenerate them with `just reseed`.
 
 The only comments in the files are the ones `al export` generates:
-`; NAME` before each value of a let, `; in` before its body, and the key,
-such as `; "do"`, before each value of a table. Hand-written
+`; NAME` before each value of a let, `; in` before its body, `; else`
+before the else branch of an if, and the key, such as `; "do"`, before
+each value of a table. Hand-written
 comments aren't kept, because an edit ends by exporting over the file, which
 replaces them. What would be comments is here instead.
 Keep each file exactly as `al export` prints it: a test imports and exports

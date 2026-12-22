@@ -172,6 +172,7 @@
                                                                          :name "f"}]}
                                                             {:kind :sym
                                                              :name "text"}]}
+                                                ; else
                                                 {:kind :str :value ""}]}]}]}
             {:kind :fn
              :name "formatted"
@@ -278,6 +279,7 @@
                                                                          :name "fail"}
                                                                         {:kind :str
                                                                          :value "`fnlfmt` is required to format what al prints, and it isn't on PATH. Install fnlfmt (https://git.sr.ht/~technomancy/fnlfmt), or run in the dev shell (`nix develop`)."}]}
+                                                            ; else
                                                             {:kind :call
                                                              :children [{:kind :sym
                                                                          :name "fail"}
@@ -301,6 +303,7 @@
                                                              :name "word"}
                                                             {:kind :str
                                                              :value "^.*()="}]}
+                                                ; else
                                                 {:kind :call
                                                  :children [{:kind :sym
                                                              :name "string.find"}
@@ -527,6 +530,7 @@
                                     {:kind :call
                                      :children [{:kind :sym :name "io.read"}
                                                 {:kind :str :value "a"}]}
+                                    ; else
                                     {:kind :let
                                      :names ["opened" "f" "reason" "prefix"]
                                      :children [; opened
@@ -600,6 +604,7 @@
                                                                                                                                      :name "prefix"}]}
                                                                                                                         {:kind :int
                                                                                                                          :value 1}]}]}
+                                                                                                ; else
                                                                                                 {:kind :sym
                                                                                                  :name "reason"}]}]}]}]}
                                                 {:kind :let
@@ -726,6 +731,7 @@
                                                                          :name "form"}]}
                                                             {:kind :sym
                                                              :name "math.mininteger"}
+                                                            ; else
                                                             {:kind :call
                                                              :children [{:kind :sym
                                                                          :name "fail"}
@@ -839,6 +845,7 @@
                                                                                                              :name "key"}]}]}]}]}
                                                             {:kind :sym
                                                              :name "out"}]}
+                                                ; else
                                                 {:kind :call
                                                  :children [{:kind :sym
                                                              :name "fail"}
@@ -1008,6 +1015,7 @@
                                                                          :name "outcome"}
                                                                         {:kind :int
                                                                          :value 2}]}]}
+                                                ; else
                                                 {:kind :call
                                                  :children [{:kind :sym
                                                              :name "fail"}
@@ -1570,6 +1578,7 @@
                                                              :name "l"}
                                                             {:kind :str
                                                              :value "]"}]}
+                                                ; else
                                                 {:kind ".."
                                                  :children [{:kind :str
                                                              :value "<"}
@@ -1591,6 +1600,7 @@
                                     {:kind :if
                                      :children [{:kind :sym :name "o.many"}
                                                 {:kind :str :value "..."}
+                                                ; else
                                                 {:kind :str :value ""}]}]}]}
             {:kind :fn
              :name "usage"
@@ -1746,6 +1756,7 @@
                                      :children [{:kind :sym :name "pair"}
                                                 {:kind :sym :name "word"}
                                                 {:kind :bool :value true}]}
+                                    ; else
                                     {:kind :sym :name "word"}]}]}
             {:kind :fn
              :name "accepts-hyphen?"
@@ -1856,6 +1867,7 @@
                                                                                      :name "expected"}
                                                                                     {:kind :sym
                                                                                      :name "kind"}]}]}]}
+                                                ; else
                                                 {:kind :table
                                                  :keys ["value"]
                                                  :children [; "value"
@@ -1940,6 +1952,7 @@
                                                                                                  :name "eq"}
                                                                                                 {:kind :int
                                                                                                  :value 1}]}]}
+                                                                        ; else
                                                                         {:kind :sym
                                                                          :name "word"}]}
                                                             ; o
@@ -2067,6 +2080,7 @@
                                                                                                              :name "current"}
                                                                                                             {:kind :sym
                                                                                                              :name "o"}]}
+                                                                                                ; else
                                                                                                 {:kind :do
                                                                                                  :children [{:kind :call
                                                                                                              :children [{:kind :sym
@@ -2143,6 +2157,7 @@
                                                                                                  :name "word"}
                                                                                                 {:kind :str
                                                                                                  :value "' found"}]}]}
+                                                                        ; else
                                                                         {:kind :do
                                                                          :children [{:kind :call
                                                                                      :children [{:kind :sym
@@ -2214,6 +2229,7 @@
                                                                                                              :name "o"}]}
                                                                                                 {:kind :str
                                                                                                  :value "' but none was supplied"}]}]}
+                                                                        ; else
                                                                         {:kind :let
                                                                          :names ["out"]
                                                                          :children [; out
@@ -2275,6 +2291,7 @@
                                                                                                              :name "o.many"}
                                                                                                             {:kind :sym
                                                                                                              :name "out"}
+                                                                                                            ; else
                                                                                                             {:kind "."
                                                                                                              :children [{:kind :sym
                                                                                                                          :name "out"}
@@ -2421,6 +2438,7 @@
                                                                                                  :name "a.key"}]}
                                                                                     {:kind :sym
                                                                                      :name "out"}]}]}
+                                                            ; else
                                                             {:kind :let
                                                              :names ["word"]
                                                              :children [; word
@@ -2449,6 +2467,7 @@
                                                                                                                          :name "arg-usage"}
                                                                                                                         {:kind :sym
                                                                                                                          :name "a"}]}]}]}
+                                                                                    ; else
                                                                                     {:kind :let
                                                                                      :names ["t"]
                                                                                      :children [; t
@@ -2557,6 +2576,7 @@
                                                  :children [; "error"
                                                             {:kind :sym
                                                              :name "err"}]}
+                                                ; else
                                                 {:kind :table
                                                  :keys ["args"]
                                                  :children [; "args"
@@ -3467,6 +3487,7 @@
                                                                                                                         ; "ids"
                                                                                                                         {:kind :sym
                                                                                                                          :name "a.operands"}]}
+                                                                                                            ; else
                                                                                                             {:kind :table
                                                                                                              :keys ["error"]
                                                                                                              :children [; "error"
@@ -5131,6 +5152,7 @@
                                                                          :value "error: the guide isn't where AL_ROOT says, so run al through bin/al\n"}]}
                                                             {:kind :int
                                                              :value 1}]}
+                                                ; else
                                                 {:kind :let
                                                  :names ["text"]
                                                  :children [; text
@@ -5208,6 +5230,7 @@
                                                                                                  :value 2}]}
                                                                                     {:kind :sym
                                                                                      :name "out"}]}]}
+                                                            ; else
                                                             {:kind :do
                                                              :children [{:kind :set
                                                                          :children [{:kind :sym
@@ -5283,6 +5306,7 @@
                                                                                      :value "' found"}]}]}
                                                             {:kind :sym
                                                              :name "out"}]}
+                                                ; else
                                                 {:kind :do
                                                  :children [{:kind :set
                                                              :children [{:kind :sym
@@ -5360,6 +5384,7 @@
                                                                          :value "al help "}
                                                                         {:kind :sym
                                                                          :name "c.name"}]}]}
+                                                ; else
                                                 {:kind :let
                                                  :names ["outcome"]
                                                  :children [; outcome
@@ -5391,6 +5416,7 @@
                                                                                      :name "outcome"}
                                                                                     {:kind :int
                                                                                      :value 2}]}
+                                                                        ; else
                                                                         {:kind :do
                                                                          :children [{:kind :call
                                                                                      :children [{:kind :sym
@@ -5536,6 +5562,7 @@
                                                                                                  :name "command-help"}
                                                                                                 {:kind :sym
                                                                                                  :name "c"}]}]}
+                                                                        ; else
                                                                         {:kind :call
                                                                          :children [{:kind :sym
                                                                                      :name "usage-error"}
@@ -5595,6 +5622,7 @@
                                                              :name "top.db"}
                                                             {:kind :sym
                                                              :name "rest"}]}
+                                                ; else
                                                 {:kind :call
                                                  :children [{:kind :sym
                                                              :name "usage-error"}

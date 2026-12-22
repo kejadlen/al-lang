@@ -60,6 +60,7 @@
                                                                                      :value "\n"}]}
                                                                         {:kind :str
                                                                          :value "\\n"}
+                                                                        ; else
                                                                         {:kind :call
                                                                          :children [{:kind :sym
                                                                                      :name "string.format"}
@@ -273,6 +274,7 @@
                                                              :name "node.name"}
                                                             {:kind :str
                                                              :value " "}]}
+                                                ; else
                                                 {:kind :str :value ""}]}
                                     {:kind :str :value "["}
                                     {:kind :call
@@ -344,6 +346,7 @@
                                                                         {:kind :int
                                                                          :value 1}]}]}
                                                 {:kind :str :value ""}
+                                                ; else
                                                 {:kind ".."
                                                  :children [{:kind :str
                                                              :value " "}
@@ -376,6 +379,7 @@
                                                                                                1)}]}
                                                                         {:kind :str
                                                                          :value "(- -9223372036854775807 1)"}
+                                                                        ; else
                                                                         {:kind :call
                                                                          :children [{:kind :sym
                                                                                      :name "tostring"}
@@ -391,6 +395,7 @@
                                                                          :name "node.value"}
                                                                         {:kind :str
                                                                          :value "true"}
+                                                                        ; else
                                                                         {:kind :str
                                                                          :value "false"}]}
                                                             {:kind "="
@@ -649,6 +654,7 @@
                                                                                      :name "node"}]}
                                                                         {:kind :str
                                                                          :value ")"}]}
+                                                            ; else
                                                             {:kind :call
                                                              :children [{:kind :sym
                                                                          :name "unknown"}

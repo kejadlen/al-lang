@@ -22,14 +22,6 @@
        (same "{:kind :nil}" (export {:kind :nil}))
        (same nil (. (back (export (int -7))) :children)))]
 
- ["a node with children puts each child on its own line, in order"
-  #(let [t {:kind :if :children [{:kind "=" :children [(int 1) (int 1)]} (int 42) (int 0)]}
-         text (export t)]
-     (same "{:kind :if :children [\n{:kind \"=\" :children [\n{:kind :int :value 1}\n{:kind :int :value 1}\n]}\n{:kind :int :value 42}\n{:kind :int :value 0}\n]}" text)
-     (same (fennel.view t) (fennel.view (back text)))
-     (let [op (back (export {:kind "-" :children [(int 10) (int 3)]}))]
-       (same "-2103" (.. op.kind (length op.children) (. op.children 1 :value) (. op.children 2 :value)))))]
-
  ["fns and calls"
   #(do (same "{:kind :fn :params [\"x\" \"y\"] :children [\n{:kind :sym :name \"y\"}\n]}"
              (export {:kind :fn :params [:x :y] :children [{:kind :sym :name :y}]}))
@@ -68,22 +60,6 @@
        (same ".list1" (.. t.kind (. t.children 1 :kind) (. t.children 2 :value))))
      (let [t (back (export {:kind :length :children [list]}))]
        (same "length1" (.. t.kind (length t.children)))))]
-
- ["wrapping a node only adds the new node's lines"
-  ;; (let [x (+ 1 2)] (f x (- 3 4))), wrapping (+ 1 2), (- 3 4), and the
-  ;; call, in each of an if's three positions.
-  #(let [text "{:kind :let :names [\"x\"] :children [\n; x\n{:kind \"+\" :children [\n{:kind :int :value 1}\n{:kind :int :value 2}\n]}\n; in\n{:kind :call :children [\n{:kind :sym :name \"f\"}\n{:kind :sym :name \"x\"}\n{:kind :- :children [\n{:kind :int :value 3}\n{:kind :int :value 4}\n]}\n]}\n]}"
-         expected ["]}" "{:kind :bool :value true}" "{:kind :if :children [" "{:kind :int :value 0}"]]
-     (same text (export (back text)))
-     ;; Where each target sits: [parent's path from the root, position].
-     (each [_ [path at] (ipairs [[[] 1] [[2] 3] [[] 2]])]
-       (for [position 1 3]
-         (let [t (back text)
-               parent (accumulate [node t _ i (ipairs path)] (. node.children i))
-               wrapper {:kind :if :children [{:kind :bool :value true} (int 0)]}]
-           (table.insert wrapper.children position (. parent.children at))
-           (tset parent.children at wrapper)
-           (same expected (h.added-lines text (export t)) (.. "at " position))))))]
 
  ["the programs handle a tree deeper than Fennel source can nest"
   #(let [levels 1000

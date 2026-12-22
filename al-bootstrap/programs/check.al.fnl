@@ -34,6 +34,7 @@
                                                                                      :value "\n"}]}
                                                                         {:kind :str
                                                                          :value "\\n"}
+                                                                        ; else
                                                                         {:kind :call
                                                                          :children [{:kind :sym
                                                                                      :name "string.format"}
@@ -463,6 +464,7 @@
                                                                                      :name "count"}
                                                                                     {:kind :int
                                                                                      :value 1}]}]}
+                                                            ; else
                                                             {:kind :set
                                                              :children [{:kind :sym
                                                                          :name "ok"}
@@ -528,6 +530,7 @@
                                                                          :value "integer"}]}
                                                             {:kind :str
                                                              :value "an integer"}
+                                                            ; else
                                                             {:kind :str
                                                              :value "a number"}]}
                                                 {:kind "="
@@ -552,8 +555,10 @@
                                                                          :name "x"}]}
                                                             {:kind :str
                                                              :value "a sequence"}
+                                                            ; else
                                                             {:kind :str
                                                              :value "a table"}]}
+                                                ; else
                                                 {:kind :sym :name "t"}]}]}]}
             {:kind :fn
              :name "well-formed?"
@@ -636,6 +641,7 @@
                                                              :name "s"}
                                                             {:kind :str
                                                              :value "^[^.]*"}]}]}
+                                    ; else
                                     {:kind :or
                                      :children [{:kind :call
                                                  :children [{:kind :sym
@@ -809,6 +815,7 @@
                                                 {:kind :bool :value true}
                                                 ; "children"
                                                 {:kind :bool :value true}]}
+                                    ; else
                                     {:kind :table
                                      :keys ["kind" "children"]
                                      :children [; "kind"
@@ -950,6 +957,7 @@
                                                                                                              :value ""}]}]}
                                                                                     {:kind :str
                                                                                      :value "an empty key: each key in :keys must have at least one character"}
+                                                                                    ; else
                                                                                     {:kind :or
                                                                                      :children [{:kind :call
                                                                                                  :children [{:kind :sym
@@ -978,6 +986,7 @@
                                                                                                                                                  :name "item"}]}
                                                                                                                                     {:kind :str
                                                                                                                                      :value ": the keys in :keys must differ"}]}
+                                                                                                                        ; else
                                                                                                                         {:kind ".."
                                                                                                                          :children [{:kind :str
                                                                                                                                      :value "duplicate name "}
@@ -989,6 +998,7 @@
                                                                                                                                      :name "key"}
                                                                                                                                     {:kind :str
                                                                                                                                      :value " must differ"}]}]}
+                                                                                                            ; else
                                                                                                             {:kind :do
                                                                                                              :children [{:kind :set
                                                                                                                          :children [{:kind "."
@@ -1044,6 +1054,7 @@
                                                                          :name "describe"}
                                                                         {:kind :sym
                                                                          :name "value"}]}]}
+                                                ; else
                                                 {:kind :call
                                                  :children [{:kind :sym
                                                              :name "sequence-items"}
@@ -1185,6 +1196,7 @@
                                                                                                              :value "let"}]}
                                                                                                 {:kind :str
                                                                                                  :value "a :let"}
+                                                                                                ; else
                                                                                                 {:kind :str
                                                                                                  :value "an :each"}]}
                                                                                     {:kind :str
@@ -1217,6 +1229,7 @@
                                                                                                              :name "describe"}
                                                                                                             {:kind :sym
                                                                                                              :name "node.name"}]}]}
+                                                                                    ; else
                                                                                     {:kind :call
                                                                                      :children [{:kind :sym
                                                                                                  :name "binding-error"}
@@ -1290,6 +1303,7 @@
                                                                         {:kind :sym
                                                                          :name "kind"}]}]}
                                                 {:kind :nil}
+                                                ; else
                                                 {:kind ".."
                                                  :children [{:kind :str
                                                              :value "unknown node kind :"}
@@ -1429,6 +1443,7 @@
                                                              :value 1}]}
                                                 {:kind :str
                                                  :value "child (the operand)"}
+                                                ; else
                                                 {:kind :str
                                                  :value "children (the operands)"}]}
                                     ; in
@@ -1447,6 +1462,7 @@
                                                              :name "least"}
                                                             {:kind :sym
                                                              :name "what"}]}
+                                                ; else
                                                 {:kind :call
                                                  :children [{:kind :sym
                                                              :name "at-least"}
@@ -1791,6 +1807,7 @@
                                                              :name "unknown-field"}
                                                             {:kind :sym
                                                              :name "node"}]}]}
+                                    ; else
                                     {:kind :or
                                      :children [{:kind :call
                                                  :children [{:kind :sym
@@ -1857,6 +1874,7 @@
                                                                                      :name "names-text"}
                                                                                     {:kind :sym
                                                                                      :name "node.params"}]}]}
+                                                            ; else
                                                             {:kind ".."
                                                              :children [{:kind :str
                                                                          :value " "}
@@ -1905,6 +1923,7 @@
                                                              :value " "}
                                                             {:kind :sym
                                                              :name "node.name"}]}
+                                                ; else
                                                 {:kind :str :value ""}]}]}]}
             {:kind :fn
              :name "label-in"
@@ -1954,6 +1973,7 @@
                                                                          :value 1}]}
                                                             {:kind :str
                                                              :value "iterator"}
+                                                            ; else
                                                             {:kind :str
                                                              :value "body"}]}
                                                 {:kind "="
@@ -1987,6 +2007,7 @@
                                                                          :value 1}]}
                                                             {:kind :str
                                                              :value "target"}
+                                                            ; else
                                                             {:kind :str
                                                              :value "value"}]}]}
                                     ; in
@@ -2001,6 +2022,7 @@
                                                              :name "role"}
                                                             {:kind :str
                                                              :value ": "}]}
+                                                ; else
                                                 {:kind ".."
                                                  :children [{:kind :sym
                                                              :name "i"}
@@ -2033,6 +2055,7 @@
                                                                         {:kind :str
                                                                          :value "string"}]}]}
                                                 {:kind :sym :name "node.kind"}
+                                                ; else
                                                 {:kind :str :value "?"}]}
                                     ; in
                                     {:kind :each
@@ -2110,6 +2133,7 @@
                                                                         {:kind :sym
                                                                          :name "node.kind"}]}
                                                             {:kind :nil}
+                                                            ; else
                                                             {:kind :do
                                                              :children [{:kind :call
                                                                          :children [{:kind :sym
@@ -2185,6 +2209,7 @@
                                                             {:kind :sym
                                                              :name "tree"}]}
                                                 {:kind :str :value ""}]}
+                                    ; else
                                     {:kind :or
                                      :children [{:kind :call
                                                  :children [{:kind :sym

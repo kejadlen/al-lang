@@ -347,6 +347,7 @@
                                                              :name "c"}
                                                             {:kind :int
                                                              :value 2}]}
+                                                ; else
                                                 {:kind :bool :value true}]}]}]}
             {:kind :fn
              :name "head"
@@ -660,6 +661,7 @@
                                                                                                                          :name "more"}
                                                                                                                         {:kind :bool
                                                                                                                          :value true}]}
+                                                                                                            ; else
                                                                                                             {:kind :call
                                                                                                              :children [{:kind :sym
                                                                                                                          :name "table.insert"}
@@ -667,6 +669,7 @@
                                                                                                                          :name "done"}
                                                                                                                         {:kind :sym
                                                                                                                          :name "chain"}]}]}
+                                                                                                ; else
                                                                                                 {:kind :each
                                                                                                  :names ["_"
                                                                                                          "up"]
@@ -1015,6 +1018,7 @@
                                                             {:kind :str
                                                              :value "table"}]}
                                                 {:kind :sym :name "node.keys"}
+                                                ; else
                                                 {:kind :list :children []}]}]}]}
             {:kind :fn
              :name "value-for"
@@ -1026,6 +1030,7 @@
                                     {:kind :if
                                      :children [{:kind :sym :name "node.value"}
                                                 {:kind :int :value 1}
+                                                ; else
                                                 {:kind :int :value 0}]}
                                     {:kind :or
                                      :children [{:kind "="
@@ -1096,6 +1101,7 @@
              :children [{:kind :if
                          :children [{:kind :sym :name "node.id"}
                                     {:kind :sym :name "node.id"}
+                                    ; else
                                     {:kind :let
                                      :names ["children"]
                                      :children [; children
@@ -1221,6 +1227,7 @@
                                                                          :name "outcome"}
                                                                         {:kind :int
                                                                          :value 2}]}]}
+                                                ; else
                                                 {:kind :do
                                                  :children [{:kind :call
                                                              :children [{:kind :sym
