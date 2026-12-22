@@ -2831,6 +2831,55 @@
                                                                     "run"]
                                                              :children [; "name"
                                                                         {:kind :str
+                                                                         :value "count"}
+                                                                        ; "summary"
+                                                                        {:kind :str
+                                                                         :value "Print how many nodes of each kind are in a subtree"}
+                                                                        ; "about"
+                                                                        {:kind :str
+                                                                         :value "One line per kind in the subtree, the root included, as the kind, a space, and the number, sorted by kind name in byte order. A node that appears in several places counts once for each, as `tree` prints a line for each."}
+                                                                        ; "args"
+                                                                        {:kind :list
+                                                                         :children [{:kind :call
+                                                                                     :children [{:kind :sym
+                                                                                                 :name "arg"}
+                                                                                                {:kind :str
+                                                                                                 :value "entity-id"}
+                                                                                                {:kind :str
+                                                                                                 :value "id"}
+                                                                                                {:kind :str
+                                                                                                 :value "The root of the subtree"}]}]}
+                                                                        ; "run"
+                                                                        {:kind :fn
+                                                                         :params ["s"
+                                                                                  "a"]
+                                                                         :children [{:kind :call
+                                                                                     :children [{:kind :sym
+                                                                                                 :name "print-line"}
+                                                                                                {:kind :call
+                                                                                                 :children [{:kind :call
+                                                                                                             :children [{:kind :sym
+                                                                                                                         :name "require"}
+                                                                                                                        {:kind :str
+                                                                                                                         :value "outline"}]}
+                                                                                                            {:kind :table
+                                                                                                             :keys ["count"]
+                                                                                                             :children [; "count"
+                                                                                                                        {:kind :call
+                                                                                                                         :children [{:kind :sym
+                                                                                                                                     :name "store.load"}
+                                                                                                                                    {:kind :sym
+                                                                                                                                     :name "s"}
+                                                                                                                                    {:kind :sym
+                                                                                                                                     :name "a.entity-id"}]}]}]}]}]}]}
+                                                            {:kind :table
+                                                             :keys ["name"
+                                                                    "summary"
+                                                                    "about"
+                                                                    "args"
+                                                                    "run"]
+                                                             :children [; "name"
+                                                                        {:kind :str
                                                                          :value "parents"}
                                                                         ; "summary"
                                                                         {:kind :str

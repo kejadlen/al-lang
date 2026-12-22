@@ -14,6 +14,7 @@ command takes `--db FILE` first; the file is created if it doesn't exist.
 - `al show ID...` prints the subtree at each ID as Fennel. Read this first.
 - `al tree ID` prints one node per line, each starting with its entity ID.
   Add `--depth N` to see only the top of a large subtree.
+- `al count ID` prints how many nodes of each kind the subtree holds.
 - `al export ID` prints the subtree in export form, the format `al import`
   reads and the files in `al-bootstrap/programs` are kept in.
 

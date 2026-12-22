@@ -636,9 +636,105 @@
                                                             {:kind :str
                                                              :value ""}]}]}]}]}
             {:kind :fn
+             :name "count-node"
+             :params ["node" "counts"]
+             :children [{:kind :set
+                         :children [{:kind "."
+                                     :children [{:kind :sym :name "counts"}
+                                                {:kind :sym :name "node.kind"}]}
+                                    {:kind "+"
+                                     :children [{:kind :int :value 1}
+                                                {:kind :or
+                                                 :children [{:kind "."
+                                                             :children [{:kind :sym
+                                                                         :name "counts"}
+                                                                        {:kind :sym
+                                                                         :name "node.kind"}]}
+                                                            {:kind :int
+                                                             :value 0}]}]}]}
+                        {:kind :each
+                         :names ["_" "child"]
+                         :children [{:kind :call
+                                     :children [{:kind :sym :name "ipairs"}
+                                                {:kind :or
+                                                 :children [{:kind :sym
+                                                             :name "node.children"}
+                                                            {:kind :list
+                                                             :children []}]}]}
+                                    {:kind :call
+                                     :children [{:kind :sym :name "count-node"}
+                                                {:kind :sym :name "child"}
+                                                {:kind :sym :name "counts"}]}]}]}
+            {:kind :fn
+             :name "counts-text"
+             :params ["tree"]
+             :children [{:kind :let
+                         :names ["counts" "kinds" "lines"]
+                         :children [; counts
+                                    {:kind :table :keys [] :children []}
+                                    ; kinds
+                                    {:kind :list :children []}
+                                    ; lines
+                                    {:kind :list :children []}
+                                    ; in
+                                    {:kind :call
+                                     :children [{:kind :sym :name "count-node"}
+                                                {:kind :sym :name "tree"}
+                                                {:kind :sym :name "counts"}]}
+                                    {:kind :each
+                                     :names ["kind" "_"]
+                                     :children [{:kind :call
+                                                 :children [{:kind :sym
+                                                             :name "pairs"}
+                                                            {:kind :sym
+                                                             :name "counts"}]}
+                                                {:kind :call
+                                                 :children [{:kind :sym
+                                                             :name "table.insert"}
+                                                            {:kind :sym
+                                                             :name "kinds"}
+                                                            {:kind :sym
+                                                             :name "kind"}]}]}
+                                    {:kind :call
+                                     :children [{:kind :sym :name "table.sort"}
+                                                {:kind :sym :name "kinds"}]}
+                                    {:kind :each
+                                     :names ["_" "kind"]
+                                     :children [{:kind :call
+                                                 :children [{:kind :sym
+                                                             :name "ipairs"}
+                                                            {:kind :sym
+                                                             :name "kinds"}]}
+                                                {:kind :call
+                                                 :children [{:kind :sym
+                                                             :name "table.insert"}
+                                                            {:kind :sym
+                                                             :name "lines"}
+                                                            {:kind ".."
+                                                             :children [{:kind :sym
+                                                                         :name "kind"}
+                                                                        {:kind :str
+                                                                         :value " "}
+                                                                        {:kind "."
+                                                                         :children [{:kind :sym
+                                                                                     :name "counts"}
+                                                                                    {:kind :sym
+                                                                                     :name "kind"}]}]}]}]}
+                                    {:kind :call
+                                     :children [{:kind :sym
+                                                 :name "table.concat"}
+                                                {:kind :sym :name "lines"}
+                                                {:kind :str :value "\n"}]}]}]}
+            {:kind :fn
              :params ["request"]
              :children [{:kind :if
-                         :children [{:kind :sym :name "request.chains"}
+                         :children [{:kind :sym :name "request.count"}
+                                    {:kind :call
+                                     :children [{:kind :sym
+                                                 :name "counts-text"}
+                                                {:kind :sym
+                                                 :name "request.count"}]}
+                                    {:kind :sym :name "request.chains"}
                                     {:kind :call
                                      :children [{:kind :sym :name "paths-text"}
                                                 {:kind :sym :name "request"}]}
