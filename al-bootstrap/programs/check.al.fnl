@@ -2033,7 +2033,54 @@
                                                              :value "target"}
                                                             ; else
                                                             {:kind :str
-                                                             :value "value"}]}]}
+                                                             :value "value"}]}
+                                                {:kind "="
+                                                 :children [{:kind :sym
+                                                             :name "kind"}
+                                                            {:kind :str
+                                                             :value "if"}]}
+                                                {:kind :let
+                                                 :names ["n"]
+                                                 :children [; n
+                                                            {:kind :length
+                                                             :children [{:kind :sym
+                                                                         :name "parent.children"}]}
+                                                            ; in
+                                                            {:kind :if
+                                                             :children [{:kind :and
+                                                                         :children [{:kind "="
+                                                                                     :children [{:kind :sym
+                                                                                                 :name "i"}
+                                                                                                {:kind :sym
+                                                                                                 :name "n"}]}
+                                                                                    {:kind ">="
+                                                                                     :children [{:kind :sym
+                                                                                                 :name "n"}
+                                                                                                {:kind :int
+                                                                                                 :value 3}]}
+                                                                                    {:kind "="
+                                                                                     :children [{:kind :int
+                                                                                                 :value 1}
+                                                                                                {:kind "%"
+                                                                                                 :children [{:kind :sym
+                                                                                                             :name "n"}
+                                                                                                            {:kind :int
+                                                                                                             :value 2}]}]}]}
+                                                                        {:kind :str
+                                                                         :value "else"}
+                                                                        {:kind "="
+                                                                         :children [{:kind :int
+                                                                                     :value 1}
+                                                                                    {:kind "%"
+                                                                                     :children [{:kind :sym
+                                                                                                 :name "i"}
+                                                                                                {:kind :int
+                                                                                                 :value 2}]}]}
+                                                                        {:kind :str
+                                                                         :value "cond"}
+                                                                        ; else
+                                                                        {:kind :str
+                                                                         :value "then"}]}]}]}
                                     ; in
                                     {:kind :if
                                      :children [{:kind :sym :name "role"}

@@ -95,11 +95,11 @@
      (same "22 let [f s]
  9   1 f: fn [x y]
  8     1: if
- 3       1: <
+ 3       1 cond: <
  1         1: sym x
  2         2: int -3
- 4       2: bool true
- 7       3: .
+ 4       2 then: bool true
+ 7       3 else: .
  5         1: sym y
  6         2: str \"kind\"
 14   2 s: ..
@@ -124,11 +124,11 @@
                   (same "13 let [fact]
 10   1 fact: fn fact [n]
  9     1: if
- 3       1: <
+ 3       1 cond: <
  1         1: sym n
  2         2: int 2
- 4       2: int 1
- 8       3: *
+ 4       2 then: int 1
+ 8       3 else: *
  1         1: sym n
  7         2: call
  6           1: sym fact

@@ -430,11 +430,11 @@ $ al --db edit.db tree 17
 17 do
 13   1: fn fact [n]
 12     1: if
- 3       1: <=
+ 3       1 cond: <=
  1         1: sym n
  2         2: int 1
- 4       2: int 1
-11       3: *
+ 4       2 then: int 1
+11       3 else: *
  5         1: sym n
 10         2: call
  6           1: sym fact

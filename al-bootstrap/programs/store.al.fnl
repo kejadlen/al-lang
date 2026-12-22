@@ -789,25 +789,26 @@
                                                                                     {:kind :int
                                                                                      :value -1}
                                                                                     {:kind :let
-                                                                                     :names ["node"
+                                                                                     :names ["found"
+                                                                                             "node"
                                                                                              "below"]
-                                                                                     :children [; node
-                                                                                                {:kind "."
-                                                                                                 :children [{:kind :call
-                                                                                                             :children [{:kind :sym
-                                                                                                                         :name "head"}
-                                                                                                                        {:kind :sym
-                                                                                                                         :name "s"}
-                                                                                                                        {:kind "."
-                                                                                                                         :children [{:kind "."
-                                                                                                                                     :children [{:kind :sym
-                                                                                                                                                 :name "chain"}
-                                                                                                                                                {:kind :sym
-                                                                                                                                                 :name "i"}]}
-                                                                                                                                    {:kind :int
-                                                                                                                                     :value 1}]}]}
-                                                                                                            {:kind :str
-                                                                                                             :value "node"}]}
+                                                                                     :children [; found
+                                                                                                {:kind :call
+                                                                                                 :children [{:kind :sym
+                                                                                                             :name "head"}
+                                                                                                            {:kind :sym
+                                                                                                             :name "s"}
+                                                                                                            {:kind "."
+                                                                                                             :children [{:kind "."
+                                                                                                                         :children [{:kind :sym
+                                                                                                                                     :name "chain"}
+                                                                                                                                    {:kind :sym
+                                                                                                                                     :name "i"}]}
+                                                                                                                        {:kind :int
+                                                                                                                         :value 1}]}]}
+                                                                                                ; node
+                                                                                                {:kind :sym
+                                                                                                 :name "found.node"}
                                                                                                 ; below
                                                                                                 {:kind "."
                                                                                                  :children [{:kind :sym
@@ -818,6 +819,11 @@
                                                                                                                         {:kind :int
                                                                                                                          :value 1}]}]}
                                                                                                 ; in
+                                                                                                {:kind :set
+                                                                                                 :children [{:kind :sym
+                                                                                                             :name "node.children"}
+                                                                                                            {:kind :sym
+                                                                                                             :name "found.children"}]}
                                                                                                 {:kind :if
                                                                                                  :children [{:kind :sym
                                                                                                              :name "below"}
