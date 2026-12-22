@@ -913,6 +913,19 @@
                                                                                                              :name "describe"}
                                                                                                             {:kind :sym
                                                                                                              :name "item"}]}]}
+                                                                                    {:kind :and
+                                                                                     :children [{:kind "="
+                                                                                                 :children [{:kind :sym
+                                                                                                             :name "key"}
+                                                                                                            {:kind :str
+                                                                                                             :value "keys"}]}
+                                                                                                {:kind "="
+                                                                                                 :children [{:kind :sym
+                                                                                                             :name "item"}
+                                                                                                            {:kind :str
+                                                                                                             :value ""}]}]}
+                                                                                    {:kind :str
+                                                                                     :value "an empty key: each key in :keys must have at least one character"}
                                                                                     {:kind :or
                                                                                      :children [{:kind :call
                                                                                                  :children [{:kind :sym
